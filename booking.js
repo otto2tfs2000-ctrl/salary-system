@@ -6137,7 +6137,85 @@ css.textContent=
 /* 「登記＋收訂金」：跟主按鈕並排，改成金框白底，一排只留一顆金底 */
 ".bk-save-gold{background:#fff;border-color:rgba(201,168,76,.6);color:#8a6a1f}"+
 ".bk-save-gold:hover{background:#fbf6e8;border-color:#c9a84c;color:#8a6a1f}"+
-".bk-save-gold:disabled{background:#f7f5f0;border-color:#e2ddd2;color:#b3ada3;cursor:default}";
+".bk-save-gold:disabled{background:#f7f5f0;border-color:#e2ddd2;color:#b3ada3;cursor:default}"+
+/* ══ 畫室感外觀（2026-11-29，老闆從三個方向選了 A，再加上 C 的粗框圓角跟紅色「急」）══
+   只換今日排課（#bkRoot 底下）的顏色、字體、圓角，不動任何按鈕跟流程。
+   米色紙底、襯線粗標題、卡片像貼在牆上的畫紙（細金框＋下緣一條實邊）、
+   按鈕改成膠囊形，核銷用深咖啡底。彈窗不在 #bkRoot 底下，這段不影響它們。 */
+"#bkRoot{--paper:#F3ECDD;--card:#FFFBF2;--edge:#E5D6B4;--gold:#D8C08A;--brown:#3B2A14;--ink:#2E2418;--soft:#6B5B40;--warn:#A8432F;"+
+  "background:var(--paper);border-radius:18px;padding:26px 28px 40px;color:var(--ink)}"+
+"#bkRoot .bk-date b,#bkRoot .bk-sh,#bkRoot .bk-tile>b,#bkRoot .bk-who b,#bkRoot .bk-stat b,#bkRoot .bk-ph>b"+
+  "{font-family:'Noto Serif TC',serif}"+
+"#bkRoot .bk-date b{font-size:30px;font-weight:900;letter-spacing:1px;color:var(--ink)}"+
+"#bkRoot .bk-date span{color:var(--soft);font-size:15px}"+
+"#bkRoot .bk-nav{border-radius:99px;border:1.5px solid var(--gold);background:transparent;color:#4A3518}"+
+"#bkRoot .bk-nav:hover{background:var(--card)}"+
+"#bkRoot .bk-tdy{color:#4A3518}"+
+/* 四格 */
+"#bkRoot .bk-tile{background:var(--card);border:2px solid var(--brown);border-radius:18px;box-shadow:0 4px 0 var(--brown);padding:14px 18px 13px;overflow:visible}"+
+"#bkRoot .bk-tile:hover{transform:translateY(-2px);box-shadow:0 6px 0 var(--brown)}"+
+"#bkRoot .bk-tile:active{transform:translateY(2px);box-shadow:0 2px 0 var(--brown)}"+
+"#bkRoot .bk-tlb{color:var(--soft);font-size:13.5px}"+
+"#bkRoot .bk-tile>b{font-size:38px;font-weight:900;color:var(--ink)}"+
+"#bkRoot .bk-tile small{color:var(--soft);font-size:12.5px}"+
+"#bkRoot .bk-tile.zero>b{color:#CDBF9F}"+
+"#bkRoot .bk-tile.attn{background:var(--card)}#bkRoot .bk-tile.attn>b{color:#7A5414}"+
+"#bkRoot .bk-tile.warn{background:#FFF3EC;border-color:var(--brown);box-shadow:0 4px 0 var(--brown)}"+
+"#bkRoot .bk-tile.warn>b,#bkRoot .bk-tile.warn small{color:var(--warn)}#bkRoot .bk-tile.warn small{font-weight:700}"+
+"#bkRoot .bk-tile.warn::after{content:'急';top:-11px;right:14px;width:auto;height:auto;border-radius:99px;padding:2px 10px;"+
+  "background:#D93A2B;color:#fff;font-size:12.5px;font-weight:900;line-height:1.5;border:2px solid var(--brown);box-shadow:none}"+
+"#bkRoot .bk-tile.on{background:#FFF8E1;box-shadow:0 0 0 3px #D8C08A,0 4px 0 var(--brown)}"+
+"#bkRoot .bk-panel{background:var(--card);border:2px solid var(--brown);border-radius:18px;box-shadow:0 4px 0 var(--brown);margin-top:2px}"+
+"#bkRoot .bk-ph{border-bottom:1.5px solid var(--gold)}#bkRoot .bk-ph>b{font-size:18px;font-weight:900}"+
+"#bkRoot .bk-panel .bk-hdrow,#bkRoot .bk-panel .bk-shrow,#bkRoot .bk-panel .bk-pkrow,#bkRoot .bk-prow{border-top-color:#EFE4CB}"+
+"#bkRoot .bk-panel .bk-hdgo,#bkRoot .bk-panel .bk-shgo{background:var(--brown);border-radius:99px;color:#FFF8E8}"+
+"#bkRoot .bk-panel .bk-hdedit,#bkRoot .bk-panel .bk-shedit{border-radius:99px;border:1.5px solid var(--gold);background:transparent;color:#4A3518}"+
+"#bkRoot .bk-pkrow img{border:3px solid #fff;box-shadow:0 2px 6px rgba(74,53,24,.2);border-radius:2px}"+
+/* 概況數字 */
+"#bkRoot .bk-stat div{background:var(--card);border:2px solid var(--brown);border-radius:16px;box-shadow:0 3px 0 var(--brown)}"+
+"#bkRoot .bk-stat b{color:var(--ink);font-weight:900}#bkRoot .bk-stat span{color:var(--soft)}"+
+"#bkRoot .bk-tbtn{border-radius:99px;border:1.5px solid var(--gold);background:transparent;color:#4A3518}"+
+/* 新增按鈕列 */
+"#bkRoot .bk-add{border-radius:99px;background:var(--brown);border-color:var(--brown);color:#FFF8E8;font-weight:700}"+
+"#bkRoot .bk-add:hover{background:#2A1D0D;border-color:#2A1D0D;color:#fff}"+
+"#bkRoot .bk-add.bk-add-hold,#bkRoot .bk-add.bk-add-ship,#bkRoot .bk-add.bk-add-bb{background:transparent;border:1.5px solid var(--gold);color:#4A3518}"+
+"#bkRoot .bk-add.bk-add-hold:hover,#bkRoot .bk-add.bk-add-ship:hover,#bkRoot .bk-add.bk-add-bb:hover{background:var(--card)}"+
+/* 時段 */
+"#bkRoot .bk-slot{border-left:0;border-radius:8px;padding:12px 4px 14px}"+
+"#bkRoot .bk-slot.c0,#bkRoot .bk-slot.c1,#bkRoot .bk-slot.c0>.bk-sh,#bkRoot .bk-slot.c1>.bk-sh{background:var(--paper)}"+
+"#bkRoot .bk-sh{font-size:28px;font-weight:900;color:var(--ink);border-bottom:1.5px solid var(--gold);border-radius:0;margin:-12px -4px 10px;padding:12px 4px 10px}"+
+"#bkRoot .bk-sh span{color:var(--soft)}"+
+"#bkRoot .bk-seat-col{background:var(--card);border:2px solid var(--brown);border-radius:14px;box-shadow:none}"+
+"#bkRoot .bk-seat-chip{background:#fff;border-color:var(--edge)}"+
+/* 預約卡 */
+"#bkRoot .bk-card{background:var(--card);border:2px solid var(--brown);border-radius:20px;box-shadow:0 4px 0 var(--brown);padding:18px 20px;margin-top:14px}"+
+"#bkRoot .bk-card:hover{box-shadow:0 5px 0 var(--brown)}"+
+/* 狀態色改成整張卡的底色，粗框上再畫內側色條會很亂 */
+"#bkRoot .bk-card.ok{background:#F1F6EA;box-shadow:0 4px 0 var(--brown)}"+
+"#bkRoot .bk-card.wait{box-shadow:0 4px 0 var(--brown)}"+
+"#bkRoot .bk-card.dep{background:#F0F3FA;box-shadow:0 4px 0 var(--brown)}"+
+"#bkRoot .bk-who b{font-size:22px;font-weight:900;color:var(--ink)}"+
+"#bkRoot .bk-sub{color:var(--soft)}"+
+"#bkRoot .bk-tag{border-radius:99px;font-size:13px;padding:3px 11px}"+
+"#bkRoot .bk-tag.m{background:#F1E3BF;color:#5E440F}"+
+"#bkRoot .bk-tag.nc{background:#DDEBD9;color:#2D5A2A}"+
+"#bkRoot .bk-tag.wk{background:#F1E9D6;color:#4A3D2A}"+
+"#bkRoot .bk-tag.wk.rd{background:#F6D9C9;color:#8A3420;box-shadow:inset 0 0 0 2px #8A3420;font-weight:700}"+
+"#bkRoot .bk-last{background:#fff;border:1.5px solid var(--gold);border-radius:14px}"+
+"#bkRoot .bk-last img{border:3px solid #fff;box-shadow:0 2px 6px rgba(74,53,24,.2);border-radius:2px;transform:rotate(-2deg)}"+
+"#bkRoot .bk-b{border-radius:99px;border:2px solid var(--brown);background:#fff;color:#2E2418;font-weight:600;"+
+  "white-space:nowrap;min-height:40px;padding:6px 14px;flex:1 1 auto;min-width:0}"+
+"#bkRoot .bk-btns{gap:8px}"+
+"#bkRoot .bk-b:hover{background:#fff;border-color:#B88A2E;color:#2E2418}"+
+"#bkRoot .bk-b.ck{background:var(--brown);border-color:var(--brown);color:#FFF8E8;font-weight:700}"+
+"#bkRoot .bk-b.ck:hover{background:#2A1D0D;border-color:#2A1D0D;color:#fff}"+
+"#bkRoot .bk-b.on{background:#DDEBD9;border-color:#9CC39A;color:#2D5A2A}"+
+"#bkRoot .bk-b.no{background:#F1EADB;border-color:#BBA984;color:#7A6A50}"+
+"#bkRoot .bk-b.cx{border-color:var(--warn);color:var(--warn)}"+
+"#bkRoot .bk-b.cx:hover{background:#FBEDE7;border-color:var(--warn);color:var(--warn)}"+
+"#bkRoot .bk-done{background:#E4EFDA;border-radius:14px}"+
+"@media(max-width:560px){#bkRoot{padding:16px 12px 30px;border-radius:12px}#bkRoot .bk-date b{font-size:24px}"+
+  "#bkRoot .bk-tile>b{font-size:30px}#bkRoot .bk-sh{font-size:23px}#bkRoot .bk-who b{font-size:19px}}";
 document.head.appendChild(css);
 
 document.addEventListener("DOMContentLoaded",function(){ setTimeout(bkRender,400) });
