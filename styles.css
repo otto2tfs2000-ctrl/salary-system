@@ -5,7 +5,7 @@
   --text:#2b2926;--text2:#6b665e;--text3:#948e83;
   --border:#e2ddd2;--border2:#d0c9ba;
   --green:#3d9b6a;--red:#d64545;
-  --side:#26241F;--side2:#2F2C27;--side-text:#9B958A;--side-gold:#D9B863;
+  --side:#042C4C;--side2:#0B3A60;--side-text:#C3CFDB;--side-gold:#C9A84C;
   --sideW:178px;
   --shadow:0 1px 3px rgba(43,41,38,.04),0 8px 24px -14px rgba(43,41,38,.10);
   --shadow-sm:0 1px 2px rgba(43,41,38,.04);
@@ -37,15 +37,21 @@ body{font-family:'Noto Sans TC',-apple-system,BlinkMacSystemFont,'Segoe UI',sans
   overflow-y:auto;overflow-x:hidden;border:none;-webkit-overflow-scrolling:touch;
   scrollbar-width:thin}
 .tabs::-webkit-scrollbar{width:5px}
-.tabs::-webkit-scrollbar-thumb{background:#413C34;border-radius:3px}
-.side-brand{padding:2px 20px 22px;color:var(--side-gold);font-size:16px;letter-spacing:.5px;
+.tabs::-webkit-scrollbar-thumb{background:#1D4A70;border-radius:3px}
+.side-brand{padding:2px 20px 22px;color:#fff;font-size:16px;letter-spacing:.5px;
   font-family:var(--serif);line-height:1.2}
 .side-brand span{display:block;font-family:'Noto Sans TC',sans-serif;font-size:11.5px;
-  color:#7A746A;letter-spacing:2.4px;margin-top:3px}
+  color:#8FA3B6;letter-spacing:2.4px;margin-top:3px}
 .tab{padding:12px 20px;font-size:15px;color:var(--side-text);cursor:pointer;
   border:none;white-space:nowrap;line-height:1.5;
   transition:background .14s,color .14s;border-left:2px solid transparent}
-.tab:hover{color:#EDE8DF;background:var(--side2)}
+.tab:hover{color:#fff;background:var(--side2)}
+/* 2026-11-29 分組（menu.js MN_GROUPS）：每組一個盒子，小標題＋分頁；整組都看不到就連標題一起收 */
+.side-sec{display:flex;flex-direction:column;margin-bottom:14px}
+.side-sec:not(:has(.tab:not(.mn-hide):not(.mn-off):not([style*="none"]))){display:none}
+.side-grp{padding:0 20px 5px;font-size:11.5px;letter-spacing:1.5px;color:#8FA3B6}
+.side-sec .tab{margin:0 10px;padding:9px 12px;border-radius:9px;border-left:0;font-size:14.5px}
+.side-sec .tab.active{color:#1C1A16;font-weight:600}
 .tab.active{color:#1C1A16;background:var(--side-gold);border-left-color:var(--side-gold);font-weight:500}
 .bk-new-badge{display:inline-block;min-width:18px;height:18px;padding:0 5px;margin-left:6px;
   background:#D9453D;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;
@@ -272,6 +278,7 @@ tr[draggable]{cursor:grab}
     background:rgba(28,26,22,.42)}
   .side-toggle{display:block}
   .tab{padding:13px 20px;font-size:15.5px}
+  .side-sec .tab{padding:11px 12px;font-size:15.5px}
   .side-brand{padding:2px 20px 20px;font-size:17px}
 
   .topbar{position:static;padding:11px 14px;align-items:center;gap:10px}

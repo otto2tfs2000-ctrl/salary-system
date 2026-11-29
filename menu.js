@@ -15,6 +15,17 @@
    沒存過（或回到預設）時用 MN_SOLO_DEF／MN_BOTH_DEF：活動公告兩邊都放。Firebase 不存空陣列，所以要靠 soloSet 分辨「全部取消」和「沒設過」。
    ══════════════════════════════════════════════════════════ */
 var MN_SOLO_DEF = ['events'], MN_BOTH_DEF = ['events'];
+/* 2026-11-29 左邊選單分四組（老闆排的）：每天用的放最上面。哪一頁在哪一組是寫死的，
+   組裡的先後還是照「整理選單」拖出來的順序。沒列到的新分頁（例如從小活動獨立出來的）一律放「營運」。
+   每組是一個 .side-sec 盒子，整組的分頁都看不到時，標題用 CSS 一起藏掉。 */
+var MN_GROUPS = [
+  { k:'day', nm:'每天', tabs:['today','member','daily','baoban'] },
+  { k:'ops', nm:'營運', tabs:['sched','inventory','recipe','consumables','preorder','onlinecourse','fun','events','catalog','quote'] },
+  { k:'rpt', nm:'報表', tabs:['monthly','finance','salary'] },
+  { k:'set', nm:'設定', tabs:['settings'] }
+];
+function mnGroupOf(k){ for (var i = 0; i < MN_GROUPS.length; i++) if (MN_GROUPS[i].tabs.indexOf(k) >= 0) return MN_GROUPS[i].k; return 'ops' }
+function mnSec(g){ return document.querySelector('.tabs .side-sec[data-grp="' + g + '"]') }
 var MN_URL = 'https://otto2-2026-default-rtdb.asia-southeast1.firebasedatabase.app/menuLayout.json';
 var MN_HIDE_KEY = 'otto2_menu_hide';
 var mnDefault = [], mnShared = null, mnNames = {}, mnOrigNames = {}, mnDraft = null, mnSolo = MN_SOLO_DEF.slice(), mnBoth = MN_BOTH_DEF.slice(), mnFunSub = '';
@@ -63,7 +74,7 @@ function mnFullOrder(saved){
 function mnApply(){
   var box = document.querySelector('.tabs'); if (!box) return;
   var order = mnFullOrder(mnShared), hide = mnHidden(), btn = document.getElementById('mn-open');
-  order.forEach(function(k){ var t = mnTab(k); if (t) box.insertBefore(t, btn) });
+  order.forEach(function(k){ var t = mnTab(k), sec = mnSec(mnGroupOf(k)); if (t && sec) sec.appendChild(t); else if (t) box.insertBefore(t, btn) });
   mnDefault.forEach(function(k){ var w = mnNames[k] || mnOrigNames[k]; if (w && w !== mnName(k)) mnSetName(k, w) });
   var fun = mnTab('fun');
   if (fun) fun.dataset.sub = mnFunSub.split(' ').filter(function(k){ return k && mnSolo.indexOf(k) < 0 }).join(' ');
@@ -89,9 +100,11 @@ function mnDraw(){
     document.body.appendChild(m);
   }
   var own = mnIsOwner(), d = mnDraft, old = m.querySelector('.mn-sheet'), top = old ? old.scrollTop : 0;
-  var rows = d.order.filter(function(k){ return mnShown(k, d.solo, d.both) });
+  var gi = function(k){ var g = mnGroupOf(k); for (var i = 0; i < MN_GROUPS.length; i++) if (MN_GROUPS[i].k === g) return i; return 0 };
+  var rows = d.order.filter(function(k){ return mnShown(k, d.solo, d.both) })
+    .map(function(k, i){ return [k, gi(k), i] }).sort(function(a, b){ return a[1] - b[1] || a[2] - b[2] }).map(function(x){ return x[0] });   /* 跟左邊一樣按組排，組裡照順序 */
   m.innerHTML = '<div class="mn-sheet"><div class="card-title" style="margin-bottom:6px">⚙️ 整理選單</div>' +
-    '<div class="hint" style="margin-bottom:12px">' + (own ? '直接點名字可以改，按住右邊的 ☰ 上下拖曳排順序，按儲存後全店都會一樣。' : '名字和順序由管理員設定。') +
+    '<div class="hint" style="margin-bottom:12px">' + (own ? '直接點名字可以改，按住右邊的 ☰ 上下拖曳排順序（只會在同一組裡換位置，分組是固定的），按儲存後全店都會一樣。' : '名字和順序由管理員設定。') +
       '取消勾選＝只在你這台手機／電腦藏起來，別人看不到你的設定，權限也不會變。</div>' +
     rows.map(function(k, i){
       return '<div class="mn-row" data-mnrow="' + mnEsc(k) + '">' +
@@ -229,6 +242,12 @@ async function mnBoot(){
   }
   mnDefault = mnTabs().map(function(t){ return t.dataset.tab });
   mnDefault.forEach(function(k){ mnOrigNames[k] = mnName(k) });
+  MN_GROUPS.forEach(function(g){
+    var sec = document.createElement('div');
+    sec.className = 'side-sec'; sec.dataset.grp = g.k;
+    var h = document.createElement('div'); h.className = 'side-grp'; h.textContent = g.nm;
+    sec.appendChild(h); box.appendChild(sec);
+  });
   var b = document.createElement('div');
   b.id = 'mn-open'; b.className = 'mn-open'; b.textContent = '⚙️ 整理選單';   // 不用 .tab，不然 auth.js 會把它當成沒權限的分頁藏掉
   b.onclick = mnOpen;

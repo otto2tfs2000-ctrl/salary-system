@@ -1415,20 +1415,22 @@ function bkTilesHtml(dsNow){
   var pkWarn=pick.filter(memoPickWarn).length;
   /* 備料 */
   var sh=bkShort, shN=sh&&sh.list?sh.list.length:0;
+  /* 2026-11-29 老闆在設計稿上排的順序：訂金 → 寄送 → 包班 → 備料 → 作品；包班按鈕從頂列搬到格子底部 */
   var T=[
     {k:"hold",lb:"訂金待排時間",n:hN,
       sub:hN?'最早 '+esc(String(hOld).slice(5))+' 收':'沒有',st:hN?"attn":"",
       add:'<button type="button" class="bk-tadd" id="bkAddHold">＋ 先收訂金</button>'},
-    {k:"bb",lb:"接下來包班",n:bb.n,
-      sub:bb.n?esc(bb.next)+(bb.when?'・'+esc(bb.when):''):'沒有',st:bb.warn?"warn":""},
     {k:"ship",lb:"寄送",n:live.length,
       sub:live.length?(shLate?'<strong>'+shLate+' 件今天要寄</strong>':'待寄 '+pend.length+'・已寄 '+sent):'沒有',st:shLate?"warn":(pend.length?"attn":""),
       add:'<button type="button" class="bk-tadd" id="bkAddShip">＋ 登記寄送</button>'},
-    {k:"work",lb:"作品",n:pick.length+wip.length,
-      sub:(pick.length+wip.length)?(pkWarn?'<strong>'+pkWarn+' 件該通知取件</strong>':'待取 '+pick.length+'・未完成 '+wip.length):'沒有',st:pkWarn?"warn":""},
+    {k:"bb",lb:"接下來包班",n:bb.n,
+      sub:bb.n?esc(bb.next)+(bb.when?'・'+esc(bb.when):''):'沒有',st:bb.warn?"warn":"",
+      add:(window.bbNew&&bkTabAllowed("baoban")?'<button type="button" class="bk-tadd" id="bkAddBb">＋ 新增包班</button>':'')},
     {k:"mat",lb:"備料・未來 "+BK_SHORTAGE_DAYS+" 天",n:sh?(sh.n<0?"—":shN):"…",
       sub:!sh?'計算中':(sh.n<0?'沒有材料配方資料':(sh.err?'讀不到預約':(shN?'<strong>'+shN+' 項可能不夠</strong>':'都夠'))),
-      st:shN?"warn":"",zero:!shN}
+      st:shN?"warn":"",zero:!shN},
+    {k:"work",lb:"作品",n:pick.length+wip.length,
+      sub:(pick.length+wip.length)?(pkWarn?'<strong>'+pkWarn+' 件該通知取件</strong>':'待取 '+pick.length+'・未完成 '+wip.length):'沒有',st:pkWarn?"warn":""}
   ];
   if(bkTile&&!T.some(function(t){ return t.k===bkTile }))bkTile="";
   var h='<div class="bk-tiles">'+T.map(function(t){
@@ -2773,7 +2775,8 @@ async function bkRender(noReload){
    bkCancelBannerHtml()+
    /* 2026-11-29 老闆排的順序：日期＋三顆按鈕 → 五格 → 老師與人數 → 時段 */
    /* 2026-11-29 頂列：排版照老闆給的設計稿（左邊日期＋今天，右邊一排按鈕、主按鈕在最右）；
-      找客人框＋老闆定的三顆按鈕：查有沒有來上課、包班、手動登記。先收訂金、登記寄送在格子底部 */
+      找客人框＋老闆定的三顆按鈕：查有沒有來上課、包班、手動登記。先收訂金、登記寄送在格子底部
+      同日第四版：「查有沒有來上課」併進找客人框（按放大鏡或 Enter 都會開），包班搬到包班格子底部，頂列改官網深藍 */
    '<div class="bk-bar">'+
      '<button class="bk-nav" id="bkPrev" aria-label="前一天">‹</button>'+
      '<button type="button" class="bk-date" id="bkDatePick" title="點一下開整個月">'+
@@ -2783,10 +2786,8 @@ async function bkRender(noReload){
      '<button class="bk-nav bk-rl" id="bkReload" aria-label="重新讀取" title="重新讀取">↻</button>'+
      '<span class="bk-barsp"></span>'+
      '<div class="bk-topacts">'+
-       '<label class="bk-search"><span aria-hidden="true">⌕</span>'+
-         '<input type="search" id="bkSearchQ" placeholder="找客人（姓名或電話）" aria-label="找客人" autocomplete="off"></label>'+
-       '<button type="button" class="bk-hbtn" id="bkFindBtn">查有沒有來上課</button>'+
-       (window.bbNew&&bkTabAllowed("baoban")?'<button type="button" class="bk-hbtn" id="bkAddBb">包班</button>':'')+
+       '<div class="bk-search"><button type="button" class="bk-sgo" id="bkFindBtn" aria-label="查有沒有來上課">⌕</button>'+
+         '<input type="search" id="bkSearchQ" placeholder="找客人／查有沒有來上課" aria-label="找客人或查有沒有來上課" autocomplete="off"></div>'+
        '<button type="button" class="bk-hbtn pri" id="bkAdd">＋ 手動登記</button>'+
      '</div>'+
    '</div>'+
@@ -2849,7 +2850,7 @@ async function bkRender(noReload){
       var capIsSet=sl!=="其他"&&svNow&&svNow[bkCapKind(sl)]!=null&&svNow[bkCapKind(sl)]<bkRawCapOfSlot(dsNow,sl);
       var closed=sl!=="其他"&&bkIsClosed(dsNow,sl);
       return '<div class="'+cls+'"><div class="bk-sh" data-slk="'+esc(slKey)+'" style="cursor:pointer;user-select:none">'+
-        '<span style="display:inline-block;width:16px">'+(open?"▼":"▶")+'</span>'+sl+
+        '<span style="display:inline-block;width:16px">'+(open?"▼":"▶")+'</span><b class="bk-slt">'+sl+'</b>'+
         (sl===EVE_SLOT?'<span class="bk-tag t">晚上</span>':'')+
         '<span'+(full?' class="bk-shfull"':'')+'>'+
         (closed
@@ -2912,6 +2913,7 @@ async function bkRender(noReload){
   /* 找客人：打名字或電話按 Enter，直接開「查有沒有來上課」並帶入打的字 */
   var sq=document.getElementById("bkSearchQ");
   if(sq)sq.onkeydown=function(e){ if(e.key==="Enter"){ e.preventDefault(); var v=sq.value.trim(); sq.value=""; bkFindSheet(v) } };
+  if(fb&&sq)fb.onclick=function(e){ e.preventDefault(); var v=sq.value.trim(); sq.value=""; bkFindSheet(v) };
   /* 包班在自己的分頁填，日期先帶這一天 */
   var bbBtn=document.getElementById("bkAddBb"); if(bbBtn)bbBtn.onclick=function(){ bbNew(dsNow.replace(/\//g,"-")) };
   root.querySelectorAll("[data-hded]").forEach(function(el){ el.onclick=function(){ bkHoldSheet(el.dataset.hded) } });
@@ -6274,7 +6276,53 @@ css.textContent=
 "#bkRoot .bk-done{border-radius:10px}"+
 "@media(max-width:560px){#bkRoot .bk-date b{font-size:22px}#bkRoot .bk-search{min-width:0;flex:1 1 100%}"+
   "#bkRoot .bk-topacts{width:100%}#bkRoot .bk-hbtn{flex:1 1 auto;padding:0 10px}#bkRoot .bk-tile .bk-tn{font-size:26px}"+
-  "#bkRoot .bk-sh{font-size:19px}#bkRoot .bk-who b{font-size:17px}}";
+  "#bkRoot .bk-sh{font-size:19px}#bkRoot .bk-who b{font-size:17px}}"+
+/* ══ 第四版・官網配色（2026-11-29 晚）══════════════════════
+   老闆說全白太空、太醜。改用官網 otto2artclub.com.tw 的兩個顏色：
+   深海軍藍 #042C4C（logo、價格、標題）當主色，暖灰米 #D6D1BB 當點綴。
+   頁面底改很淡的暖灰，格子和卡片維持白色，才分得出一塊一塊。
+   頂列整條深藍；主要動作（核銷）深藍；手動登記、今天用暖灰米。紅色只留給「要處理」。 */
+"body:has(#tab-today.active){background:#F3F1EC}"+
+"#bkRoot{--navy:#042C4C;--beige:#D6D1BB;--line:#E3E1DA;--soft:#F7F6F2}"+
+"#bkRoot .bk-bar{background:var(--navy);color:#fff;border-radius:14px;padding:12px 16px;gap:10px}"+
+"#bkRoot .bk-nav{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.22);color:#fff}"+
+"#bkRoot .bk-nav:hover{background:rgba(255,255,255,.2)}"+
+"#bkRoot .bk-rl{color:#C3CFDB}"+
+"#bkRoot .bk-date b{color:#fff}#bkRoot .bk-wd{color:#B9C6D3}"+
+"#bkRoot .bk-todaychip{background:transparent;border-color:rgba(255,255,255,.35);color:#fff}"+
+"#bkRoot .bk-todaychip.on{background:var(--beige);border-color:var(--beige);color:var(--navy)}"+
+"#bkRoot .bk-search{border:0;min-width:300px;padding:0 12px 0 4px}"+
+"#bkRoot .bk-search:focus-within{box-shadow:0 0 0 3px rgba(214,209,187,.6)}"+
+"#bkRoot .bk-sgo{width:32px;height:32px;border:0;background:none;color:#7A808A;font-size:16px;cursor:pointer;border-radius:8px;flex:none}"+
+"#bkRoot .bk-sgo:hover{background:#F3F1EC;color:var(--navy)}"+
+"#bkRoot .bk-hbtn.pri{background:var(--beige);border-color:var(--beige);color:var(--navy)}"+
+"#bkRoot .bk-hbtn.pri:hover{background:#E4E0CF}"+
+"#bkRoot .bk-tile{border-color:var(--line);border-radius:12px}"+
+"#bkRoot .bk-tile .bk-tn{color:var(--navy)}"+
+"#bkRoot .bk-tile.attn .bk-tn{color:var(--navy)}"+
+"#bkRoot .bk-tile.warn .bk-tn,#bkRoot .bk-tile.warn small{color:var(--red)}"+
+"#bkRoot .bk-tile.zero .bk-tn{color:#C3C8CF}"+
+"#bkRoot .bk-tile.on{border-color:var(--navy);box-shadow:inset 0 0 0 1px var(--navy)}"+
+"#bkRoot .bk-tadd{background:#F3F1EC;color:var(--navy);border-top-color:var(--line);border-radius:0 0 11px 11px}"+
+"#bkRoot .bk-tadd:hover,#bkRoot .bk-tile.warn .bk-tadd:hover{background:#EAE7DE}"+
+"#bkRoot .bk-tile.warn .bk-tadd{background:#F3F1EC}"+
+"#bkRoot .bk-panel{border-color:var(--line)}"+
+"#bkRoot .bk-panel .bk-hdgo,#bkRoot .bk-panel .bk-shgo{background:var(--navy)}"+
+"#bkRoot .bk-stat div{background:#fff;border:1px solid var(--line)}"+
+"#bkRoot .bk-slot.c0,#bkRoot .bk-slot.c1{background:transparent}"+
+/* 時段標題會黏在畫面上方（sticky），底色要跟頁面一樣，不然往下捲時卡片會透出來 */
+"#bkRoot .bk-slot.c0>.bk-sh,#bkRoot .bk-slot.c1>.bk-sh{background:#F3F1EC}"+
+"#bkRoot .bk-slot{padding:0;margin-bottom:22px}"+
+"#bkRoot .bk-sh{margin:0 0 4px;padding:4px 0;border-radius:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}"+
+"#bkRoot .bk-slt{background:var(--navy);color:#fff;font-size:15px;font-weight:700;border-radius:7px;padding:4px 11px;font-variant-numeric:tabular-nums}"+
+"#bkRoot .bk-card{border-color:var(--line)}"+
+"#bkRoot .bk-tag.mb,#bkRoot .bk-tag.m{background:#EEF2F6;color:var(--navy)}"+
+"#bkRoot .bk-b.ck{background:var(--navy);border-color:var(--navy)}"+
+"#bkRoot .bk-b.ck:hover{background:#021D33}"+
+"@media(max-width:560px){#bkRoot .bk-bar{padding:12px;gap:6px}#bkRoot .bk-search{min-width:0}"+
+  "#bkRoot .bk-nav{width:34px;height:34px;font-size:16px}#bkRoot .bk-date{padding:0 2px;gap:5px}#bkRoot .bk-date b{font-size:20px}#bkRoot .bk-wd{font-size:13px}"+
+  "#bkRoot .bk-todaychip{padding:3px 8px}#bkRoot .bk-topacts{margin-top:4px}"+
+  "#bkRoot .bk-hbtn.pri{flex:1 1 100%}#bkRoot .bk-slt{font-size:14px}}";
 document.head.appendChild(css);
 
 document.addEventListener("DOMContentLoaded",function(){ setTimeout(bkRender,400) });
