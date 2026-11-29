@@ -2772,17 +2772,23 @@ async function bkRender(noReload){
    bkNotifBannerHtml()+
    bkCancelBannerHtml()+
    /* 2026-11-29 老闆排的順序：日期＋三顆按鈕 → 五格 → 老師與人數 → 時段 */
+   /* 2026-11-29 頂列：排版照老闆給的設計稿（左邊日期＋今天，右邊一排按鈕、主按鈕在最右）；
+      找客人框＋老闆定的三顆按鈕：查有沒有來上課、包班、手動登記。先收訂金、登記寄送在格子底部 */
    '<div class="bk-bar">'+
      '<button class="bk-nav" id="bkPrev" aria-label="前一天">‹</button>'+
-     '<div class="bk-date" id="bkDatePick" style="cursor:pointer" title="點一下開整個月"><b>'+ds(d)+'</b>'+
-       '<span>（'+WD[d.getDay()]+'）'+(today?" · 今天":"")+' ▾</span></div>'+
+     '<button type="button" class="bk-date" id="bkDatePick" title="點一下開整個月">'+
+       '<b>'+(d.getMonth()+1)+' 月 '+d.getDate()+' 日</b><span class="bk-wd">週'+WD[d.getDay()]+'</span></button>'+
+     '<button type="button" class="bk-todaychip'+(today?' on':'')+'" id="bkToday">'+(today?'今天':'回今天')+'</button>'+
      '<button class="bk-nav" id="bkNext" aria-label="後一天">›</button>'+
-     '<button class="bk-nav bk-tdy" id="bkToday">今天</button>'+
-     '<button class="bk-nav bk-tdy" id="bkReload">重新讀取</button>'+
+     '<button class="bk-nav bk-rl" id="bkReload" aria-label="重新讀取" title="重新讀取">↻</button>'+
      '<span class="bk-barsp"></span>'+
-     '<div class="bk-topacts"><button class="bk-add" id="bkAdd">＋ 手動登記</button>'+
-       '<button class="bk-add bk-add-ship" id="bkFindBtn">查有沒有來上課</button>'+
-       (window.bbNew&&bkTabAllowed("baoban")?'<button class="bk-add bk-add-bb" id="bkAddBb">包班</button>':'')+'</div>'+
+     '<div class="bk-topacts">'+
+       '<label class="bk-search"><span aria-hidden="true">⌕</span>'+
+         '<input type="search" id="bkSearchQ" placeholder="找客人（姓名或電話）" aria-label="找客人" autocomplete="off"></label>'+
+       '<button type="button" class="bk-hbtn" id="bkFindBtn">查有沒有來上課</button>'+
+       (window.bbNew&&bkTabAllowed("baoban")?'<button type="button" class="bk-hbtn" id="bkAddBb">包班</button>':'')+
+       '<button type="button" class="bk-hbtn pri" id="bkAdd">＋ 手動登記</button>'+
+     '</div>'+
    '</div>'+
    bkTilesHtml(dsNow)+
    /* 正在看的那天有包班：跟這天直接有關，照舊常駐，不收進方塊 */
@@ -2903,6 +2909,9 @@ async function bkRender(noReload){
   var ah=document.getElementById("bkAddHold"); if(ah)ah.onclick=function(){ bkHoldSheet() };
   var sg=document.getElementById("bkShortageGo"); if(sg)sg.onclick=function(){ if(typeof switchTab==="function")switchTab("inventory") };
   var fb=document.getElementById("bkFindBtn"); if(fb)fb.onclick=function(){ bkFindSheet() };
+  /* 找客人：打名字或電話按 Enter，直接開「查有沒有來上課」並帶入打的字 */
+  var sq=document.getElementById("bkSearchQ");
+  if(sq)sq.onkeydown=function(e){ if(e.key==="Enter"){ e.preventDefault(); var v=sq.value.trim(); sq.value=""; bkFindSheet(v) } };
   /* 包班在自己的分頁填，日期先帶這一天 */
   var bbBtn=document.getElementById("bkAddBb"); if(bbBtn)bbBtn.onclick=function(){ bbNew(dsNow.replace(/\//g,"-")) };
   root.querySelectorAll("[data-hded]").forEach(function(el){ el.onclick=function(){ bkHoldSheet(el.dataset.hded) } });
@@ -3611,7 +3620,7 @@ function bkFindHtml(rows){
     '<div style="font-size:12px;color:#8a8580;margin-bottom:4px">共 '+rows.length+' 筆預約，點任何一筆可以跳到那一天的排課。</div>'+
     '<div style="border-top:1px solid #ece8e1">'+html+'</div>';
 }
-async function bkFindSheet(){
+async function bkFindSheet(q0){
   bkSheet('<h3>查有沒有來上課</h3>'+
     '<div style="font-size:13px;color:#8a8580;margin-bottom:10px">打名字（兩個字以上）或電話（四碼以上），取消的、沒核銷的也會列出來。</div>'+
     '<input id="bkFindQ" type="search" autocomplete="off" placeholder="名字或電話" '+
@@ -3635,6 +3644,7 @@ async function bkFindSheet(){
       bkClose(); bkRender();
     } });
   };
+  if(q0)qEl.value=String(q0);
   qEl.oninput=draw; qEl.focus();
   var load=async function(){
     try{
@@ -6173,90 +6183,98 @@ css.textContent=
 ".bk-save-gold{background:#fff;border-color:rgba(201,168,76,.6);color:#8a6a1f}"+
 ".bk-save-gold:hover{background:#fbf6e8;border-color:#c9a84c;color:#8a6a1f}"+
 ".bk-save-gold:disabled{background:#f7f5f0;border-color:#e2ddd2;color:#b3ada3;cursor:default}"+
-/* ══ 畫室感外觀（2026-11-29，老闆從三個方向選了 A，再加上 C 的粗框圓角跟紅色「急」）══
-   只換今日排課（#bkRoot 底下）的顏色、字體、圓角，不動任何按鈕跟流程。
-   米色紙底、襯線粗標題、卡片像貼在牆上的畫紙（細金框＋下緣一條實邊）、
-   按鈕改成膠囊形，核銷用深咖啡底。彈窗不在 #bkRoot 底下，這段不影響它們。 */
-"#bkRoot{--paper:#F3ECDD;--card:#FFFBF2;--edge:#E5D6B4;--gold:#D8C08A;--brown:#3B2A14;--ink:#2E2418;--soft:#6B5B40;--warn:#A8432F;"+
-  "background:var(--paper);border-radius:18px;padding:26px 28px 40px;color:var(--ink)}"+
-"#bkRoot .bk-date b,#bkRoot .bk-sh,#bkRoot .bk-tile .bk-tn,#bkRoot .bk-who b,#bkRoot .bk-stat b,#bkRoot .bk-ph>b"+
-  "{font-family:'Noto Serif TC',serif}"+
-"#bkRoot .bk-date b{font-size:30px;font-weight:900;letter-spacing:1px;color:var(--ink)}"+
-"#bkRoot .bk-date span{color:var(--soft);font-size:15px}"+
-"#bkRoot .bk-nav{border-radius:99px;border:1.5px solid var(--gold);background:transparent;color:#4A3518}"+
-"#bkRoot .bk-nav:hover{background:var(--card)}"+
-"#bkRoot .bk-tdy{color:#4A3518}"+
-/* 四格 */
-"#bkRoot .bk-tile{background:var(--card);border:2px solid var(--brown);border-radius:18px;box-shadow:0 4px 0 var(--brown);overflow:visible}"+
-"#bkRoot .bk-tmain{padding:14px 18px 12px}"+
-"#bkRoot .bk-tadd{background:#F3ECDD;color:#4A3518;border-top:2px dashed #D8C08A;border-radius:0 0 16px 16px}"+
-"#bkRoot .bk-tadd:hover{background:#EADFC6}"+
-"#bkRoot .bk-tile.warn .bk-tadd{background:#F8E6DC}"+
-"#bkRoot .bk-tile .bk-tn{font-family:'Noto Serif TC',serif}"+
-"#bkRoot .bk-tile strong{font-weight:700}"+
-"#bkRoot .bk-tile:hover{transform:translateY(-2px);box-shadow:0 6px 0 var(--brown)}"+
-"#bkRoot .bk-tile:active{transform:translateY(2px);box-shadow:0 2px 0 var(--brown)}"+
-"#bkRoot .bk-tlb{color:var(--soft);font-size:13.5px}"+
-"#bkRoot .bk-tile .bk-tn{font-size:38px;font-weight:900;color:var(--ink)}"+
-"#bkRoot .bk-tile small{color:var(--soft);font-size:12.5px}"+
-"#bkRoot .bk-tile.zero .bk-tn{color:#CDBF9F}"+
-"#bkRoot .bk-tile.attn{background:var(--card)}#bkRoot .bk-tile.attn .bk-tn{color:#7A5414}"+
-"#bkRoot .bk-tile.warn{background:#FFF3EC;border-color:var(--brown);box-shadow:0 4px 0 var(--brown)}"+
-"#bkRoot .bk-tile.warn .bk-tn,#bkRoot .bk-tile.warn small{color:var(--warn)}#bkRoot .bk-tile.warn small{font-weight:700}"+
-"#bkRoot .bk-tile.warn::after{content:'急';top:-11px;right:14px;width:auto;height:auto;border-radius:99px;padding:2px 10px;"+
-  "background:#D93A2B;color:#fff;font-size:12.5px;font-weight:900;line-height:1.5;border:2px solid var(--brown);box-shadow:none}"+
-"#bkRoot .bk-tile.on{background:#FFF8E1;box-shadow:0 0 0 3px #D8C08A,0 4px 0 var(--brown)}"+
-"#bkRoot .bk-panel{background:var(--card);border:2px solid var(--brown);border-radius:18px;box-shadow:0 4px 0 var(--brown);margin-top:2px}"+
-"#bkRoot .bk-ph{border-bottom:1.5px solid var(--gold)}#bkRoot .bk-ph>b{font-size:18px;font-weight:900}"+
-"#bkRoot .bk-panel .bk-hdrow,#bkRoot .bk-panel .bk-shrow,#bkRoot .bk-panel .bk-pkrow,#bkRoot .bk-prow{border-top-color:#EFE4CB}"+
-"#bkRoot .bk-panel .bk-hdgo,#bkRoot .bk-panel .bk-shgo{background:var(--brown);border-radius:99px;color:#FFF8E8}"+
-"#bkRoot .bk-panel .bk-hdedit,#bkRoot .bk-panel .bk-shedit{border-radius:99px;border:1.5px solid var(--gold);background:transparent;color:#4A3518}"+
-"#bkRoot .bk-pkrow img{border:3px solid #fff;box-shadow:0 2px 6px rgba(74,53,24,.2);border-radius:2px}"+
-/* 概況數字 */
-"#bkRoot .bk-stat div{background:var(--card);border:2px solid var(--brown);border-radius:16px;box-shadow:0 3px 0 var(--brown)}"+
-"#bkRoot .bk-stat b{color:var(--ink);font-weight:900}#bkRoot .bk-stat span{color:var(--soft)}"+
-"#bkRoot .bk-tbtn{border-radius:99px;border:1.5px solid var(--gold);background:transparent;color:#4A3518}"+
-/* 新增按鈕列 */
-"#bkRoot .bk-add{border-radius:99px;background:var(--brown);border-color:var(--brown);color:#FFF8E8;font-weight:700}"+
-"#bkRoot .bk-add:hover{background:#2A1D0D;border-color:#2A1D0D;color:#fff}"+
-"#bkRoot .bk-add.bk-add-hold,#bkRoot .bk-add.bk-add-ship,#bkRoot .bk-add.bk-add-bb{background:transparent;border:1.5px solid var(--gold);color:#4A3518}"+
-"#bkRoot .bk-add.bk-add-hold:hover,#bkRoot .bk-add.bk-add-ship:hover,#bkRoot .bk-add.bk-add-bb:hover{background:var(--card)}"+
+/* ══ 今日排課外觀・專業版（2026-11-29 第三版）══════════════
+   老闆看過畫室感（米色、襯線、粗框）後說顏色太重，這頁是給自己人用的，
+   要清楚、專業、好懂。改成：白底、細灰框、無襯線字、黑色主按鈕；
+   顏色只拿來表示狀態（紅＝要處理、綠＝完成、金＝等待中），不拿來裝飾。
+   只動 #bkRoot 底下，彈窗不受影響。 */
+"body:has(#tab-today.active){background:#fff}"+
+"#bkRoot{--ink:#1F2328;--mute:#5F6670;--line:#E4E6EA;--soft:#F5F6F8;--red:#C4352B;--ok:#1A7F4B;color:var(--ink)}"+
+/* 頂列 */
+"#bkRoot .bk-bar{flex-wrap:wrap;gap:10px;margin-bottom:20px}"+
+"#bkRoot .bk-nav{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:#fff;color:#3A4048;font-size:18px}"+
+"#bkRoot .bk-nav:hover{background:var(--soft)}"+
+"#bkRoot .bk-rl{font-size:17px;color:var(--mute)}"+
+"#bkRoot .bk-date{flex:none;display:flex;align-items:baseline;gap:8px;background:none;border:0;padding:0 4px;cursor:pointer;font-family:inherit;color:inherit}"+
+"#bkRoot .bk-date b{font-size:26px;font-weight:700;letter-spacing:.3px;color:var(--ink);white-space:nowrap}"+
+"#bkRoot .bk-wd{font-size:14.5px;color:var(--mute);margin:0}"+
+"#bkRoot .bk-todaychip{font-family:inherit;font-size:12.5px;font-weight:700;border-radius:99px;padding:3px 11px;cursor:pointer;"+
+  "border:1px solid var(--line);background:#fff;color:#3A4048}"+
+"#bkRoot .bk-todaychip.on{background:var(--ink);border-color:var(--ink);color:#fff;cursor:default}"+
+"#bkRoot .bk-barsp{flex:1}"+
+"#bkRoot .bk-topacts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}"+
+"#bkRoot .bk-search{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border:1px solid var(--line);border-radius:10px;"+
+  "background:#fff;min-width:230px;color:var(--mute);box-sizing:border-box}"+
+"#bkRoot .bk-search:focus-within{border-color:#9AA1AB}"+
+"#bkRoot .bk-search input{border:0;outline:0;font:inherit;font-size:14px;flex:1;min-width:0;background:transparent;color:var(--ink)}"+
+"#bkRoot .bk-hbtn{height:40px;padding:0 15px;border-radius:10px;border:1px solid var(--line);background:#fff;color:#2B3036;"+
+  "font-family:inherit;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap}"+
+"#bkRoot .bk-hbtn:hover{border-color:#9AA1AB}"+
+"#bkRoot .bk-hbtn.pri{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:700}"+
+"#bkRoot .bk-hbtn.pri:hover{background:#000}"+
+/* 五格 */
+"#bkRoot .bk-tiles{gap:12px;margin-bottom:12px}"+
+"#bkRoot .bk-tile{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:none}"+
+"#bkRoot .bk-tile:hover{border-color:#C9CDD3;box-shadow:0 4px 14px rgba(31,35,40,.06);transform:none}"+
+"#bkRoot .bk-tmain{padding:14px 16px 13px}"+
+"#bkRoot .bk-tlb{font-size:13px;color:var(--mute);font-weight:500}"+
+"#bkRoot .bk-tile .bk-tn{font-size:30px;font-weight:700;color:var(--ink);letter-spacing:-.3px}"+
+"#bkRoot .bk-tile small{font-size:12.5px;color:var(--mute)}"+
+"#bkRoot .bk-tile.zero .bk-tn{color:#C3C8CF}#bkRoot .bk-tile.zero small{color:#9AA1AB}"+
+"#bkRoot .bk-tile.attn{background:#fff;border-color:var(--line)}#bkRoot .bk-tile.attn .bk-tn{color:#8A6417}"+
+"#bkRoot .bk-tile.warn{background:#fff;border-color:var(--line)}"+
+"#bkRoot .bk-tile.warn .bk-tn,#bkRoot .bk-tile.warn small{color:var(--red)}#bkRoot .bk-tile.warn small strong{font-weight:600}"+
+"#bkRoot .bk-tile.warn::after{content:'';position:absolute;top:14px;right:14px;width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:none}"+
+"#bkRoot .bk-tile.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}"+
+"#bkRoot .bk-tadd{background:var(--soft);color:#2B3036;border-top:1px solid var(--line);border-radius:0 0 13px 13px;font-weight:600;min-height:38px}"+
+"#bkRoot .bk-tadd:hover{background:#ECEEF1}"+
+"#bkRoot .bk-tile.warn .bk-tadd{background:var(--soft)}"+
+"#bkRoot .bk-panel{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 6px 20px rgba(31,35,40,.05)}"+
+"#bkRoot .bk-ph{border-bottom:1px solid var(--line)}#bkRoot .bk-ph>b{font-size:15px;font-weight:700}"+
+"#bkRoot .bk-panel .bk-hdrow,#bkRoot .bk-panel .bk-shrow,#bkRoot .bk-panel .bk-pkrow,#bkRoot .bk-prow{border-top-color:#EEF0F2}"+
+"#bkRoot .bk-panel .bk-hdgo,#bkRoot .bk-panel .bk-shgo{background:var(--ink);color:#fff;border-radius:8px}"+
+"#bkRoot .bk-panel .bk-hdedit,#bkRoot .bk-panel .bk-shedit{background:#fff;border:1px solid var(--line);color:#2B3036;border-radius:8px}"+
+"#bkRoot .bk-plink{color:#2F5FA8}"+
+/* 老師與人數 */
+"#bkRoot .bk-stat{gap:10px;margin-bottom:18px}"+
+"#bkRoot .bk-stat div{background:var(--soft);border:0;border-radius:12px;box-shadow:none;padding:12px 10px}"+
+"#bkRoot .bk-stat b{font-size:22px;font-weight:700;color:var(--ink)}#bkRoot .bk-stat span{color:var(--mute);font-size:12.5px}"+
+"#bkRoot .bk-stat .bk-tcard .bk-tnum{font-size:22px!important}"+
+"#bkRoot .bk-tbtn{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:#fff;color:#3A4048}"+
+"#bkRoot .bk-over{border-radius:10px;font-size:14px}"+
 /* 時段 */
-"#bkRoot .bk-slot{border-left:0;border-radius:8px;padding:12px 4px 14px}"+
-"#bkRoot .bk-slot.c0,#bkRoot .bk-slot.c1,#bkRoot .bk-slot.c0>.bk-sh,#bkRoot .bk-slot.c1>.bk-sh{background:var(--paper)}"+
-"#bkRoot .bk-sh{font-size:28px;font-weight:900;color:var(--ink);border-bottom:1.5px solid var(--gold);border-radius:0;margin:-12px -4px 10px;padding:12px 4px 10px}"+
-"#bkRoot .bk-sh span{color:var(--soft)}"+
-"#bkRoot .bk-seat-col{background:var(--card);border:2px solid var(--brown);border-radius:14px;box-shadow:none}"+
-"#bkRoot .bk-seat-chip{background:#fff;border-color:var(--edge)}"+
-/* 預約卡 */
-"#bkRoot .bk-card{background:var(--card);border:2px solid var(--brown);border-radius:20px;box-shadow:0 4px 0 var(--brown);padding:18px 20px;margin-top:14px}"+
-"#bkRoot .bk-card:hover{box-shadow:0 5px 0 var(--brown)}"+
-/* 狀態色改成整張卡的底色，粗框上再畫內側色條會很亂 */
-"#bkRoot .bk-card.ok{background:#F1F6EA;box-shadow:0 4px 0 var(--brown)}"+
-"#bkRoot .bk-card.wait{box-shadow:0 4px 0 var(--brown)}"+
-"#bkRoot .bk-card.dep{background:#F0F3FA;box-shadow:0 4px 0 var(--brown)}"+
-"#bkRoot .bk-who b{font-size:22px;font-weight:900;color:var(--ink)}"+
-"#bkRoot .bk-sub{color:var(--soft)}"+
-"#bkRoot .bk-tag{border-radius:99px;font-size:13px;padding:3px 11px}"+
-"#bkRoot .bk-tag.m{background:#F1E3BF;color:#5E440F}"+
-"#bkRoot .bk-tag.nc{background:#DDEBD9;color:#2D5A2A}"+
-"#bkRoot .bk-tag.wk{background:#F1E9D6;color:#4A3D2A}"+
-"#bkRoot .bk-tag.wk.rd{background:#F6D9C9;color:#8A3420;box-shadow:inset 0 0 0 2px #8A3420;font-weight:700}"+
-"#bkRoot .bk-last{background:#fff;border:1.5px solid var(--gold);border-radius:14px}"+
-"#bkRoot .bk-last img{border:3px solid #fff;box-shadow:0 2px 6px rgba(74,53,24,.2);border-radius:2px;transform:rotate(-2deg)}"+
-"#bkRoot .bk-b{border-radius:99px;border:2px solid var(--brown);background:#fff;color:#2E2418;font-weight:600;"+
-  "white-space:nowrap;min-height:40px;padding:6px 14px;flex:1 1 auto;min-width:0}"+
-"#bkRoot .bk-btns{gap:8px}"+
-"#bkRoot .bk-b:hover{background:#fff;border-color:#B88A2E;color:#2E2418}"+
-"#bkRoot .bk-b.ck{background:var(--brown);border-color:var(--brown);color:#FFF8E8;font-weight:700}"+
-"#bkRoot .bk-b.ck:hover{background:#2A1D0D;border-color:#2A1D0D;color:#fff}"+
-"#bkRoot .bk-b.on{background:#DDEBD9;border-color:#9CC39A;color:#2D5A2A}"+
-"#bkRoot .bk-b.no{background:#F1EADB;border-color:#BBA984;color:#7A6A50}"+
-"#bkRoot .bk-b.cx{border-color:var(--warn);color:var(--warn)}"+
-"#bkRoot .bk-b.cx:hover{background:#FBEDE7;border-color:var(--warn);color:var(--warn)}"+
-"#bkRoot .bk-done{background:#E4EFDA;border-radius:14px}"+
-"@media(max-width:560px){#bkRoot{padding:16px 12px 30px;border-radius:12px}#bkRoot .bk-date b{font-size:24px}"+
-  "#bkRoot .bk-tile .bk-tn{font-size:30px}#bkRoot .bk-sh{font-size:23px}#bkRoot .bk-who b{font-size:19px}}";
+"#bkRoot .bk-slot{border-left:0;border-radius:16px;padding:12px 14px 14px;margin-bottom:18px}"+
+"#bkRoot .bk-slot.c0,#bkRoot .bk-slot.c1,#bkRoot .bk-slot.c0>.bk-sh,#bkRoot .bk-slot.c1>.bk-sh{background:var(--soft)}"+
+"#bkRoot .bk-sh{font-size:21px;font-weight:700;color:var(--ink);margin:-12px -14px 8px;padding:12px 14px 10px;border-radius:16px 16px 0 0}"+
+"#bkRoot .bk-sh span{font-size:14px;color:var(--mute)}"+
+"#bkRoot .bk-seat-col{background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:none}"+
+"#bkRoot .bk-seat-chip{background:var(--soft);border-color:var(--line)}"+
+/* 預約卡：白卡細框，左邊一條色條表示狀態 */
+"#bkRoot .bk-card{background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:none;padding:16px 18px;margin-top:10px}"+
+"#bkRoot .bk-card:hover{box-shadow:0 4px 14px rgba(31,35,40,.06)}"+
+"#bkRoot .bk-card.ok{background:#fff;box-shadow:inset 4px 0 0 var(--ok)}"+
+"#bkRoot .bk-card.wait{box-shadow:inset 4px 0 0 #C9A84C}"+
+"#bkRoot .bk-card.dep{box-shadow:inset 4px 0 0 #3D6BB3}"+
+"#bkRoot .bk-who b{font-size:18px;font-weight:700;color:var(--ink)}"+
+"#bkRoot .bk-sub{color:var(--mute);font-size:14px}"+
+"#bkRoot .bk-tag{border-radius:6px;font-size:12.5px;padding:2px 8px}"+
+"#bkRoot .bk-tag.wk{background:var(--soft);color:#3A4048;box-shadow:inset 0 0 0 1px var(--line)}"+
+"#bkRoot .bk-tag.wk.rd{background:#FFF4DB;color:#7A4B00;box-shadow:inset 0 0 0 1px #F0D28C;font-weight:600}"+
+"#bkRoot .bk-last{background:var(--soft);border:0;border-radius:10px}"+
+"#bkRoot .bk-btns{gap:6px}"+
+"#bkRoot .bk-b{border-radius:8px;border:1px solid var(--line);background:#fff;color:#2B3036;font-weight:500;"+
+  "white-space:nowrap;min-height:38px;padding:6px 12px;flex:1 1 auto;min-width:0}"+
+"#bkRoot .bk-b:hover{border-color:#9AA1AB;color:var(--ink);background:#fff}"+
+"#bkRoot .bk-b.ck{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:700}"+
+"#bkRoot .bk-b.ck:hover{background:#000;color:#fff}"+
+"#bkRoot .bk-b.on{background:#E8F4EC;border-color:#A9D3B7;color:var(--ok);font-weight:600}"+
+"#bkRoot .bk-b.no{background:var(--soft);border-color:var(--line);color:#8A9099}"+
+"#bkRoot .bk-b.cx{border-color:#F0C9C5;color:var(--red)}"+
+"#bkRoot .bk-b.cx:hover{background:#FDF1F0;border-color:var(--red);color:var(--red)}"+
+"#bkRoot .bk-done{border-radius:10px}"+
+"@media(max-width:560px){#bkRoot .bk-date b{font-size:22px}#bkRoot .bk-search{min-width:0;flex:1 1 100%}"+
+  "#bkRoot .bk-topacts{width:100%}#bkRoot .bk-hbtn{flex:1 1 auto;padding:0 10px}#bkRoot .bk-tile .bk-tn{font-size:26px}"+
+  "#bkRoot .bk-sh{font-size:19px}#bkRoot .bk-who b{font-size:17px}}";
 document.head.appendChild(css);
 
 document.addEventListener("DOMContentLoaded",function(){ setTimeout(bkRender,400) });
