@@ -1150,7 +1150,7 @@ function shipJSON(method,body){
 }
 
 var bkShips=[];            /* 最近 300 筆寄送（含已完成，給寄送紀錄搜尋用） */
-var bkShipSentOpen=false;  /* 「已寄出」那段要不要展開 */
+var bkShipSentOpen=true;   /* 「已寄出」那段要不要展開 */
 async function bkLoadShips(){
   try{
     /* 用 $key 排序取最後 300 筆：push 產生的 key 本身就照時間排，不用另外設索引 */
@@ -1284,14 +1284,49 @@ function memoImg(m,cls){
   return m.url?'<img class="'+(cls||"")+'" src="'+esc(bkMemoThumb(m.url))+'" data-mmv="'+esc(m.url)+'" alt="作品照片" loading="lazy">':'';
 }
 
-/* 卡片上：還沒處理的那幾則（黃色框）＋右下角最近一件作品 */
+/* 卡片右下角：最近一件作品（點開作品履歷） */
 function bkMemoHtml(b){
   var ph=bkMemoPhone(b); if(!ph)return "";
   var list=bkMemoList(ph); if(!list.length)return "";
-  var open=list.filter(memoOpen);
+  /* 2026-11-29：還沒處理的那幾則不再整塊攤在卡片上，改成名字旁的小標籤（bkMemoChips），點開看 */
+  var last=list[0];
+  return '<div class="bk-last" data-mmh="'+esc(ph)+'">'+
+    (last.url?'<img src="'+esc(bkMemoThumb(last.url))+'" alt="">':'<i>'+memoKindIc(last.kind)+'</i>')+
+    '<span><b>'+(memoDay(last)<(b.date||"")?"上次作品":"最近作品")+'</b> '+esc(memoMD(memoDay(last)))+'・'+esc(memoKindName(last.kind))+
+      (last.course?'・'+esc(last.course):'')+'<small>看全部 '+list.length+' 件 ›</small></span></div>';
+}
+/* 名字旁的標籤：🎁 有作品可帶走／還在晾、✏️ 有未完成的 */
+function bkMemoChips(b){
+  var ph=bkMemoPhone(b); if(!ph)return "";
+  var open=bkMemoList(ph).filter(memoOpen); if(!open.length)return "";
+  var today=ds(new Date());
+  var keep=open.filter(function(m){ return m.kind==="keep" });
+  var ready=keep.filter(function(m){ return !m.readyDate||m.readyDate<=today }).length;
+  var wip=open.length-keep.length;
+  return (keep.length?'<span class="bk-tag wk'+(ready?" rd":"")+'" data-mmo="'+esc(ph)+'">🎁 '+
+      (ready?'有 '+ready+' 件可帶走':keep.length+' 件還在晾')+'</span>':'')+
+    (wip?'<span class="bk-tag wk" data-mmo="'+esc(ph)+'">✏️ 未完成 '+wip+' 件</span>':'');
+}
+/* 點標籤：這位學生還沒處理的作品，可以直接按已取走／處理好了 */
+function bkMemoOpenSheet(ph){
+  var open=bkMemoList(ph).filter(memoOpen);
+  if(!open.length){ bkClose(); return }
+  var who=(open.filter(function(m){ return m.name })[0]||{}).name||"";
+  bkSheet('<h3>還沒處理的作品</h3><div class="bk-sh2">'+esc(who)+'　點照片可以放大</div>'+
+    bkMemoOpenBox(ph,open)+
+    '<div class="bk-act"><button class="bk-cancel" id="mmOH">看作品履歷</button><button class="bk-cancel" id="mmOX">關閉</button></div>');
+  var sh=document.getElementById("bkSheet");
+  document.getElementById("mmOX").onclick=bkClose;
+  document.getElementById("mmOH").onclick=function(){ bkMemoHist(ph) };
+  sh.querySelectorAll("[data-mmv]").forEach(function(el){ el.onclick=function(){
+    el.classList.toggle("big"); if(el.classList.contains("big"))el.src=el.dataset.mmv } });
+  sh.querySelectorAll("[data-mmu]").forEach(function(el){ el.onclick=async function(){
+    await bkMemoUpdate(el); bkMemoOpenSheet(ph) } });
+}
+function bkMemoOpenBox(ph,open){
   var h="";
   if(open.length){
-    h+='<div class="bk-memo"><div class="bk-memo-h">📌 作品紀錄・還沒處理</div>'+open.map(function(m){
+    h+='<div class="bk-memo">'+open.map(function(m){
       var keep=m.kind==="keep";
       return '<div class="bk-memo-i">'+memoImg(m)+
         '<div class="bk-memo-t"><b>'+memoKindIc(m.kind)+' '+esc(keep?"有作品要帶走":memoKindName(m.kind))+'</b>　'+
@@ -1301,11 +1336,6 @@ function bkMemoHtml(b){
         '<button class="bk-memo-x" data-mmu="'+esc(ph)+'|'+esc(m.id)+'|'+(keep?"pickup":"resolve")+'">'+(keep?"已取走":"處理好了")+'</button></div>';
     }).join("")+'</div>';
   }
-  var last=list[0];
-  h+='<div class="bk-last" data-mmh="'+esc(ph)+'">'+
-    (last.url?'<img src="'+esc(bkMemoThumb(last.url))+'" alt="">':'<i>'+memoKindIc(last.kind)+'</i>')+
-    '<span><b>'+(memoDay(last)<(b.date||"")?"上次作品":"最近作品")+'</b> '+esc(memoMD(memoDay(last)))+'・'+esc(memoKindName(last.kind))+
-      (last.course?'・'+esc(last.course):'')+'<small>看全部 '+list.length+' 件 ›</small></span></div>';
   return h;
 }
 
@@ -1317,24 +1347,90 @@ function bkPickupList(){
   });
   return out.sort(function(a,c){ return String(a.readyDate||"9").localeCompare(String(c.readyDate||"9")) });
 }
-function bkPickupBannerHtml(){
-  var list=bkPickupList(); if(!list.length)return "";
+/* 所有學生還沒處理好的「未完成」（含舊備忘），新的在上面 */
+function bkWipList(){
+  var out=[];
+  Object.keys(bkMemos||{}).forEach(function(ph){
+    bkMemoList(ph).forEach(function(m){ if((m.kind==="wip"||m.kind==="note")&&!m.resolvedAt)out.push(m) });
+  });
+  return out.sort(function(a,c){ return (memoDay(c)+c.at).localeCompare(memoDay(a)+a.at) });
+}
+/* 待取：可以拿了卻還沒通知、或放太久，就算要處理 */
+function memoPickWarn(m){
   var today=ds(new Date());
-  var ready=list.filter(function(m){ return m.readyDate&&m.readyDate<=today }).length;
-  var late=list.filter(function(m){ return m.readyDate&&m.readyDate<=today&&shipDayDiff(m.readyDate,today)>=MEMO_LATE_DAYS }).length;
-  var h='<div class="bk-pkbar"><div class="bk-pkh" data-pkopen="1">'+(bkPickOpen?"▼":"▶")+' 🎁 待取作品：'+list.length+' 件'+
-    '<small>'+(ready?'可以拿 '+ready+' 件':'都還在晾')+(late?'・<b class="bk-shred">放太久 '+late+' 件</b>':'')+'</small></div>';
-  if(bkPickOpen)h+=list.map(function(m){
-    return '<div class="bk-pkrow">'+memoImg(m)+
-      '<span><b>'+esc(m.name||"學生")+'</b>　'+memoReadyText(m)+
-      '<small>'+esc(memoMD(memoDay(m)))+' 做的'+(m.course?'・'+esc(m.course):'')+(m.text?'・'+esc(m.text):'')+
-        '・'+esc(m.phone)+(m.by?'・'+esc(m.by)+' 登記':'')+
-        (m.notifiedAt?'・已通知 '+esc(memoMD(isoDay(m.notifiedAt)))+(m.notifiedBy?' '+esc(m.notifiedBy):''):'・<b class="bk-shred">還沒通知</b>')+
-      '</small></span>'+
-      (m.notifiedAt?'':'<button class="bk-shedit" data-mmu="'+esc(m.phone)+'|'+esc(m.id)+'|notified">已通知</button>')+
-      '<button class="bk-shgo" data-mmu="'+esc(m.phone)+'|'+esc(m.id)+'|pickup">已取走</button></div>';
-  }).join("");
-  return h+'</div>';
+  if(!m.readyDate||m.readyDate>today)return false;
+  return !m.notifiedAt||shipDayDiff(m.readyDate,today)>=MEMO_LATE_DAYS;
+}
+function memoPickRow(m){
+  return '<div class="bk-pkrow">'+memoImg(m)+
+    '<span><b>'+esc(m.name||"學生")+'</b>　'+memoReadyText(m)+
+    '<small>'+esc(memoMD(memoDay(m)))+' 做的'+(m.course?'・'+esc(m.course):'')+(m.text?'・'+esc(m.text):'')+
+      '・'+esc(m.phone)+(m.by?'・'+esc(m.by)+' 登記':'')+
+      (m.notifiedAt?'・已通知 '+esc(memoMD(isoDay(m.notifiedAt)))+(m.notifiedBy?' '+esc(m.notifiedBy):''):'・<b class="bk-shred">還沒通知</b>')+
+    '</small></span>'+
+    (m.notifiedAt?'':'<button class="bk-shedit" data-mmu="'+esc(m.phone)+'|'+esc(m.id)+'|notified">已通知</button>')+
+    '<button class="bk-shgo" data-mmu="'+esc(m.phone)+'|'+esc(m.id)+'|pickup">已取走</button></div>';
+}
+function memoWipRow(m){
+  return '<div class="bk-pkrow">'+(m.url?memoImg(m):'<i class="bk-pkic">'+memoKindIc(m.kind)+'</i>')+
+    '<span><b>'+esc(m.name||"學生")+'</b>　<span class="bk-shwhen">'+esc(memoMD(memoDay(m)))+' 上課</span>'+
+    '<small>'+(m.course?esc(m.course)+'・':'')+esc(m.text||"（沒有說明）")+
+      '・'+esc(m.phone)+(m.by?'・'+esc(m.by)+' 登記':'')+'</small></span>'+
+    '<button class="bk-shedit" data-mmh="'+esc(m.phone)+'">履歷</button>'+
+    '<button class="bk-shgo" data-mmu="'+esc(m.phone)+'|'+esc(m.id)+'|resolve">處理好了</button></div>';
+}
+function bkWorksPanelHtml(){
+  var pick=bkPickupList(), wip=bkWipList();
+  if(!pick.length&&!wip.length)return '<div class="bk-pempty">沒有待取或未完成的作品</div>';
+  return (pick.length?'<div class="bk-psec">🎁 留在教室・待取 '+pick.length+' 件</div>'+pick.map(memoPickRow).join(""):'')+
+    (wip.length?'<div class="bk-psec">✏️ 未完成・下次繼續 '+wip.length+' 件</div>'+wip.map(memoWipRow).join(""):'');
+}
+
+/* ══ 今日排課上方的四個方塊（2026-11-29）══════════════════════
+   以前訂金、包班、寄送、待取作品各自一大條橫幅疊在上面，佔掉半個螢幕。
+   改成一排四格只放數字，有事要處理才變紅／變金；點一格在下面展開那一格的清單，
+   再點一次（或按收起）就關掉。一次只開一格。 */
+var bkTile="";
+function bkTilesHtml(dsNow){
+  var today=ds(new Date());
+  /* 訂金待排 */
+  var hN=bkHolds.length, hOld=hN?bkHolds[0].date:"";
+  /* 包班 */
+  var bb=window.bbUpInfo?bbUpInfo(dsNow):{n:0,warn:false,next:"",when:""};
+  /* 寄送 */
+  var live=bkShips.filter(function(s){ return !s.voided&&s.status!=="done" });
+  var pend=live.filter(function(s){ return s.status!=="shipped" });
+  var sent=live.length-pend.length;
+  var shLate=pend.filter(function(s){ return s.expectDate&&s.expectDate<=today }).length;
+  /* 作品 */
+  var pick=bkPickupList(), wip=bkWipList();
+  var pkWarn=pick.filter(memoPickWarn).length;
+  var T=[
+    {k:"hold",ic:"💰",lb:"訂金待排",n:hN,
+      sub:hN?'最早 '+esc(String(hOld).slice(5))+' 收':'沒有',st:hN?"attn":""},
+    {k:"bb",ic:"🏫",lb:"接下來包班",n:bb.n,
+      sub:bb.n?esc(bb.next)+(bb.when?'・'+esc(bb.when):''):'沒有',st:bb.warn?"warn":""},
+    {k:"ship",ic:"📦",lb:"寄送",n:live.length,
+      sub:live.length?(shLate?'<b>'+shLate+' 件今天要寄</b>':'待寄 '+pend.length+'・已寄 '+sent):'沒有',st:shLate?"warn":(pend.length?"attn":"")},
+    {k:"work",ic:"🎨",lb:"作品",n:pick.length+wip.length,
+      sub:(pick.length+wip.length)?(pkWarn?'<b>'+pkWarn+' 件該通知取件</b>':'待取 '+pick.length+'・未完成 '+wip.length):'沒有',st:pkWarn?"warn":""}
+  ];
+  if(bkTile&&!T.some(function(t){ return t.k===bkTile }))bkTile="";
+  var h='<div class="bk-tiles">'+T.map(function(t){
+    return '<button type="button" class="bk-tile'+(t.n?"":" zero")+(t.st?" "+t.st:"")+(bkTile===t.k?" on":"")+'" data-tile="'+t.k+'">'+
+      '<span class="bk-tlb"><i>'+t.ic+'</i>'+esc(t.lb)+'</span>'+
+      '<b>'+t.n+'</b><small>'+t.sub+'</small></button>';
+  }).join("")+'</div>';
+  if(!bkTile)return h;
+  var cur=T.filter(function(t){ return t.k===bkTile })[0], body="", act="";
+  if(bkTile==="hold")body=hN?bkHoldBannerHtml():'<div class="bk-pempty">沒有還沒約時間的訂金</div>';
+  else if(bkTile==="bb")body=(window.bbDayHtml&&bbDayHtml(dsNow,false,"up"))||'<div class="bk-pempty">沒有接下來的包班</div>';
+  else if(bkTile==="ship"){ body=live.length?bkShipBannerHtml():'<div class="bk-pempty">沒有寄送中的作品</div>';
+    act='<span class="bk-plink" data-shhist="1">寄送紀錄 ›</span>' }
+  else if(bkTile==="work")body=bkWorksPanelHtml();
+  return h+'<div class="bk-panel"><div class="bk-ph"><b>'+cur.ic+' '+esc(cur.lb)+'</b>'+act+
+    '<button type="button" class="bk-px" data-tile="'+cur.k+'">收起 ▴</button></div>'+
+    '<div class="bk-pb">'+body+'</div></div>';
 }
 
 function bkMemoView(url){
@@ -1361,6 +1457,8 @@ function bkMemoBind(root){
   root.querySelectorAll("[data-mmu]").forEach(function(el){ el.onclick=function(){ bkMemoUpdate(el) } });
   root.querySelectorAll("[data-mmh]").forEach(function(el){ el.onclick=function(){ bkMemoHist(el.dataset.mmh) } });
   root.querySelectorAll("[data-pkopen]").forEach(function(el){ el.onclick=function(){ bkPickOpen=!bkPickOpen; bkRender(true) } });
+  root.querySelectorAll("[data-mmo]").forEach(function(el){ el.onclick=function(e){ e.stopPropagation(); bkMemoOpenSheet(el.dataset.mmo) } });
+  root.querySelectorAll("[data-tile]").forEach(function(el){ el.onclick=function(){ bkTile=bkTile===el.dataset.tile?"":el.dataset.tile; bkRender(true) } });
 }
 
 /* 作品履歷：這位學生所有的作品紀錄，新的在上面 */
@@ -2652,10 +2750,9 @@ async function bkRender(noReload){
    bkMemberDownHtml()+
    bkNotifBannerHtml()+
    bkCancelBannerHtml()+
-   bkHoldBannerHtml()+
-   (window.bbDayHtml?bbDayHtml(dsNow,today):"")+
-   bkShipBannerHtml()+
-   bkPickupBannerHtml()+
+   bkTilesHtml(dsNow)+
+   /* 正在看的那天有包班：跟這天直接有關，照舊常駐，不收進方塊 */
+   (window.bbDayHtml?bbDayHtml(dsNow,today,"day"):"")+
    '<div class="bk-bar">'+
      '<button class="bk-nav" id="bkPrev">‹</button>'+
      '<div class="bk-date" id="bkDatePick" style="cursor:pointer" title="點一下開整個月"><b>'+ds(d)+'</b>'+
@@ -3213,7 +3310,8 @@ function bkCard(b){
           ?'<span class="bk-tag t">'+esc(b.slot)+'</span>'
           :'<span class="bk-tag sp">⏰ 特殊時間 '+esc(b.slot)+'</span>'):'')+
       (b.source==="manual"?'<span class="bk-tag s">現場登記</span>':'')+
-      (b.source==="ai-chat"?'<span class="bk-tag ai">AI待確認</span>':'')+'</div>'+
+      (b.source==="ai-chat"?'<span class="bk-tag ai">AI待確認</span>':'')+
+      bkMemoChips(b)+'</div>'+
     '<div class="bk-sub">'+esc(b.customer&&b.customer.phone||"")+(items?"　"+items:"")+
       (b.createdBy?'　<span class="bk-cap">'+esc(b.createdBy)+' 登記</span>':'')+'</div>'+
     (b.customer&&b.customer.note?'<div class="bk-note">備註：'+esc(b.customer.note)+'</div>':'')+
@@ -5704,6 +5802,59 @@ css.textContent=
 ".bk-pkrow img{width:44px;height:44px;object-fit:cover;border-radius:7px;flex:none;cursor:pointer}"+
 ".bk-pkrow span{flex:1;min-width:0}"+
 ".bk-pkrow small{display:block;color:#8a6a2a;font-size:12px}"+
+/* 今日排課上方四個方塊＋展開的清單（2026-11-29） */
+".bk-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}"+
+".bk-tile{position:relative;text-align:left;background:#fff;border:1px solid #ece7dc;border-radius:14px;"+
+  "padding:12px 14px 11px;cursor:pointer;font-family:inherit;color:#2b2926;transition:.15s;"+
+  "box-shadow:0 1px 2px rgba(43,41,38,.04);display:flex;flex-direction:column;gap:2px;min-width:0}"+
+".bk-tile:hover{border-color:#d9c48a;box-shadow:0 4px 14px rgba(43,41,38,.08);transform:translateY(-1px)}"+
+".bk-tlb{font-size:13px;color:#8a8479;font-weight:500;display:flex;align-items:center;gap:6px;white-space:nowrap}"+
+".bk-tlb i{font-style:normal;font-size:15px}"+
+".bk-tile>b{font-size:28px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.5px}"+
+".bk-tile small{font-size:12px;color:#8a8479;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"+
+".bk-tile.zero>b{color:#cfc9bd}.bk-tile.zero small{color:#bdb7ab}"+
+".bk-tile.attn{border-color:#E8D49A;background:linear-gradient(180deg,#FFFCF3,#fff)}"+
+".bk-tile.attn>b{color:#9A7020}"+
+".bk-tile.warn{border-color:#EDB8B1;background:linear-gradient(180deg,#FFF6F4,#fff)}"+
+".bk-tile.warn>b{color:#C9453B}.bk-tile.warn small{color:#C9453B}"+
+".bk-tile.warn::after{content:'';position:absolute;top:12px;right:12px;width:8px;height:8px;border-radius:50%;"+
+  "background:#C9453B;box-shadow:0 0 0 3px rgba(201,69,59,.15)}"+
+".bk-tile.on{border-color:#2b2926;box-shadow:0 0 0 1px #2b2926,0 4px 14px rgba(43,41,38,.1)}"+
+".bk-panel{background:#fff;border:1px solid #ece7dc;border-radius:14px;padding:4px 16px 8px;margin:-2px 0 16px;"+
+  "box-shadow:0 4px 18px rgba(43,41,38,.06);font-size:13.5px;line-height:1.5;color:#2b2926}"+
+".bk-ph{display:flex;align-items:center;gap:12px;padding:10px 0 8px;border-bottom:1px solid #f0ece2}"+
+".bk-ph>b{flex:1;font-size:15px}"+
+".bk-plink{font-size:12.5px;color:#3E7C74;cursor:pointer}"+
+".bk-plink:hover{text-decoration:underline}"+
+".bk-px{background:none;border:0;color:#948e83;font:inherit;font-size:12.5px;cursor:pointer;padding:4px 2px}"+
+".bk-px:hover{color:#2b2926}"+
+".bk-pb{max-height:420px;overflow:auto}"+
+".bk-pempty{padding:18px 0;text-align:center;color:#b3ada3}"+
+".bk-psec{font-size:12.5px;font-weight:700;color:#8a8479;letter-spacing:.3px;padding:12px 0 2px}"+
+/* 原本各自一大條的橫幅，放進面板後拿掉外框、背景跟重複的標題 */
+".bk-panel .bk-hdbar,.bk-panel .bk-shbar{background:none;border:0;padding:0;margin:0;color:inherit}"+
+".bk-panel .bk-hdh,.bk-panel .bk-shhist{display:none}"+
+".bk-panel .bk-shbh,.bk-panel .bk-shsub{font-size:12.5px;color:#8a8479;padding:12px 0 2px;border:0;margin:0}"+
+".bk-panel .bk-hdrow,.bk-panel .bk-shrow,.bk-panel .bk-pkrow,.bk-prow{display:flex;align-items:center;gap:10px;"+
+  "padding:9px 0;margin:0;border-top:1px solid #f3f0e9}"+
+".bk-panel .bk-psec+.bk-pkrow,.bk-panel .bk-shbh+.bk-shrow,.bk-panel .bk-shsub+.bk-shrow{border-top:0}"+
+".bk-panel .bk-hdrow:first-child,.bk-pb>.bk-prow:first-child{border-top:0}"+
+".bk-panel .bk-hdrow small,.bk-panel .bk-shrow small,.bk-panel .bk-pkrow small,.bk-prow small{display:block;color:#948e83;font-size:12px}"+
+".bk-prow>span:first-child{flex:1;min-width:0}"+
+".bk-prow:hover{background:#faf8f3}"+
+".bk-pgo{color:#c9c2b4;font-size:18px}"+
+".bk-pkic{width:44px;height:44px;border-radius:7px;flex:none;background:#f3efe6;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:18px}"+
+".bk-panel .bk-hdgo,.bk-panel .bk-shgo{background:#2b2926;color:#fff;border:0}"+
+".bk-panel .bk-shgo.bk-shok{background:#12805C}"+
+".bk-panel .bk-hdedit,.bk-panel .bk-shedit{background:#fff;color:#4a463f;border:1px solid #e2ddd2}"+
+/* 卡片名字旁的作品標籤 */
+".bk-tag.wk{background:#F3EFE6;color:#5c574e;cursor:pointer;font-weight:600}"+
+".bk-tag.wk.rd{background:#FFF1D6;color:#8A5A00;box-shadow:inset 0 0 0 1px #E9C67A}"+
+".bk-tag.wk:hover{filter:brightness(.96)}"+
+".bk-memo-i img.big{width:100%;height:auto;max-height:70vh;object-fit:contain}"+
+".bk-memo-i:has(img.big){flex-direction:column;align-items:stretch}"+
+"@media(max-width:560px){.bk-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}"+
+  ".bk-tile{padding:10px 12px}.bk-tile>b{font-size:24px}.bk-panel{padding:2px 12px 6px}}"+
 ".bk-shocr{display:block;text-align:center;padding:11px;border:1.5px dashed #9CC9C1;border-radius:10px;"+
   "color:#2F6B63;background:#F4FAF9;cursor:pointer;font-size:14.5px;margin-bottom:6px}"+
 ".bk-shmsg{font-size:12.5px;color:#948e83;min-height:4px;margin-bottom:10px}"+
@@ -5871,8 +6022,8 @@ css.textContent=
 ".bk-btns{display:flex;gap:7px;margin-top:13px;flex-wrap:wrap}"+
 /* 卡片按鈕照共用規則：白底灰框＝次要、金底＝主要（核銷）、紅框＝取消 */
 ".bk-b{flex:1;min-width:70px;min-height:38px;padding:8px 6px;font-size:14.5px;font-weight:500;background:#fff;"+
-  "border:1px solid #d0c9ba;border-radius:8px;color:#6b665e;cursor:pointer;transition:.15s;font-family:inherit}"+
-".bk-b:hover{border-color:#c9a84c;color:#a67c28}"+
+  "border:1px solid #e4dfd3;border-radius:10px;color:#5c574e;cursor:pointer;transition:.15s;font-family:inherit}"+
+".bk-b:hover{border-color:#c9a84c;color:#a67c28;background:#fffcf4}"+
 /* 已報到＝狀態不是動作，用綠色；一排裡金底只留給「核銷」 */
 ".bk-b.on{background:#EAF6F1;border-color:rgba(61,155,106,.45);color:#2f7a52;font-weight:600}"+
 ".bk-b.no{background:#f7f5f0;border-color:#e2ddd2;color:#b3ada3}"+

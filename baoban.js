@@ -437,16 +437,42 @@ function bbDayLockLine(r, dateStr){
    正在看的那天有包班，另外列詳細（時間、聯絡人、備料、線上預約關了沒）。2026-11-27 ── */
 var bbUpOpen = true;
 function bbToggleUp(){ bbUpOpen = !bbUpOpen; if (window.bkBbApi) window.bkBbApi.render() }
-function bbDayHtml(dateStr, isToday){
+/* 接下來的包班（不含正在看的那天）。今日排課上方的「包班」方塊用這個算數字。2026-11-29 */
+function bbUpList(dateStr){
+  if (!bbData) return [];
+  var d = String(dateStr).replace(/\//g, '-'), t = bbToday();
+  return bbList().filter(function(r){ return r.status !== 'cancel' && bbPlace(r) !== 'guotu' && (!r.date || r.date >= t) && r.date !== d })
+    .sort(function(a, b){ return String(a.date || '9999').localeCompare(String(b.date || '9999')) || String(a.start || '').localeCompare(String(b.start || '')) });
+}
+/* 方塊上要顯示的摘要：幾筆、最近一筆、要不要標紅（今天明天、7 天內已確認還沒備料） */
+function bbUpInfo(dateStr){
+  var up = bbUpList(dateStr), n = up[0] || null, dt = n && n.date ? bbDaysTo(n.date) : null;
+  var warn = up.some(function(r){ var x = r.date ? bbDaysTo(r.date) : null;
+    return x != null && (x <= 1 || (r.status === 'ok' && x <= 7 && !r.prepMat)) });
+  return { n: up.length, warn: warn,
+    next: n ? (n.date ? bbMd(n.date) : '日期未定') + ' ' + (n.org || '') : '',
+    when: dt == null ? '' : dt === 0 ? '今天' : dt === 1 ? '明天' : dt + ' 天後' };
+}
+/* part：'day' 只畫正在看的那天、'up' 只畫接下來的清單（給方塊展開用，不含標題）；不帶就跟以前一樣兩段都畫 */
+function bbDayHtml(dateStr, isToday, part){
   if (!bbData) return '';
   var d = String(dateStr).replace(/\//g, '-'), t = bbToday();
   /* 今日排課是旗艦店的，國圖店的包班不放這裡（到包班分頁看） */
   var mine = bbList().filter(function(r){ return r.status !== 'cancel' && bbPlace(r) !== 'guotu' });
-  var on = mine.filter(function(r){ return r.date === d })
+  var on = part === 'up' ? [] : mine.filter(function(r){ return r.date === d })
     .sort(function(a, b){ return String(a.start || '').localeCompare(String(b.start || '')) });
-  var up = mine.filter(function(r){ return (!r.date || r.date >= t) && r.date !== d })
-    .sort(function(a, b){ return String(a.date || '9999').localeCompare(String(b.date || '9999')) || String(a.start || '').localeCompare(String(b.start || '')) });
+  var up = part === 'day' ? [] : bbUpList(dateStr);
   if (!on.length && !up.length) return '';
+  if (part === 'up') return up.map(function(r){
+    var dt = r.date ? bbDaysTo(r.date) : null;
+    var soon = dt == null ? '日期未定' : dt === 0 ? '<b class="bk-shred">今天</b>' : dt === 1 ? '<b class="bk-shred">明天</b>' : '還有 ' + dt + ' 天';
+    return '<div class="bk-prow" onclick="bbOpen(\'' + bbEsc(r.id) + '\')" style="cursor:pointer"><span>' +
+      '<b>' + bbEsc(r.date ? bbMd(r.date) : '') + ' ' + bbEsc((r.start || '') + (r.end ? '–' + r.end : '')) + ' ' + bbEsc(r.org) + '</b>　' + soon +
+      '<small>' + [BB_PLACE[bbPlace(r)], BB_STATUS[r.status] || '', bbPpl(r) ? bbPpl(r) + ' 人' : '', r.course,
+        r.teacher ? '老師 ' + r.teacher : '', r.venue === 'out' ? (r.place || r.address) : ''].filter(Boolean).map(bbEsc).join('・') +
+      (r.status === 'ok' && dt != null && dt <= 7 && !r.prepMat ? '・<b class="bk-shred">還沒備料</b>' : '') + '</small></span>' +
+      '<span class="bk-pgo">›</span></div>';
+  }).join('');
   /* 彈窗外也會用到，顏色寫死不用 --bk 變數 */
   var row = 'padding:6px 0;border-top:1px dashed #E2D4AA;cursor:pointer';
   return '<div style="background:#F4EEDD;border:1px solid #D9C48A;border-radius:12px;padding:10px 14px;margin-bottom:10px">' +
