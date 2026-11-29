@@ -1391,6 +1391,14 @@ function bkWorksPanelHtml(){
    改成一排四格只放數字，有事要處理才變紅／變金；點一格在下面展開那一格的清單，
    再點一次（或按收起）就關掉。一次只開一格。 */
 var bkTile="";
+/* 備料（未來 7 天可能不夠的材料）：inventory.js 算，算完存這裡給第五格用。
+   null＝還沒算完；{n:-1}＝沒有材料配方功能（inventory.js 沒載入） */
+var bkShort=null, bkShortKey="";
+function bkShortItemHtml(x){
+  return '<div class="bk-prow"><span><b>'+esc(x.name)+'</b>　<b class="bk-shred">差 '+esc(x.short)+' '+esc(x.unit||"")+'</b>'+
+    '<small>未來 '+BK_SHORTAGE_DAYS+' 天要用 '+esc(x.need)+'・現在剩 '+esc(x.current)+'・'+esc(x.bookingCount)+' 筆預約會用到'+
+    (x.orderQty?'・建議叫 '+esc(x.orderQty)+' '+esc(x.unit||""):'')+'</small></span></div>';
+}
 function bkTilesHtml(dsNow){
   var today=ds(new Date());
   /* 訂金待排 */
@@ -1405,21 +1413,30 @@ function bkTilesHtml(dsNow){
   /* 作品 */
   var pick=bkPickupList(), wip=bkWipList();
   var pkWarn=pick.filter(memoPickWarn).length;
+  /* 備料 */
+  var sh=bkShort, shN=sh&&sh.list?sh.list.length:0;
   var T=[
-    {k:"hold",ic:"💰",lb:"訂金待排",n:hN,
-      sub:hN?'最早 '+esc(String(hOld).slice(5))+' 收':'沒有',st:hN?"attn":""},
-    {k:"bb",ic:"🏫",lb:"接下來包班",n:bb.n,
+    {k:"hold",lb:"訂金待排時間",n:hN,
+      sub:hN?'最早 '+esc(String(hOld).slice(5))+' 收':'沒有',st:hN?"attn":"",
+      add:'<button type="button" class="bk-tadd" id="bkAddHold">＋ 先收訂金</button>'},
+    {k:"bb",lb:"接下來包班",n:bb.n,
       sub:bb.n?esc(bb.next)+(bb.when?'・'+esc(bb.when):''):'沒有',st:bb.warn?"warn":""},
-    {k:"ship",ic:"📦",lb:"寄送",n:live.length,
-      sub:live.length?(shLate?'<b>'+shLate+' 件今天要寄</b>':'待寄 '+pend.length+'・已寄 '+sent):'沒有',st:shLate?"warn":(pend.length?"attn":"")},
-    {k:"work",ic:"🎨",lb:"作品",n:pick.length+wip.length,
-      sub:(pick.length+wip.length)?(pkWarn?'<b>'+pkWarn+' 件該通知取件</b>':'待取 '+pick.length+'・未完成 '+wip.length):'沒有',st:pkWarn?"warn":""}
+    {k:"ship",lb:"寄送",n:live.length,
+      sub:live.length?(shLate?'<strong>'+shLate+' 件今天要寄</strong>':'待寄 '+pend.length+'・已寄 '+sent):'沒有',st:shLate?"warn":(pend.length?"attn":""),
+      add:'<button type="button" class="bk-tadd" id="bkAddShip">＋ 登記寄送</button>'},
+    {k:"work",lb:"作品",n:pick.length+wip.length,
+      sub:(pick.length+wip.length)?(pkWarn?'<strong>'+pkWarn+' 件該通知取件</strong>':'待取 '+pick.length+'・未完成 '+wip.length):'沒有',st:pkWarn?"warn":""},
+    {k:"mat",lb:"備料・未來 "+BK_SHORTAGE_DAYS+" 天",n:sh?(sh.n<0?"—":shN):"…",
+      sub:!sh?'計算中':(sh.n<0?'沒有材料配方資料':(sh.err?'讀不到預約':(shN?'<strong>'+shN+' 項可能不夠</strong>':'都夠'))),
+      st:shN?"warn":"",zero:!shN}
   ];
   if(bkTile&&!T.some(function(t){ return t.k===bkTile }))bkTile="";
   var h='<div class="bk-tiles">'+T.map(function(t){
-    return '<button type="button" class="bk-tile'+(t.n?"":" zero")+(t.st?" "+t.st:"")+(bkTile===t.k?" on":"")+'" data-tile="'+t.k+'">'+
-      '<span class="bk-tlb"><i>'+t.ic+'</i>'+esc(t.lb)+'</span>'+
-      '<b>'+t.n+'</b><small>'+t.sub+'</small></button>';
+    var zero=t.zero!=null?t.zero:!t.n;
+    return '<div class="bk-tile'+(zero?" zero":"")+(t.st?" "+t.st:"")+(bkTile===t.k?" on":"")+'">'+
+      '<button type="button" class="bk-tmain" data-tile="'+t.k+'" aria-expanded="'+(bkTile===t.k)+'">'+
+        '<span class="bk-tlb">'+esc(t.lb)+'</span>'+
+        '<b class="bk-tn">'+t.n+'</b><small>'+t.sub+'</small></button>'+(t.add||"")+'</div>';
   }).join("")+'</div>';
   if(!bkTile)return h;
   var cur=T.filter(function(t){ return t.k===bkTile })[0], body="", act="";
@@ -1428,7 +1445,11 @@ function bkTilesHtml(dsNow){
   else if(bkTile==="ship"){ body=live.length?bkShipBannerHtml():'<div class="bk-pempty">沒有寄送中的作品</div>';
     act='<span class="bk-plink" data-shhist="1">寄送紀錄 ›</span>' }
   else if(bkTile==="work")body=bkWorksPanelHtml();
-  return h+'<div class="bk-panel"><div class="bk-ph"><b>'+cur.ic+' '+esc(cur.lb)+'</b>'+act+
+  else if(bkTile==="mat"){
+    body=!sh?'<div class="bk-pempty">計算中…</div>':(shN?sh.list.map(bkShortItemHtml).join(""):'<div class="bk-pempty">'+(sh.n<0?'沒有材料配方資料':'未來 '+BK_SHORTAGE_DAYS+' 天的預約，材料都夠')+'</div>');
+    act='<span class="bk-plink" id="bkShortageGo">到庫存盤點看 ›</span>';
+  }
+  return h+'<div class="bk-panel"><div class="bk-ph"><b>'+esc(cur.lb)+'</b>'+act+
     '<button type="button" class="bk-px" data-tile="'+cur.k+'">收起 ▴</button></div>'+
     '<div class="bk-pb">'+body+'</div></div>';
 }
@@ -2750,18 +2771,22 @@ async function bkRender(noReload){
    bkMemberDownHtml()+
    bkNotifBannerHtml()+
    bkCancelBannerHtml()+
+   /* 2026-11-29 老闆排的順序：日期＋三顆按鈕 → 五格 → 老師與人數 → 時段 */
+   '<div class="bk-bar">'+
+     '<button class="bk-nav" id="bkPrev" aria-label="前一天">‹</button>'+
+     '<div class="bk-date" id="bkDatePick" style="cursor:pointer" title="點一下開整個月"><b>'+ds(d)+'</b>'+
+       '<span>（'+WD[d.getDay()]+'）'+(today?" · 今天":"")+' ▾</span></div>'+
+     '<button class="bk-nav" id="bkNext" aria-label="後一天">›</button>'+
+     '<button class="bk-nav bk-tdy" id="bkToday">今天</button>'+
+     '<button class="bk-nav bk-tdy" id="bkReload">重新讀取</button>'+
+     '<span class="bk-barsp"></span>'+
+     '<div class="bk-topacts"><button class="bk-add" id="bkAdd">＋ 手動登記</button>'+
+       '<button class="bk-add bk-add-ship" id="bkFindBtn">查有沒有來上課</button>'+
+       (window.bbNew&&bkTabAllowed("baoban")?'<button class="bk-add bk-add-bb" id="bkAddBb">包班</button>':'')+'</div>'+
+   '</div>'+
    bkTilesHtml(dsNow)+
    /* 正在看的那天有包班：跟這天直接有關，照舊常駐，不收進方塊 */
    (window.bbDayHtml?bbDayHtml(dsNow,today,"day"):"")+
-   '<div class="bk-bar">'+
-     '<button class="bk-nav" id="bkPrev">‹</button>'+
-     '<div class="bk-date" id="bkDatePick" style="cursor:pointer" title="點一下開整個月"><b>'+ds(d)+'</b>'+
-       '<span>（'+WD[d.getDay()]+'）'+(today?" · 今天":"")+' ▾</span></div>'+
-     '<button class="bk-nav" id="bkNext">›</button>'+
-     '<button class="bk-nav bk-tdy" id="bkToday">今天</button>'+
-     '<button class="bk-nav bk-tdy" id="bkReload">重新讀取</button>'+
-   '</div>'+
-   '<div id="bkShortageBanner"></div>'+
    '<div class="bk-stat">'+
      '<div class="bk-tcard"><b>'+
        '<button class="bk-tbtn" id="bkTMinusAM">−</button>'+
@@ -2781,11 +2806,6 @@ async function bkRender(noReload){
    '</div>'+
    (overDetail.length?'<div class="bk-over">⚠️ '+overDetail.join("、")+
      ' 超過表定上限，請確認人手。</div>':"")+
-   '<div class="bk-addrow"><button class="bk-add bk-add-top" id="bkAdd">＋ 手動登記</button>'+
-     '<button class="bk-add bk-add-top bk-add-hold" id="bkAddHold">＋ 先收訂金（還沒約時間）</button>'+
-     '<button class="bk-add bk-add-top bk-add-ship" id="bkAddShip">📦 寄送</button>'+
-     '<button class="bk-add bk-add-top bk-add-ship" id="bkFindBtn">🔍 查有沒有來上課</button>'+
-     (window.bbNew&&bkTabAllowed("baoban")?'<button class="bk-add bk-add-top bk-add-bb" id="bkAddBb">🏫 包班</button>':'')+'</div>'+
    (function(){ var ci=0;
     /* 晚上沒排的日子，就算有人被登記到晚上時段也要看得到——
        所以這裡用「當天時段 ∪ 實際有預約的時段」，不會有預約被藏起來。 */
@@ -2880,7 +2900,8 @@ async function bkRender(noReload){
   /* 不能直接掛 bkManual：onclick 會把事件物件當成第一個參數傳進去，
      被當成「要修改的預約 id」，找不到就整個結束，按了沒反應。 */
   document.getElementById("bkAdd").onclick=function(){ bkManual() };
-  document.getElementById("bkAddHold").onclick=function(){ bkHoldSheet() };
+  var ah=document.getElementById("bkAddHold"); if(ah)ah.onclick=function(){ bkHoldSheet() };
+  var sg=document.getElementById("bkShortageGo"); if(sg)sg.onclick=function(){ if(typeof switchTab==="function")switchTab("inventory") };
   var fb=document.getElementById("bkFindBtn"); if(fb)fb.onclick=function(){ bkFindSheet() };
   /* 包班在自己的分頁填，日期先帶這一天 */
   var bbBtn=document.getElementById("bkAddBb"); if(bbBtn)bbBtn.onclick=function(){ bbNew(dsNow.replace(/\//g,"-")) };
@@ -2950,17 +2971,18 @@ function bkTellMonth(y,m){ if(window.otto2SetMonth)otto2SetMonth(y,m) }
    不重複算一次——不然公式改了要記得兩邊一起改，之前容量公式就在三個檔案重複實作吃過虧。 */
 var BK_SHORTAGE_DAYS=7;
 async function bkRenderShortageBanner(){
-  var box=document.getElementById("bkShortageBanner"); if(!box)return;
-  if(typeof computeUpcomingShortages!=="function")return; /* inventory.js 還沒載入/沒有材料配方功能 */
-  var r=await computeUpcomingShortages(BK_SHORTAGE_DAYS);
-  box=document.getElementById("bkShortageBanner"); if(!box)return; /* 等待期間可能已經切頁或換日期 */
-  if(!r||r.error||!r.shortages||!r.shortages.length){ box.innerHTML=""; return; }
-  var names=r.shortages.slice(0,4).map(function(x){return x.name+"差"+x.short+x.unit}).join("、");
-  var more=r.shortages.length>4?" 等 "+r.shortages.length+" 項":"";
-  box.innerHTML='<div class="bk-over" style="cursor:pointer" id="bkShortageGo">'+
-    '📦 未來 '+BK_SHORTAGE_DAYS+' 天備料可能不夠：'+names+more+'，點這裡看詳細 →</div>';
-  var go=document.getElementById("bkShortageGo");
-  if(go)go.onclick=function(){ if(typeof switchTab==="function")switchTab("inventory") };
+  /* 2026-11-29：不再畫一條紅字，改成今日排課上方的第五格「備料」。這裡只負責算，算完有變才重畫 */
+  var r;
+  if(typeof computeUpcomingShortages!=="function")r={n:-1};
+  else{
+    try{ var x=await computeUpcomingShortages(BK_SHORTAGE_DAYS);
+      r=x&&x.error?{err:x.error,list:[]}:{list:(x&&x.shortages)||[]};
+    }catch(e){ r={err:e.message||"算不出來",list:[]} }
+  }
+  var key=JSON.stringify(r);
+  if(key===bkShortKey)return;
+  bkShort=r; bkShortKey=key;
+  if(document.getElementById("bkRoot")&&document.querySelector("#bkRoot .bk-tiles"))bkRender(true);
 }
 
 /* 人數組成：2 位（大人 1・小孩 1）；沒填過就只顯示總數 */
@@ -5803,20 +5825,31 @@ css.textContent=
 ".bk-pkrow span{flex:1;min-width:0}"+
 ".bk-pkrow small{display:block;color:#8a6a2a;font-size:12px}"+
 /* 今日排課上方四個方塊＋展開的清單（2026-11-29） */
-".bk-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}"+
+".bk-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:14px}"+
+".bk-tmain{font:inherit;color:inherit;text-align:left;background:none;border:0;padding:12px 14px 11px;cursor:pointer;"+
+  "display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;width:100%}"+
+".bk-tadd{font:inherit;font-size:13px;font-weight:700;cursor:pointer;min-height:38px;border:0;border-top:1px dashed #E2D6BA;"+
+  "background:#faf7f0;color:#6b5b40;border-radius:0 0 13px 13px}"+
+".bk-tadd:hover{background:#f3ecdd}"+
+".bk-barsp{flex:1}"+
+"#bkRoot .bk-bar .bk-date{flex:none;text-align:left;white-space:nowrap}"+
+".bk-topacts{display:flex;gap:8px;flex-wrap:wrap}"+
+".bk-topacts .bk-add{width:auto;margin:0;padding:10px 18px;font-size:15px}"+
+".bk-bar{flex-wrap:wrap}"+
+"@media(max-width:1100px){.bk-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}"+
 ".bk-tile{position:relative;text-align:left;background:#fff;border:1px solid #ece7dc;border-radius:14px;"+
-  "padding:12px 14px 11px;cursor:pointer;font-family:inherit;color:#2b2926;transition:.15s;"+
+  "font-family:inherit;color:#2b2926;transition:.15s;"+
   "box-shadow:0 1px 2px rgba(43,41,38,.04);display:flex;flex-direction:column;gap:2px;min-width:0}"+
 ".bk-tile:hover{border-color:#d9c48a;box-shadow:0 4px 14px rgba(43,41,38,.08);transform:translateY(-1px)}"+
 ".bk-tlb{font-size:13px;color:#8a8479;font-weight:500;display:flex;align-items:center;gap:6px;white-space:nowrap}"+
 ".bk-tlb i{font-style:normal;font-size:15px}"+
-".bk-tile>b{font-size:28px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.5px}"+
+".bk-tile .bk-tn{font-size:28px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.5px}"+
 ".bk-tile small{font-size:12px;color:#8a8479;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"+
-".bk-tile.zero>b{color:#cfc9bd}.bk-tile.zero small{color:#bdb7ab}"+
+".bk-tile.zero .bk-tn{color:#cfc9bd}.bk-tile.zero small{color:#bdb7ab}"+
 ".bk-tile.attn{border-color:#E8D49A;background:linear-gradient(180deg,#FFFCF3,#fff)}"+
-".bk-tile.attn>b{color:#9A7020}"+
+".bk-tile.attn .bk-tn{color:#9A7020}"+
 ".bk-tile.warn{border-color:#EDB8B1;background:linear-gradient(180deg,#FFF6F4,#fff)}"+
-".bk-tile.warn>b{color:#C9453B}.bk-tile.warn small{color:#C9453B}"+
+".bk-tile.warn .bk-tn{color:#C9453B}.bk-tile.warn small{color:#C9453B}"+
 ".bk-tile.warn::after{content:'';position:absolute;top:12px;right:12px;width:8px;height:8px;border-radius:50%;"+
   "background:#C9453B;box-shadow:0 0 0 3px rgba(201,69,59,.15)}"+
 ".bk-tile.on{border-color:#2b2926;box-shadow:0 0 0 1px #2b2926,0 4px 14px rgba(43,41,38,.1)}"+
@@ -5853,8 +5886,10 @@ css.textContent=
 ".bk-tag.wk:hover{filter:brightness(.96)}"+
 ".bk-memo-i img.big{width:100%;height:auto;max-height:70vh;object-fit:contain}"+
 ".bk-memo-i:has(img.big){flex-direction:column;align-items:stretch}"+
-"@media(max-width:560px){.bk-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}"+
-  ".bk-tile{padding:10px 12px}.bk-tile>b{font-size:24px}.bk-panel{padding:2px 12px 6px}}"+
+"@media(max-width:560px){.bk-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.bk-tiles>.bk-tile:last-child{grid-column:1/-1}"+
+  ".bk-barsp{display:none}.bk-topacts{width:100%}.bk-topacts .bk-add{flex:1 1 auto;padding:10px 8px}"+
+  ".bk-stat .bk-tcard{flex:1 1 calc(50% - 10px)}"+
+  ".bk-tmain{padding:10px 12px}.bk-tile .bk-tn{font-size:24px}.bk-panel{padding:2px 12px 6px}}"+
 ".bk-shocr{display:block;text-align:center;padding:11px;border:1.5px dashed #9CC9C1;border-radius:10px;"+
   "color:#2F6B63;background:#F4FAF9;cursor:pointer;font-size:14.5px;margin-bottom:6px}"+
 ".bk-shmsg{font-size:12.5px;color:#948e83;min-height:4px;margin-bottom:10px}"+
@@ -6144,7 +6179,7 @@ css.textContent=
    按鈕改成膠囊形，核銷用深咖啡底。彈窗不在 #bkRoot 底下，這段不影響它們。 */
 "#bkRoot{--paper:#F3ECDD;--card:#FFFBF2;--edge:#E5D6B4;--gold:#D8C08A;--brown:#3B2A14;--ink:#2E2418;--soft:#6B5B40;--warn:#A8432F;"+
   "background:var(--paper);border-radius:18px;padding:26px 28px 40px;color:var(--ink)}"+
-"#bkRoot .bk-date b,#bkRoot .bk-sh,#bkRoot .bk-tile>b,#bkRoot .bk-who b,#bkRoot .bk-stat b,#bkRoot .bk-ph>b"+
+"#bkRoot .bk-date b,#bkRoot .bk-sh,#bkRoot .bk-tile .bk-tn,#bkRoot .bk-who b,#bkRoot .bk-stat b,#bkRoot .bk-ph>b"+
   "{font-family:'Noto Serif TC',serif}"+
 "#bkRoot .bk-date b{font-size:30px;font-weight:900;letter-spacing:1px;color:var(--ink)}"+
 "#bkRoot .bk-date span{color:var(--soft);font-size:15px}"+
@@ -6152,16 +6187,22 @@ css.textContent=
 "#bkRoot .bk-nav:hover{background:var(--card)}"+
 "#bkRoot .bk-tdy{color:#4A3518}"+
 /* 四格 */
-"#bkRoot .bk-tile{background:var(--card);border:2px solid var(--brown);border-radius:18px;box-shadow:0 4px 0 var(--brown);padding:14px 18px 13px;overflow:visible}"+
+"#bkRoot .bk-tile{background:var(--card);border:2px solid var(--brown);border-radius:18px;box-shadow:0 4px 0 var(--brown);overflow:visible}"+
+"#bkRoot .bk-tmain{padding:14px 18px 12px}"+
+"#bkRoot .bk-tadd{background:#F3ECDD;color:#4A3518;border-top:2px dashed #D8C08A;border-radius:0 0 16px 16px}"+
+"#bkRoot .bk-tadd:hover{background:#EADFC6}"+
+"#bkRoot .bk-tile.warn .bk-tadd{background:#F8E6DC}"+
+"#bkRoot .bk-tile .bk-tn{font-family:'Noto Serif TC',serif}"+
+"#bkRoot .bk-tile strong{font-weight:700}"+
 "#bkRoot .bk-tile:hover{transform:translateY(-2px);box-shadow:0 6px 0 var(--brown)}"+
 "#bkRoot .bk-tile:active{transform:translateY(2px);box-shadow:0 2px 0 var(--brown)}"+
 "#bkRoot .bk-tlb{color:var(--soft);font-size:13.5px}"+
-"#bkRoot .bk-tile>b{font-size:38px;font-weight:900;color:var(--ink)}"+
+"#bkRoot .bk-tile .bk-tn{font-size:38px;font-weight:900;color:var(--ink)}"+
 "#bkRoot .bk-tile small{color:var(--soft);font-size:12.5px}"+
-"#bkRoot .bk-tile.zero>b{color:#CDBF9F}"+
-"#bkRoot .bk-tile.attn{background:var(--card)}#bkRoot .bk-tile.attn>b{color:#7A5414}"+
+"#bkRoot .bk-tile.zero .bk-tn{color:#CDBF9F}"+
+"#bkRoot .bk-tile.attn{background:var(--card)}#bkRoot .bk-tile.attn .bk-tn{color:#7A5414}"+
 "#bkRoot .bk-tile.warn{background:#FFF3EC;border-color:var(--brown);box-shadow:0 4px 0 var(--brown)}"+
-"#bkRoot .bk-tile.warn>b,#bkRoot .bk-tile.warn small{color:var(--warn)}#bkRoot .bk-tile.warn small{font-weight:700}"+
+"#bkRoot .bk-tile.warn .bk-tn,#bkRoot .bk-tile.warn small{color:var(--warn)}#bkRoot .bk-tile.warn small{font-weight:700}"+
 "#bkRoot .bk-tile.warn::after{content:'急';top:-11px;right:14px;width:auto;height:auto;border-radius:99px;padding:2px 10px;"+
   "background:#D93A2B;color:#fff;font-size:12.5px;font-weight:900;line-height:1.5;border:2px solid var(--brown);box-shadow:none}"+
 "#bkRoot .bk-tile.on{background:#FFF8E1;box-shadow:0 0 0 3px #D8C08A,0 4px 0 var(--brown)}"+
@@ -6215,7 +6256,7 @@ css.textContent=
 "#bkRoot .bk-b.cx:hover{background:#FBEDE7;border-color:var(--warn);color:var(--warn)}"+
 "#bkRoot .bk-done{background:#E4EFDA;border-radius:14px}"+
 "@media(max-width:560px){#bkRoot{padding:16px 12px 30px;border-radius:12px}#bkRoot .bk-date b{font-size:24px}"+
-  "#bkRoot .bk-tile>b{font-size:30px}#bkRoot .bk-sh{font-size:23px}#bkRoot .bk-who b{font-size:19px}}";
+  "#bkRoot .bk-tile .bk-tn{font-size:30px}#bkRoot .bk-sh{font-size:23px}#bkRoot .bk-who b{font-size:19px}}";
 document.head.appendChild(css);
 
 document.addEventListener("DOMContentLoaded",function(){ setTimeout(bkRender,400) });
