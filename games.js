@@ -40,7 +40,8 @@ async function renderGames(keep){
     h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin:14px 0">' +
       mgNum(g.stats.players, '玩過的人') + mgNum(g.stats.plays, '總共玩了幾局') + mgNum(g.stats.board, '送上排行榜') +
       mgNum(g.stats.gifts, '送出走格子禮物') + mgNum(g.stats.bonus, '送出紅利點數') +
-      (g.special ? mgNum(g.special.winners.length + ' / ' + g.special.slots, '特別獎得主') : '') + '</div>';
+      (g.special ? mgNum(g.special.winners.length + ' / ' + g.special.slots, '特別獎得主') : '') +
+      (g.extra || []).map(function(x){ return mgNum(x.n, mgEsc(x.label)) }).join('') + '</div>';   /* 2026-11-29 遊戲自己多帶的數字（例如庫斯馬斯小鎮的送禮物、投票） */
     h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px;font-size:var(--fs-sm);line-height:1.7">' +
       '<div><b>玩法</b><ul style="margin:4px 0;padding-left:18px">' + g.rules.map(function(x){ return '<li>' + mgEsc(x) + '</li>' }).join('') + '</ul></div>' +
       '<div><b>獎品</b><ul style="margin:4px 0;padding-left:18px">' + g.prizes.map(function(x){ return '<li>' + mgEsc(x) + '</li>' }).join('') + '</ul>' +
@@ -56,10 +57,11 @@ async function renderGames(keep){
         mgTable(['名字','電話','分數','會員','時間'], miss.map(function(r){ return [mgEsc(r.nm || '（沒有名字）'), mgEsc(r.ph), r.s, r.mem ? '是' : '否', mgTime(r.at)] }));
       h += '<div style="height:14px"></div>';
     }
+    (g.tables || []).forEach(function(t){ h += '<div style="font-weight:600;margin:6px 0">' + mgEsc(t.title) + '</div>' + mgTable(t.head.map(mgEsc), t.rows.map(function(r){ return r.map(mgEsc) })) + '<div style="height:14px"></div>' });
     h += '<div style="font-weight:600;margin:6px 0">🏆 排行榜（' + g.stats.board + ' 人上榜，前 30 名）</div>' +
-      mgTable(['名次','名字','電話','禮物','送出時間'], g.rank.map(function(r, i){ return [(r.sp ? '✨ 特別獎' : r.pl ? ['🥇','🥈','🥉'][r.pl - 1] : i + 1), mgEsc(r.nm || '（沒有名字）') + (r.staff ? ' <span class="muted">（員工）</span>' : ''), mgEsc(r.ph), r.s, mgTime(r.at)] })) + (g.special ? '<div class="muted" style="font-size:var(--fs-xs);margin-top:4px">✨＝特別獎得主；特別獎得主和員工不列入前三名，🥇🥈🥉往下遞補給客人</div>' : '');
+      mgTable(['名次','名字','電話',mgEsc(g.rankLabel || '禮物'),'送出時間'], g.rank.map(function(r, i){ return [(r.sp ? '✨ 特別獎' : r.pl ? ['🥇','🥈','🥉'][r.pl - 1] : i + 1), mgEsc(r.nm || '（沒有名字）') + (r.staff ? ' <span class="muted">（員工）</span>' : ''), mgEsc(r.ph), r.s, mgTime(r.at)] })) + (g.special ? '<div class="muted" style="font-size:var(--fs-xs);margin-top:4px">✨＝特別獎得主；特別獎得主和員工不列入前三名，🥇🥈🥉往下遞補給客人</div>' : '');
     h += '<div style="font-weight:600;margin:16px 0 6px">👥 每個人玩的情形（' + g.list.length + ' 人，最好的一局排前面）</div>' +
-      mgTable(['名字','電話','玩了幾局','最好一局','拿到禮物','拿到紅利'], g.list.map(function(p){ return [mgEsc(p.nm || '（沒有名字）'), mgEsc(p.ph), p.plays, p.hi, p.best, p.bbest] }));
+      mgTable(['名字','電話','玩了幾局',mgEsc(g.listLabel || '最好一局'),'拿到禮物','拿到紅利'], g.list.map(function(p){ return [mgEsc(p.nm || '（沒有名字）'), mgEsc(p.ph), p.plays, p.hi, p.best, p.bbest] }));
     h += '</div>';
   });
   if (!(d.games || []).length) h += '<div class="empty">還沒有小遊戲。</div>';
