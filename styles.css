@@ -5,7 +5,7 @@
   --text:#2b2926;--text2:#6b665e;--text3:#948e83;
   --border:#e2ddd2;--border2:#d0c9ba;
   --green:#3d9b6a;--red:#d64545;
-  --side:#042C4C;--side2:#0B3A60;--side-text:#C3CFDB;--side-gold:#C9A84C;
+  --side:#FFFCF8;--side2:#F7F0EA;--side-text:#3A4459;--side-gold:#F3E8DE;
   --sideW:178px;
   --shadow:0 1px 3px rgba(43,41,38,.04),0 8px 24px -14px rgba(43,41,38,.10);
   --shadow-sm:0 1px 2px rgba(43,41,38,.04);
@@ -37,21 +37,25 @@ body{font-family:'Noto Sans TC',-apple-system,BlinkMacSystemFont,'Segoe UI',sans
   overflow-y:auto;overflow-x:hidden;border:none;-webkit-overflow-scrolling:touch;
   scrollbar-width:thin}
 .tabs::-webkit-scrollbar{width:5px}
-.tabs::-webkit-scrollbar-thumb{background:#1D4A70;border-radius:3px}
-.side-brand{padding:2px 20px 22px;color:#fff;font-size:16px;letter-spacing:.5px;
-  font-family:var(--serif);line-height:1.2}
-.side-brand span{display:block;font-family:'Noto Sans TC',sans-serif;font-size:11.5px;
-  color:#8FA3B6;letter-spacing:2.4px;margin-top:3px}
+.tabs::-webkit-scrollbar-thumb{background:#E2D5C8;border-radius:3px}
+.side-brand{padding:2px 22px 22px;color:#0C1A33;font-size:24px;font-weight:900;letter-spacing:1px;
+  font-family:'Noto Serif TC',serif;line-height:1.2}
+/* 2026-11-30 照官方 LINE 圖文選單：米白底、深藍字、細金線，選到的那頁淡奶油底＋左邊一條金線 */
+.side-brand::after{content:"";display:block;width:90px;height:2px;margin-top:10px;border-radius:2px;
+  background:linear-gradient(90deg,#B8975A,rgba(184,151,90,0))}
+.side-brand span{display:block;font-family:'Noto Sans TC',sans-serif;font-size:11px;font-weight:400;
+  color:#6E6A66;letter-spacing:2.4px;margin-top:3px}
 .tab{padding:12px 20px;font-size:15px;color:var(--side-text);cursor:pointer;
   border:none;white-space:nowrap;line-height:1.5;
   transition:background .14s,color .14s;border-left:2px solid transparent}
-.tab:hover{color:#fff;background:var(--side2)}
+.tab:hover{color:#0C1A33;background:var(--side2)}
+.tabs{border-right:1px solid #EADFD6}
 /* 2026-11-29 分組（menu.js MN_GROUPS）：每組一個盒子，小標題＋分頁；整組都看不到就連標題一起收 */
 .side-sec{display:flex;flex-direction:column;margin-bottom:14px}
 .side-sec:not(:has(.tab:not(.mn-hide):not(.mn-off):not([style*="none"]))){display:none}
-.side-grp{padding:0 20px 5px;font-size:11.5px;letter-spacing:1.5px;color:#8FA3B6}
-.side-sec .tab{margin:0 10px;padding:9px 12px;border-radius:9px;border-left:0;font-size:14.5px}
-.side-sec .tab.active{color:#1C1A16;font-weight:600}
+.side-grp{padding:0 24px 6px;font-size:11.5px;letter-spacing:3px;color:#A8865A;font-weight:600}
+.side-sec .tab{margin:0 12px;padding:9px 12px;border-radius:12px;border-left:0;font-size:14.5px}
+.side-sec .tab.active{color:#0C1A33;font-weight:700;box-shadow:inset 3px 0 0 #B8975A}
 .tab.active{color:#1C1A16;background:var(--side-gold);border-left-color:var(--side-gold);font-weight:500}
 .bk-new-badge{display:inline-block;min-width:18px;height:18px;padding:0 5px;margin-left:6px;
   background:#D9453D;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;
@@ -392,7 +396,7 @@ label.chk.top input{margin-top:3px}
 .ev-half{flex:1 1 240px;min-width:0;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--bg)}
 .ev-half-t{font-size:var(--fs-sm);font-weight:600;margin-bottom:6px}
 .mn-sec{margin:16px 0 4px;font-size:var(--fs-md);font-weight:600}
-.mn-open{padding:12px 20px;font-size:13.5px;color:var(--side-text);cursor:pointer;opacity:.75;margin-top:8px;border-top:1px solid rgba(255,255,255,.08)}
+.mn-open{padding:12px 20px;font-size:13.5px;color:var(--side-text);cursor:pointer;opacity:.75;margin-top:8px;border-top:1px solid #EADFD6}
 .mn-open:hover{opacity:1;background:var(--side2)}
 .mn-mask{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:900;display:none;align-items:flex-end;justify-content:center}
 .mn-mask.on{display:flex}

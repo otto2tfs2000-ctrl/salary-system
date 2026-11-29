@@ -6282,20 +6282,22 @@ css.textContent=
    老闆說全白太空、太醜。改用官網 otto2artclub.com.tw 的兩個顏色：
    深海軍藍 #042C4C（logo、價格、標題）當主色，暖灰米 #D6D1BB 當點綴。
    頁面底改很淡的暖灰，格子和卡片維持白色，才分得出一塊一塊。
-   頂列整條深藍；主要動作（核銷）深藍；手動登記、今天用暖灰米。紅色只留給「要處理」。 */
-"body:has(#tab-today.active){background:#F3F1EC}"+
-"#bkRoot{--navy:#042C4C;--beige:#D6D1BB;--line:#E3E1DA;--soft:#F7F6F2}"+
+   頂列整條深藍；主要動作（核銷）深藍；手動登記、今天用暖灰米。紅色只留給「要處理」。
+   2026-11-30 老闆對照官方 LINE 圖文選單，覺得後台的藍太亮、底太灰：藍改成 LINE 圖上的午夜藍 #0C1A33，
+   底改奶油色 #F7F0EA，時段方格跟著改奶油色由淺到深；日期大字改明體，跟 LINE 圖的標題同一種感覺。 */
+"body:has(#tab-today.active){background:#F7F0EA}"+
+"#bkRoot{--navy:#0C1A33;--beige:#D6D1BB;--line:#EADFD6;--soft:#FBF6F2}"+
 "#bkRoot .bk-bar{background:var(--navy);color:#fff;border-radius:14px;padding:12px 16px;gap:10px}"+
 "#bkRoot .bk-nav{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.22);color:#fff}"+
 "#bkRoot .bk-nav:hover{background:rgba(255,255,255,.2)}"+
 "#bkRoot .bk-rl{color:#C3CFDB}"+
-"#bkRoot .bk-date b{color:#fff}#bkRoot .bk-wd{color:#B9C6D3}"+
+"#bkRoot .bk-date b{color:#fff;font-family:'Noto Serif TC',serif;font-weight:700;letter-spacing:1px}#bkRoot .bk-wd{color:#B9C6D3}"+
 "#bkRoot .bk-todaychip{background:transparent;border-color:rgba(255,255,255,.35);color:#fff}"+
 "#bkRoot .bk-todaychip.on{background:var(--beige);border-color:var(--beige);color:var(--navy)}"+
 "#bkRoot .bk-search{border:0;min-width:300px;padding:0 12px 0 4px}"+
 "#bkRoot .bk-search:focus-within{box-shadow:0 0 0 3px rgba(214,209,187,.6)}"+
 "#bkRoot .bk-sgo{width:32px;height:32px;border:0;background:none;color:#7A808A;font-size:16px;cursor:pointer;border-radius:8px;flex:none}"+
-"#bkRoot .bk-sgo:hover{background:#F3F1EC;color:var(--navy)}"+
+"#bkRoot .bk-sgo:hover{background:#F7F0EA;color:var(--navy)}"+
 "#bkRoot .bk-hbtn.pri{background:var(--beige);border-color:var(--beige);color:var(--navy)}"+
 "#bkRoot .bk-hbtn.pri:hover{background:#E4E0CF}"+
 "#bkRoot .bk-tile{border-color:var(--line);border-radius:12px}"+
@@ -6304,35 +6306,116 @@ css.textContent=
 "#bkRoot .bk-tile.warn .bk-tn,#bkRoot .bk-tile.warn small{color:var(--red)}"+
 "#bkRoot .bk-tile.zero .bk-tn{color:#C3C8CF}"+
 "#bkRoot .bk-tile.on{border-color:var(--navy);box-shadow:inset 0 0 0 1px var(--navy)}"+
-"#bkRoot .bk-tadd{background:#F3F1EC;color:var(--navy);border-top-color:var(--line);border-radius:0 0 11px 11px}"+
-"#bkRoot .bk-tadd:hover,#bkRoot .bk-tile.warn .bk-tadd:hover{background:#EAE7DE}"+
-"#bkRoot .bk-tile.warn .bk-tadd{background:#F3F1EC}"+
+"#bkRoot .bk-tadd{background:#F7F0EA;color:var(--navy);border-top-color:var(--line);border-radius:0 0 11px 11px}"+
+"#bkRoot .bk-tadd:hover,#bkRoot .bk-tile.warn .bk-tadd:hover{background:#EFE4DA}"+
+"#bkRoot .bk-tile.warn .bk-tadd{background:#F7F0EA}"+
 "#bkRoot .bk-panel{border-color:var(--line)}"+
 "#bkRoot .bk-panel .bk-hdgo,#bkRoot .bk-panel .bk-shgo{background:var(--navy)}"+
 "#bkRoot .bk-stat div{background:#fff;border:1px solid var(--line)}"+
 "#bkRoot .bk-slot.c0,#bkRoot .bk-slot.c1{background:transparent}"+
 /* 時段標題會黏在畫面上方（sticky），底色要跟頁面一樣，不然往下捲時卡片會透出來 */
-"#bkRoot .bk-slot.c0>.bk-sh,#bkRoot .bk-slot.c1>.bk-sh{background:#F3F1EC}"+
+"#bkRoot .bk-slot.c0>.bk-sh,#bkRoot .bk-slot.c1>.bk-sh{background:#F7F0EA}"+
 "#bkRoot .bk-slot{padding:0;margin-bottom:22px}"+
 "#bkRoot .bk-sh{margin:0 0 4px;padding:4px 0;border-radius:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}"+
 "#bkRoot .bk-slt{background:var(--navy);color:#fff;font-size:15px;font-weight:700;border-radius:7px;padding:4px 11px;font-variant-numeric:tabular-nums}"+
 "#bkRoot .bk-card{border-color:var(--line)}"+
 /* 時段方格：淡色底＋同色系細框，時間標籤用深一點的同色。紅色留給「要處理」，所以不用紅 */
-"#bkRoot .bk-slot{--sb:#F6F5F1;--sl:#E3E1DA;--sp:var(--navy);border:1px solid var(--sl);border-radius:16px;padding:12px 14px 14px;margin-bottom:18px}"+
+"#bkRoot .bk-slot{--sb:#FBF6F2;--sl:#EADFD6;--sp:var(--navy);border:1px solid var(--sl);border-radius:16px;padding:12px 14px 14px;margin-bottom:18px}"+
 "#bkRoot .bk-slot.c0,#bkRoot .bk-slot.c1,#bkRoot .bk-slot.c0>.bk-sh,#bkRoot .bk-slot.c1>.bk-sh{background:var(--sb)}"+
 "#bkRoot .bk-slot>.bk-sh{margin:-12px -14px 6px;padding:12px 14px 8px;border-radius:16px 16px 0 0}"+
 "#bkRoot .bk-slot .bk-slt{background:var(--sp)}"+
-"#bkRoot .bk-slot.sl-a{--sb:#FBFAF5;--sl:#E6E1D0;--sp:#8A8165}"+
-"#bkRoot .bk-slot.sl-b{--sb:#EFEBDD;--sl:#D6D1BB;--sp:#6B6247}"+
-"#bkRoot .bk-slot.sl-c{--sb:#E2DCC8;--sl:#C4BC9F;--sp:#4A4330}"+
-"#bkRoot .bk-slot.sl-e{--sb:#E3E8EF;--sl:#B5C1D0;--sp:#042C4C}"+
+"#bkRoot .bk-slot.sl-a{--sb:#FDFAF7;--sl:#EEE3DA;--sp:#8C7563}"+
+"#bkRoot .bk-slot.sl-b{--sb:#F3E8DE;--sl:#E0CFC0;--sp:#6E5747}"+
+"#bkRoot .bk-slot.sl-c{--sb:#E9DACC;--sl:#D0BAA6;--sp:#4D3B2F}"+
+"#bkRoot .bk-slot.sl-e{--sb:#E7EAF1;--sl:#BCC3D3;--sp:#0C1A33}"+
 "#bkRoot .bk-tag.mb,#bkRoot .bk-tag.m{background:#EEF2F6;color:var(--navy)}"+
 "#bkRoot .bk-b.ck{background:var(--navy);border-color:var(--navy)}"+
-"#bkRoot .bk-b.ck:hover{background:#021D33}"+
+"#bkRoot .bk-b.ck:hover{background:#050C1A}"+
 "@media(max-width:560px){#bkRoot .bk-bar{padding:12px;gap:6px}#bkRoot .bk-search{min-width:0}"+
   "#bkRoot .bk-nav{width:34px;height:34px;font-size:16px}#bkRoot .bk-date{padding:0 2px;gap:5px}#bkRoot .bk-date b{font-size:20px}#bkRoot .bk-wd{font-size:13px}"+
   "#bkRoot .bk-todaychip{padding:3px 8px}#bkRoot .bk-topacts{margin-top:4px}"+
-  "#bkRoot .bk-hbtn.pri{flex:1 1 100%}#bkRoot .bk-slt{font-size:14px}}";
+  "#bkRoot .bk-hbtn.pri{flex:1 1 100%}#bkRoot .bk-slt{font-size:14px}}"+
+/* ══ 第五版・LINE 圖風格（2026-11-30）══════════════════════
+   老闆看了只換色的版本說「跟原本一樣」，要明顯不一樣，選了照官方 LINE 圖文選單的風格：
+   奶油底、午夜藍字、細金線、標題與數字用明體、大圓角卡片＋柔和陰影、膠囊按鈕、圓圈箭頭。
+   頂列不再是整條深藍色塊；深藍只留給字、核銷、手動登記、今天。紅色只留給「要處理」。
+   寫在最後面，蓋掉前面幾版同名的規則。 */
+"#bkRoot{--navy:#0C1A33;--gold:#B8975A;--goldt:#8A6A2E;--line:#EADFD6;--mute:#6E6A66;--red:#B23A2E;--ok:#2E7D57}"+
+"#bkRoot .bk-sf,#bkRoot .bk-date b,#bkRoot .bk-tile .bk-tn,#bkRoot .bk-stat b,#bkRoot .bk-slt,#bkRoot .bk-who b{font-family:'Noto Serif TC',serif}"+
+/* 頂列：奶油底，日期明體大字，下面一條漸淡的細金線 */
+"#bkRoot .bk-bar{background:linear-gradient(90deg,var(--gold),rgba(184,151,90,0)) left bottom/280px 2px no-repeat;color:var(--navy);border-radius:0;padding:0 0 16px;gap:12px;margin-bottom:22px}"+
+"#bkRoot .bk-nav{width:38px;height:38px;border-radius:50%;background:transparent;border:1.5px solid var(--navy);color:var(--navy);font-size:17px}"+
+"#bkRoot .bk-nav:hover{background:#fff}"+
+"#bkRoot .bk-rl{border-color:#D8CABC;color:var(--mute)}"+
+"#bkRoot .bk-date b{color:var(--navy);font-size:40px;font-weight:900;letter-spacing:2px}"+
+"#bkRoot .bk-wd{color:var(--mute);font-family:'Noto Serif TC',serif;font-size:17px;font-weight:700}"+
+"#bkRoot .bk-todaychip{background:#fff;border-color:#E2D5C8;color:var(--navy);padding:4px 12px}"+
+"#bkRoot .bk-todaychip.on{background:var(--navy);border-color:var(--navy);color:#fff}"+
+"#bkRoot .bk-search{border:1px solid #E2D5C8;border-radius:99px;height:42px;padding:0 16px 0 6px}"+
+"#bkRoot .bk-search:focus-within{border-color:var(--gold);box-shadow:0 0 0 3px rgba(184,151,90,.18)}"+
+"#bkRoot .bk-sgo{border-radius:50%}#bkRoot .bk-sgo:hover{background:#F7F0EA}"+
+"#bkRoot .bk-hbtn{border-radius:99px;height:42px;padding:0 20px}"+
+"#bkRoot .bk-hbtn.pri{background:var(--navy);border-color:var(--navy);color:#fff}"+
+"#bkRoot .bk-hbtn.pri:hover{background:#050C1A}"+
+/* 五格：大圓角白卡＋柔和陰影，數字明體；右下角圓圈箭頭（要處理的變紅），加一筆的按鈕改成金棕色文字 */
+"#bkRoot .bk-tiles{gap:14px;margin-bottom:14px}"+
+"#bkRoot .bk-tile{border:0;border-radius:20px;background:#fff;box-shadow:0 1px 2px rgba(12,26,51,.04),0 10px 26px -16px rgba(12,26,51,.28);overflow:visible}"+
+"#bkRoot .bk-tile:hover{box-shadow:0 1px 2px rgba(12,26,51,.05),0 14px 30px -14px rgba(12,26,51,.32);transform:translateY(-1px)}"+
+"#bkRoot .bk-tmain{padding:16px 18px 46px}"+
+"#bkRoot .bk-tlb{color:var(--mute);letter-spacing:1px}"+
+"#bkRoot .bk-tile .bk-tn{font-size:38px;font-weight:700;color:var(--navy);letter-spacing:0}"+
+"#bkRoot .bk-tile small{color:#8A857F}"+
+"#bkRoot .bk-tile.attn .bk-tn{color:var(--navy)}"+
+"#bkRoot .bk-tile.zero .bk-tn{color:#C9BFB3}"+
+"#bkRoot .bk-tile.warn{background:#fff}#bkRoot .bk-tile.warn .bk-tn,#bkRoot .bk-tile.warn small{color:var(--red)}"+
+"#bkRoot .bk-tile::after,#bkRoot .bk-tile.warn::after{content:'→';position:absolute;right:16px;bottom:14px;top:auto;width:28px;height:28px;border-radius:50%;"+
+  "border:1.5px solid var(--navy);color:var(--navy);background:none;box-shadow:none;font-size:14px;line-height:25px;text-align:center;box-sizing:border-box;pointer-events:none}"+
+"#bkRoot .bk-tile.warn::after{border-color:var(--red);color:var(--red)}"+
+"#bkRoot .bk-tile.zero::after{border-color:#D8CEC3;color:#C9BFB3}"+
+"#bkRoot .bk-tile.on{box-shadow:0 0 0 2px var(--navy),0 10px 26px -16px rgba(12,26,51,.28)}"+
+"#bkRoot .bk-tile.on::after{content:'↓'}"+
+"#bkRoot .bk-tadd,#bkRoot .bk-tile.warn .bk-tadd{position:absolute;left:8px;bottom:9px;min-height:0;height:36px;padding:0 10px;border:0;border-radius:99px;"+
+  "background:none;color:var(--goldt);font-size:13.5px;font-weight:700;text-align:left;width:auto}"+
+"#bkRoot .bk-tadd:hover,#bkRoot .bk-tile.warn .bk-tadd:hover{background:#F7F0EA}"+
+"#bkRoot .bk-panel{border:0;border-radius:20px;box-shadow:0 10px 26px -16px rgba(12,26,51,.28)}"+
+"#bkRoot .bk-panel .bk-hdgo,#bkRoot .bk-panel .bk-shgo{background:var(--navy);border-radius:99px}"+
+"#bkRoot .bk-panel .bk-hdedit,#bkRoot .bk-panel .bk-shedit{border-radius:99px}"+
+/* 老師與人數 */
+"#bkRoot .bk-stat div{background:#fff;border:0;border-radius:16px;box-shadow:0 1px 2px rgba(12,26,51,.04)}"+
+"#bkRoot .bk-stat b{font-size:24px;color:var(--navy)}"+
+"#bkRoot .bk-tbtn{border-radius:50%;border-color:#E2D5C8;color:var(--navy)}"+
+/* 時段：大圓角奶油色方格，時間明體大字，下面細金線 */
+"#bkRoot .bk-slot{border-radius:22px;padding:16px 20px 20px;margin-bottom:20px}"+
+"#bkRoot .bk-slot>.bk-sh{margin:-16px -20px 10px;padding:16px 20px 14px;border-radius:22px 22px 0 0}"+
+"#bkRoot .bk-slot.c0>.bk-sh,#bkRoot .bk-slot.c1>.bk-sh{"+
+  "background:linear-gradient(90deg,var(--gold),rgba(184,151,90,0)) 20px calc(100% - 4px)/150px 2px no-repeat,var(--sb)}"+
+"#bkRoot .bk-slot .bk-slt{background:none;color:var(--navy);font-size:26px;font-weight:900;letter-spacing:1px;padding:0}"+
+"#bkRoot .bk-sh span{color:var(--mute)}"+
+"#bkRoot .bk-slot.sl-a{--sb:#FDFAF6;--sl:#EEE3DA}"+
+"#bkRoot .bk-slot.sl-b{--sb:#F3E8DE;--sl:#E0CFC0}"+
+"#bkRoot .bk-slot.sl-c{--sb:#E9DACC;--sl:#D0BAA6}"+
+"#bkRoot .bk-slot.sl-e{--sb:#E7EAF1;--sl:#BCC3D3}"+
+"#bkRoot .bk-seat-col{border:0;border-radius:16px}"+
+"#bkRoot .bk-seat-chip{border-radius:12px}"+
+/* 預約卡 */
+"#bkRoot .bk-card{border:0;border-radius:16px;box-shadow:0 1px 2px rgba(12,26,51,.05)}"+
+"#bkRoot .bk-card.ok{box-shadow:inset 4px 0 0 var(--ok),0 1px 2px rgba(12,26,51,.05)}"+
+"#bkRoot .bk-card.wait{box-shadow:inset 4px 0 0 var(--gold),0 1px 2px rgba(12,26,51,.05)}"+
+"#bkRoot .bk-card.dep{box-shadow:inset 4px 0 0 #3D6BB3,0 1px 2px rgba(12,26,51,.05)}"+
+"#bkRoot .bk-who b{font-size:19px;color:var(--navy)}"+
+"#bkRoot .bk-tag{border-radius:99px;padding:2px 10px}"+
+"#bkRoot .bk-b{border-radius:99px;border-color:#E2D5C8;color:var(--navy)}"+
+"#bkRoot .bk-b:hover{border-color:var(--gold);color:var(--navy)}"+
+"#bkRoot .bk-b.ck{background:var(--navy);border-color:var(--navy);color:#fff}"+
+"#bkRoot .bk-b.ck:hover{background:#050C1A;color:#fff}"+
+"#bkRoot .bk-b.on{background:#E8F3EC;border-color:#B5D8C2;color:var(--ok)}"+
+"#bkRoot .bk-b.cx{border-color:#EBC6BF;color:var(--red)}"+
+"#bkRoot .bk-last{border-radius:12px}"+
+"@media(max-width:560px){#bkRoot .bk-date b{font-size:25px;letter-spacing:.5px}#bkRoot .bk-wd{font-size:13px}#bkRoot .bk-date{gap:4px;padding:0 2px}"+
+  "#bkRoot .bk-nav{width:32px;height:32px;font-size:14px}#bkRoot .bk-bar{background-size:180px 2px;gap:6px}#bkRoot .bk-todaychip{padding:3px 8px}"+
+  "#bkRoot .bk-tile .bk-tn{font-size:32px}#bkRoot .bk-tmain{padding:13px 14px 44px}"+
+  "#bkRoot .bk-slot{padding:14px 14px 16px}#bkRoot .bk-slot>.bk-sh{margin:-14px -14px 8px;padding:14px 14px 12px}#bkRoot .bk-slot.c0>.bk-sh,#bkRoot .bk-slot.c1>.bk-sh{background-position:14px calc(100% - 4px),0 0;background-size:110px 2px,auto}"+
+  "#bkRoot .bk-slot .bk-slt{font-size:22px}#bkRoot .bk-who b{font-size:18px}}";
 document.head.appendChild(css);
 
 document.addEventListener("DOMContentLoaded",function(){ setTimeout(bkRender,400) });
