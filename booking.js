@@ -2827,7 +2827,8 @@ async function bkRender(noReload){
       /* 沒人約的時段以前整個不顯示，結果想先關掉還沒人約的時段（例如 16:00 那場）
          找不到按鈕可以按。現在只要是當天有開的時段都列出來，沒人約的只顯示標題列。 */
       if(!g.length&&sl==="其他")return "";
-      var cls="bk-slot c"+(ci++%2);
+      /* 2026-11-29 每個時段一個方格，顏色固定跟著時段走（2026-11-29 老闆說顏色太多太亂，藍色也不要，改用官網輔色暖灰米 #D6D1BB 由淺到深：10 點最淺、14 點就是 #D6D1BB 那一階、16 點最深；晚上用淡藍底深藍標籤，跟白天分開），一眼分得出來 */
+      var cls="bk-slot c"+(ci++%2)+" "+(sl===SLOTS[0]?"sl-a":sl===SLOTS[1]?"sl-b":sl===SLOTS[2]?"sl-c":sl===EVE_SLOT?"sl-e":"sl-o");
       var n=g.reduce(function(s,b){return s+(+b.people||0)},0);
       var capS=bkCapOfSlot(dsNow,sl);
       var full=sl!=="其他"&&n>capS;
@@ -6316,6 +6317,15 @@ css.textContent=
 "#bkRoot .bk-sh{margin:0 0 4px;padding:4px 0;border-radius:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}"+
 "#bkRoot .bk-slt{background:var(--navy);color:#fff;font-size:15px;font-weight:700;border-radius:7px;padding:4px 11px;font-variant-numeric:tabular-nums}"+
 "#bkRoot .bk-card{border-color:var(--line)}"+
+/* 時段方格：淡色底＋同色系細框，時間標籤用深一點的同色。紅色留給「要處理」，所以不用紅 */
+"#bkRoot .bk-slot{--sb:#F6F5F1;--sl:#E3E1DA;--sp:var(--navy);border:1px solid var(--sl);border-radius:16px;padding:12px 14px 14px;margin-bottom:18px}"+
+"#bkRoot .bk-slot.c0,#bkRoot .bk-slot.c1,#bkRoot .bk-slot.c0>.bk-sh,#bkRoot .bk-slot.c1>.bk-sh{background:var(--sb)}"+
+"#bkRoot .bk-slot>.bk-sh{margin:-12px -14px 6px;padding:12px 14px 8px;border-radius:16px 16px 0 0}"+
+"#bkRoot .bk-slot .bk-slt{background:var(--sp)}"+
+"#bkRoot .bk-slot.sl-a{--sb:#FBFAF5;--sl:#E6E1D0;--sp:#8A8165}"+
+"#bkRoot .bk-slot.sl-b{--sb:#EFEBDD;--sl:#D6D1BB;--sp:#6B6247}"+
+"#bkRoot .bk-slot.sl-c{--sb:#E2DCC8;--sl:#C4BC9F;--sp:#4A4330}"+
+"#bkRoot .bk-slot.sl-e{--sb:#E3E8EF;--sl:#B5C1D0;--sp:#042C4C}"+
 "#bkRoot .bk-tag.mb,#bkRoot .bk-tag.m{background:#EEF2F6;color:var(--navy)}"+
 "#bkRoot .bk-b.ck{background:var(--navy);border-color:var(--navy)}"+
 "#bkRoot .bk-b.ck:hover{background:#021D33}"+
