@@ -1250,7 +1250,7 @@ async function bkLoadMemos(force){
 function bkMemoPhone(b){ return String(bkResolvedPhone(b)||"").replace(/\D/g,"") }
 function bkMemoRec(phone,k,m){
   m=m||{};
-  return {id:k,phone:phone,url:m.url||"",text:m.text||"",name:m.name||"",at:m.at||"",by:m.by||"",
+  return {id:k,phone:phone,url:m.url||"",urls:Array.isArray(m.urls)&&m.urls.length?m.urls:(m.url?[m.url]:[]),link:m.link||"",text:m.text||"",name:m.name||"",at:m.at||"",by:m.by||"",
     kind:m.kind||"note",date:m.date||"",course:m.course||"",bookingId:m.bookingId||"",readyDate:m.readyDate||"",
     resolvedAt:m.resolvedAt||"",resolvedBy:m.resolvedBy||"",pickedAt:m.pickedAt||"",pickedBy:m.pickedBy||"",
     notifiedAt:m.notifiedAt||"",notifiedBy:m.notifiedBy||""};
@@ -1282,6 +1282,21 @@ function memoReadyText(m){
 }
 function memoImg(m,cls){
   return m.url?'<img class="'+(cls||"")+'" src="'+esc(bkMemoThumb(m.url))+'" data-mmv="'+esc(m.url)+'" alt="作品照片" loading="lazy">':'';
+}
+/* 2026-11-30：一筆最多 6 張照片＋一個雲端連結。第一張照舊當封面，其他的排在說明下面 */
+var MEMO_MAX_IMGS=6;
+function memoMorePics(m,attr){
+  var more=(m.urls||[]).slice(1);
+  return more.length?'<div class="bk-mpics">'+more.map(function(u){
+    return '<img src="'+esc(bkMemoThumb(u))+'" '+(attr||"data-mmv")+'="'+esc(u)+'" alt="作品照片" loading="lazy">' }).join("")+'</div>':'';
+}
+function memoLinkHtml(m){
+  return m.link?'<a class="bk-mlink" href="'+esc(m.link)+'" target="_blank" rel="noopener">📁 雲端相簿（更多照片）↗</a>':'';
+}
+/* 排課板上的小列只寫幾張、有沒有連結，不攤開 */
+function memoCountTxt(m){
+  var n=(m.urls||[]).length;
+  return (n>1?'・📷 '+n+' 張':'')+(m.link?'・📁 有雲端連結':'');
 }
 
 /* 卡片右下角：最近一件作品（點開作品履歷） */
@@ -1330,7 +1345,8 @@ function bkMemoOpenBox(ph,open){
       var keep=m.kind==="keep";
       return '<div class="bk-memo-i">'+memoImg(m)+
         '<div class="bk-memo-t"><b>'+memoKindIc(m.kind)+' '+esc(keep?"有作品要帶走":memoKindName(m.kind))+'</b>　'+
-          (m.course?esc(m.course)+'　':'')+esc(m.text||(m.url?"":"（沒有說明）"))+
+          (m.course?esc(m.course)+'　':'')+esc(m.text||(m.url||m.link?"":"（沒有說明）"))+
+          memoMorePics(m)+memoLinkHtml(m)+
           '<span>'+esc(memoMD(memoDay(m)))+(m.name?'・'+esc(m.name):'')+(m.by?'・'+esc(m.by):'')+
             (keep&&m.readyDate?'・'+memoReadyText(m):'')+'</span></div>'+
         '<button class="bk-memo-x" data-mmu="'+esc(ph)+'|'+esc(m.id)+'|'+(keep?"pickup":"resolve")+'">'+(keep?"已取走":"處理好了")+'</button></div>';
@@ -1364,7 +1380,7 @@ function memoPickWarn(m){
 function memoPickRow(m){
   return '<div class="bk-pkrow">'+memoImg(m)+
     '<span><b>'+esc(m.name||"學生")+'</b>　'+memoReadyText(m)+
-    '<small>'+esc(memoMD(memoDay(m)))+' 做的'+(m.course?'・'+esc(m.course):'')+(m.text?'・'+esc(m.text):'')+
+    '<small>'+esc(memoMD(memoDay(m)))+' 做的'+(m.course?'・'+esc(m.course):'')+(m.text?'・'+esc(m.text):'')+memoCountTxt(m)+
       '・'+esc(m.phone)+(m.by?'・'+esc(m.by)+' 登記':'')+
       (m.notifiedAt?'・已通知 '+esc(memoMD(isoDay(m.notifiedAt)))+(m.notifiedBy?' '+esc(m.notifiedBy):''):'・<b class="bk-shred">還沒通知</b>')+
     '</small></span>'+
@@ -1374,7 +1390,7 @@ function memoPickRow(m){
 function memoWipRow(m){
   return '<div class="bk-pkrow">'+(m.url?memoImg(m):'<i class="bk-pkic">'+memoKindIc(m.kind)+'</i>')+
     '<span><b>'+esc(m.name||"學生")+'</b>　<span class="bk-shwhen">'+esc(memoMD(memoDay(m)))+' 上課</span>'+
-    '<small>'+(m.course?esc(m.course)+'・':'')+esc(m.text||"（沒有說明）")+
+    '<small>'+(m.course?esc(m.course)+'・':'')+esc(m.text||(m.url||m.link?"":"（沒有說明）"))+memoCountTxt(m)+
       '・'+esc(m.phone)+(m.by?'・'+esc(m.by)+' 登記':'')+'</small></span>'+
     '<button class="bk-shedit" data-mmh="'+esc(m.phone)+'">履歷</button>'+
     '<button class="bk-shgo" data-mmu="'+esc(m.phone)+'|'+esc(m.id)+'|resolve">處理好了</button></div>';
@@ -1497,6 +1513,7 @@ function bkMemoHist(phone){
       return '<div class="bk-hrow">'+(m.url?'<img src="'+esc(bkMemoThumb(m.url))+'" data-big="'+esc(m.url)+'" alt="">':'<i>'+memoKindIc(m.kind)+'</i>')+
         '<div class="bk-memo-t"><b>'+esc(memoMD(memoDay(m)))+'　'+memoKindIc(m.kind)+' '+esc(memoKindName(m.kind))+'</b>'+
           (m.course?'　'+esc(m.course):'')+(m.text?'<br>'+esc(m.text):'')+
+          memoMorePics(m,"data-big")+memoLinkHtml(m)+
           '<span>'+(m.by?esc(m.by)+' 登記':'')+(st?'・'+st:'')+
             '　<a href="#" class="bk-hdel" data-hdel="'+esc(m.id)+'">刪除</a></span></div></div>';
     }).join(""):'<div class="bk-shmsg">還沒有紀錄</div>')+'</div>'+
@@ -1527,15 +1544,17 @@ function bkMemoSheet(bid){
   var course=(b.items||[]).filter(Boolean).map(function(i){ return i.name||"" }).filter(Boolean).join("、");
   var day=b.date||ds(new Date());
   var rd=(function(){ var p=String(day).split("/"); var d=new Date(+p[0],+p[1]-1,+p[2]); d.setDate(d.getDate()+MEMO_KEEP_DAYS); return ds(d) })();
-  var data="", kind="";
+  var pics=[], kind="";
   bkSheet('<h3>作品紀錄</h3><div class="bk-sh2">'+esc(who)+'　'+esc(day)+(course?'・'+esc(course):'')+'<br>下次來上課，卡片上會看到這次的作品</div>'+
     '<div class="bk-mk">'+MEMO_KINDS.map(function(k){
       return '<button type="button" data-mk="'+k.k+'">'+k.ic+'<br>'+esc(k.n)+'</button>' }).join("")+'</div>'+
     '<div id="mmKeep" class="bk-mkeep" style="display:none">可以來拿的日期 <input type="date" id="mmReady" value="'+esc(rd.replace(/\//g,"-"))+'">'+
       '<small>會出現在今日排課上方的「待取作品」，取走前一直提醒</small></div>'+
-    (bkMemoCld?'<label class="bk-memo-pick" id="mmPick"><input type="file" id="mmFile" accept="image/*" style="display:none">'+
-      '<span id="mmPickT">📷 拍作品照（或 LINE 對話截圖）</span></label>'
-      :'<div class="bk-memo-warn">伺服器還沒設定圖片空間，暫時只能存文字。</div>')+
+    (bkMemoCld?'<div class="bk-mmgrid" id="mmGrid"></div>'+
+      '<label class="bk-memo-pick" id="mmPick"><input type="file" id="mmFile" accept="image/*" multiple style="display:none">'+
+      '<span id="mmPickT"></span></label>'
+      :'<div class="bk-memo-warn">伺服器還沒設定圖片空間，暫時只能存文字跟連結。</div>')+
+    '<input type="url" id="mmLink" class="bk-mmlink" placeholder="照片超過 '+MEMO_MAX_IMGS+' 張：貼 Google 雲端資料夾連結（https://…）">'+
     '<textarea id="mmText" class="bk-memo-ta" rows="3" maxlength="300" placeholder="先選上面的狀態"></textarea>'+
     '<div class="bk-act"><button class="bk-cancel" id="mmX">取消</button><button class="bk-save" id="mmOK">存紀錄</button></div>');
   document.getElementById("mmX").onclick=bkClose;
@@ -1547,18 +1566,35 @@ function bkMemoSheet(bid){
     document.getElementById("mmText").placeholder=k?k.ph:"";
   } });
   var f=document.getElementById("mmFile");
+  function drawPics(){
+    var g=document.getElementById("mmGrid"); if(!g)return;
+    g.innerHTML=pics.map(function(d,i){
+      return '<div class="bk-mmcell"><img src="'+d+'" alt=""><button type="button" data-mmdel="'+i+'" aria-label="拿掉這張">×</button></div>' }).join("");
+    g.querySelectorAll("[data-mmdel]").forEach(function(el){ el.onclick=function(){ pics.splice(+el.dataset.mmdel,1); drawPics() } });
+    var left=MEMO_MAX_IMGS-pics.length;
+    document.getElementById("mmPick").style.display=left>0?"":"none";
+    document.getElementById("mmPickT").textContent=pics.length
+      ?'📷 再加照片（還可以 '+left+' 張）'
+      :'📷 拍作品照（或 LINE 對話截圖），最多 '+MEMO_MAX_IMGS+' 張';
+  }
+  drawPics();
   if(f)f.onchange=async function(){
-    if(!f.files||!f.files[0])return;
-    var t=document.getElementById("mmPickT");
-    try{
-      data=await shipCompress(f.files[0]);
-      t.innerHTML='<img src="'+data+'" alt="" style="max-width:100%;max-height:220px;border-radius:8px;display:block;margin:0 auto 6px">點一下可以換一張';
-    }catch(e){ data=""; alert(e.message) }
+    var files=Array.prototype.slice.call(f.files||[]); f.value="";
+    if(!files.length)return;
+    var left=MEMO_MAX_IMGS-pics.length;
+    if(files.length>left)alert("照片最多 "+MEMO_MAX_IMGS+" 張，這次只加前 "+left+" 張。\n其他的請放 Google 雲端，把連結貼在下面。");
+    var t=document.getElementById("mmPickT"); t.textContent="處理照片中…";
+    for(var i=0;i<Math.min(files.length,left);i++){
+      try{ pics.push(await shipCompress(files[i])) }catch(e){ alert(e.message) }
+    }
+    drawPics();
   };
   document.getElementById("mmOK").onclick=async function(){
     var btn=this, text=document.getElementById("mmText").value.trim();
+    var link=document.getElementById("mmLink").value.trim();
     if(!kind){ alert("請先選：完成帶走／未完成／留在教室晾乾"); return }
-    if(!data&&!text){ alert("照片和文字至少要有一樣"); return }
+    if(link&&!/^https:\/\/\S+$/.test(link)){ alert("連結要是 https:// 開頭的網址（Google 雲端按「分享」→「複製連結」）"); return }
+    if(!pics.length&&!text&&!link){ alert("照片、連結、文字至少要有一樣"); return }
     var ready="";
     if(kind==="keep"){
       ready=String(document.getElementById("mmReady").value||"").replace(/-/g,"/");
@@ -1566,7 +1602,7 @@ function bkMemoSheet(bid){
     }
     btn.disabled=true; btn.textContent="上傳中…";
     try{
-      var j=await staffApi("/staff/memos/add",{phone:ph,name:who,text:text,dataUrl:data||undefined,
+      var j=await staffApi("/staff/memos/add",{phone:ph,name:who,text:text,dataUrls:pics.length?pics:undefined,link:link||undefined,
         kind:kind,date:day,course:course,bookingId:b.id,readyDate:ready||undefined});
       if(!j||!j.ok)throw new Error((j&&j.error)||"沒有存成功");
       if(!bkMemos[ph])bkMemos[ph]={};
@@ -5824,6 +5860,16 @@ css.textContent=
 ".bk-mkeep input{font:inherit;font-size:16px;padding:4px 6px;border:1px solid #d0c9ba;border-radius:6px;margin-left:6px}"+
 ".bk-mkeep small{display:block;margin-top:4px;color:#9a7a3c;font-size:12px}"+
 ".bk-hist{max-height:60vh;overflow:auto;margin-bottom:8px}"+
+".bk-mpics{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}"+
+".bk-mpics img,.bk-hrow .bk-mpics img{width:48px;height:48px;object-fit:cover;border-radius:7px;cursor:pointer;background:#f0ece2;flex:none}"+
+".bk-mpics img.big,.bk-hrow .bk-mpics img.big{width:100%;height:auto;max-height:70vh;object-fit:contain}"+
+".bk-mlink{display:inline-block;margin:6px 0 2px;font-size:13.5px;color:#1f3b63;text-decoration:underline;word-break:break-all}"+
+".bk-mmgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}"+
+".bk-mmgrid:empty{display:none}"+
+".bk-mmcell{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:#f0ece2}"+
+".bk-mmcell img{width:100%;height:100%;object-fit:cover;display:block}"+
+".bk-mmcell button{position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:17px;line-height:26px;padding:0;cursor:pointer}"+
+".bk-mmlink{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #d0c9ba;border-radius:10px;font-size:14.5px;margin-bottom:12px}"+
 ".bk-hrow{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px dashed #E3DCCB}"+
 ".bk-hrow:first-child{border-top:0}"+
 ".bk-hrow img,.bk-hrow i{width:64px;height:64px;object-fit:cover;border-radius:8px;flex:none;background:#f0ece2;cursor:pointer;font-style:normal;display:flex;align-items:center;justify-content:center;font-size:22px}"+
