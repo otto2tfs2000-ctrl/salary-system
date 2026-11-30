@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════
-   🎮 小遊戲成績（2026-11-12）
+   🎮 新設計遊戲（原「小遊戲成績」2026-11-12；2026-11-30 改成只放新設計遊戲＋可設定／新增）
    大熊：做完的每一款遊戲／活動，都要能在「藝術家小活動」看到所有資訊。
    一款遊戲一張卡：什麼時候、規則、獎品、送了什麼、玩家人數、排行榜（全名＋電話）、特別獎得主、每個人玩幾局。
    資料從伺服器 /staff/minigames 來；以後新增小遊戲是在 otto2-notify server.js 的 MG_GAMES 加一筆，這頁不用改。
@@ -16,27 +16,147 @@ function mgTable(head, rows){
     head.map(function(h, i){ return '<th style="padding:5px;text-align:' + (i ? 'center' : 'left') + '">' + h + '</th>' }).join('') + '</tr>' +
     rows.map(function(r){ return '<tr style="border-top:1px solid var(--line,#eee);text-align:center">' + r.map(function(c, i){ return '<td style="padding:5px;' + (i ? '' : 'text-align:left') + '">' + c + '</td>' }).join('') + '</tr>' }).join('') + '</table></div>';
 }
-var MG_ST = { live:['🟢 進行中','#1f8a4c'], soon:['⏳ 還沒開始','#b7791f'], done:['已結束','#888'], off:['沒開放','#888'] };
+var MG_ST = { live:['🟢 進行中','#1f8a4c'], soon:['⏳ 未開放（還沒到日期）','#b7791f'], done:['已結束','#888'], off:['未開放','#888'] };
 var mgOpen = {};
-function mgToggle(id){ mgOpen[id] = !mgOpen[id]; renderGames(true) }
+function mgToggle(id){ if (mgEdit === id) return; mgOpen[id] = !mgOpen[id]; renderGames(true) }
 var mgData = null;
+/* 2026-11-30 大熊：這頁只放新設計的遊戲（小遊戲預設移出），每款都能改設定、獎品要能自己填，新增一款；照 進行中 → 已結束 → 未開放 排。
+   設定存在伺服器 mg/cfg（/staff/minigames/save、/delete）。注意：這裡改狀態、獎品只改後台看到的，不會真的開關遊戲或自動發獎。 */
+var mgShowMini = false;
+var mgEdit = null, mgDraft = null;   /* 正在改哪一款（'new'＝新增），表單內容暫存，按「＋ 加一項」重畫時才不會不見 */
+var MG_GROUPS = [ ['live','🟢 進行中',['live']], ['done','已結束',['done']], ['off','未開放',['off','soon']] ];
+var MG_IN = 'style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid var(--border2,#ddd);border-radius:8px;font:inherit;font-size:var(--fs-sm);background:#fff"';
+function mgBlankRow(){ return { who:'', what:'', n:0, note:'' } }
+function mgStartEdit(id){
+  var g = id === 'new' ? null : (mgData.games || []).filter(function(x){ return x.id === id })[0];
+  var c = g ? g.cfg : { nm:'', ic:'🎮', day:'', time:'', start:'', end:'', status:'auto', kind:'new', rules:[], prizes:[mgBlankRow()], give:[], note:'' };
+  mgDraft = JSON.parse(JSON.stringify(c));
+  if (!mgDraft.prizes.length) mgDraft.prizes.push(mgBlankRow());
+  mgEdit = id; if (g) mgOpen[id] = true;
+  renderGames(true);
+  setTimeout(function(){ var e = document.getElementById('mg-ed'); if (e) e.scrollIntoView({ behavior:'smooth', block:'start' }) }, 30);
+}
+function mgCancel(){ mgEdit = null; mgDraft = null; renderGames(true) }
+function mgCapture(){
+  if (!mgDraft) return;
+  ['nm','ic','day','time','start','end','status','kind','note'].forEach(function(k){ var e = document.getElementById('mg-f-' + k); if (e) mgDraft[k] = e.value });
+  var r = document.getElementById('mg-f-rules'); if (r) mgDraft.rules = r.value.split('\n').map(function(x){ return x.trim() }).filter(Boolean);
+  ['prizes','give'].forEach(function(L){
+    document.querySelectorAll('[data-mgl="' + L + '"]').forEach(function(e){ var row = mgDraft[L][+e.dataset.i]; if (row) row[e.dataset.k] = e.dataset.k === 'n' ? (+e.value || 0) : e.value });
+  });
+}
+function mgRowAdd(L){ mgCapture(); mgDraft[L].push(mgBlankRow()); renderGames(true) }
+function mgRowDel(L, i){ mgCapture(); mgDraft[L].splice(i, 1); renderGames(true) }
+async function mgSave(){
+  mgCapture();
+  var d = mgDraft;
+  if (!String(d.nm || '').trim()) { alert('請填遊戲名稱'); return }
+  if (d.start && d.end && d.end < d.start) { alert('結束日期比開始日期早'); return }
+  var b = document.getElementById('mg-save'); if (b) { b.disabled = true; b.textContent = '儲存中…' }
+  try {
+    var j = await staffApi('/staff/minigames/save', { id: mgEdit === 'new' ? '' : mgEdit, cfg: d });
+    if (!j || !j.ok) throw new Error((j && j.error) || '存不進去');
+    mgOpen[j.id] = true; mgEdit = null; mgDraft = null;
+    await renderGames();
+  } catch(e) { alert('存不進去：' + e.message); if (b) { b.disabled = false; b.textContent = '💾 儲存' } }
+}
+async function mgReset(id, custom){
+  if (!confirm(custom ? '確定要刪掉這款遊戲？（只刪後台這張卡，刪了就沒有了）' : '確定要清掉改過的設定、回到原本的樣子？')) return;
+  try {
+    var j = await staffApi('/staff/minigames/delete', { id: id });
+    if (!j || !j.ok) throw new Error((j && j.error) || '失敗');
+    mgEdit = null; mgDraft = null; await renderGames();
+  } catch(e) { alert('失敗：' + e.message) }
+}
+function mgToggleMini(){ mgShowMini = !mgShowMini; renderGames() }
+function mgRowsEd(L, label, whoPh, whatPh){
+  var rows = mgDraft[L] || [];
+  return '<div style="font-weight:600;margin:12px 0 6px">' + label + '</div>' +
+    '<div style="display:grid;grid-template-columns:minmax(110px,1.1fr) minmax(160px,2fr) 70px minmax(110px,1.2fr) 34px;gap:6px;align-items:center;font-size:var(--fs-xs)" class="muted">' +
+    '<div>名次／條件</div><div>' + (L === 'prizes' ? '獎品內容' : '送什麼') + '</div><div>名額</div><div>備註</div><div></div></div>' +
+    rows.map(function(r, i){
+      var f = function(k, ph, type){ return '<input ' + MG_IN + ' data-mgl="' + L + '" data-i="' + i + '" data-k="' + k + '"' + (type ? ' type="' + type + '" min="0"' : '') + ' placeholder="' + ph + '" value="' + mgEsc(k === 'n' ? (r.n || '') : r[k]) + '">' };
+      return '<div style="display:grid;grid-template-columns:minmax(110px,1.1fr) minmax(160px,2fr) 70px minmax(110px,1.2fr) 34px;gap:6px;align-items:center;margin-top:6px">' +
+        f('who', whoPh) + f('what', whatPh) + f('n', '人', 'number') + f('note', '例：12/24 前領') +
+        '<button class="btn-sm btn-outline" style="padding:4px;min-height:30px" title="刪掉這一項" onclick="mgRowDel(\'' + L + '\',' + i + ')">✕</button></div>';
+    }).join('') +
+    '<button class="btn-sm btn-outline" style="margin-top:8px" onclick="mgRowAdd(\'' + L + '\')">＋ 加一項' + (L === 'prizes' ? '獎品' : '') + '</button>';
+}
+function mgEditor(g){
+  var d = mgDraft, isNew = !g;
+  var opt = function(v, list){ return list.map(function(o){ return '<option value="' + o[0] + '"' + (v === o[0] ? ' selected' : '') + '>' + o[1] + '</option>' }).join('') };
+  var lab = function(t, inner, span){ return '<label style="display:block' + (span ? ';grid-column:1/-1' : '') + '"><div class="muted" style="font-size:var(--fs-xs);margin-bottom:3px">' + t + '</div>' + inner + '</label>' };
+  return '<div id="mg-ed" style="border:2px solid var(--gold,#c9a54a);border-radius:12px;padding:14px;margin:14px 0;background:#fffdf6">' +
+    '<div style="font-weight:700;font-size:16px;margin-bottom:10px">' + (isNew ? '＋ 新增一款遊戲' : '⚙ 設定：' + mgEsc(g.nm)) + '</div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">' +
+      lab('圖示（一個表情符號）', '<input id="mg-f-ic" ' + MG_IN + ' maxlength="8" value="' + mgEsc(d.ic) + '">') +
+      lab('遊戲名稱', '<input id="mg-f-nm" ' + MG_IN + ' maxlength="60" placeholder="例：庫斯馬斯小鎮第三關" value="' + mgEsc(d.nm) + '">') +
+      lab('狀態', '<select id="mg-f-status" ' + MG_IN + '>' + opt(d.status, [['auto','自動（照日期）'],['live','🟢 進行中'],['done','已結束'],['off','未開放']]) + '</select>') +
+      lab('放在哪', '<select id="mg-f-kind" ' + MG_IN + '>' + opt(d.kind, [['new','新設計遊戲（放在這頁）'],['mini','小遊戲（移出這頁）']]) + '</select>') +
+      lab('開始日期', '<input id="mg-f-start" type="date" ' + MG_IN + ' value="' + mgEsc(d.start) + '">') +
+      lab('結束日期', '<input id="mg-f-end" type="date" ' + MG_IN + ' value="' + mgEsc(d.end) + '">') +
+      lab('日期顯示文字', '<input id="mg-f-day" ' + MG_IN + ' maxlength="40" placeholder="例：常駐、12/1～12/25" value="' + mgEsc(d.day) + '">') +
+      lab('時間顯示文字', '<input id="mg-f-time" ' + MG_IN + ' maxlength="60" placeholder="例：10:00～23:59" value="' + mgEsc(d.time) + '">') +
+      lab('玩法（一行一條）', '<textarea id="mg-f-rules" ' + MG_IN + ' rows="5" placeholder="一行寫一條規則">' + mgEsc((d.rules || []).join('\n')) + '</textarea>', true) +
+    '</div>' +
+    mgRowsEd('prizes', '🎁 獎品', '例：第一名、一局 300 分以上', '例：現金點數 111、A5 水彩繪本') +
+    mgRowsEd('give', '玩完送什麼', '例：每天最好一局', '例：走格子禮物最多 20 個') +
+    lab('備註（只有後台看得到）', '<textarea id="mg-f-note" ' + MG_IN + ' rows="2">' + mgEsc(d.note) + '</textarea>', true).replace('display:block', 'display:block;margin-top:12px') +
+    '<div class="muted" style="font-size:var(--fs-xs);margin-top:8px">這裡改的狀態和獎品是後台這頁看到的資料；遊戲本身要不要開、實際發什麼獎，還是在遊戲自己的程式裡。</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">' +
+      '<button id="mg-save" class="btn-sm btn-gold" onclick="mgSave()">💾 儲存</button>' +
+      '<button class="btn-sm btn-outline" onclick="mgCancel()">取消</button>' +
+      (g && g.custom ? '<button class="btn-sm btn-outline" style="margin-left:auto;color:#c0392b" onclick="mgReset(\'' + g.id + '\',true)">🗑 刪掉這款</button>' : '') +
+      (g && !g.custom && g.edited ? '<button class="btn-sm btn-outline" style="margin-left:auto" onclick="mgReset(\'' + g.id + '\',false)">↺ 回到原本設定</button>' : '') +
+    '</div></div>';
+}
 
 async function renderGames(keep){
   var el = document.getElementById('games-body'); if (!el) return;
   if (!keep || !mgData) {
     el.innerHTML = '<div class="empty">載入小遊戲成績中…</div>';
-    try { mgData = await staffApi('/staff/minigames', {}) } catch(e) { el.innerHTML = '<div class="empty">讀不到資料：' + mgEsc(e.message) + '</div>'; return }
+    try { mgData = await staffApi('/staff/minigames', { withMini: mgShowMini }) } catch(e) { el.innerHTML = '<div class="empty">讀不到資料：' + mgEsc(e.message) + '</div>'; return }
   }
-  var d = mgData, h = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><div class="muted" style="font-size:var(--fs-sm)">每一款小遊戲的規則、獎品、誰玩了、排行榜都在這裡。員工／老闆帳號是示範模式，不會算進來。</div>' +
-    '<button class="btn btn-outline btn-sm" style="margin-left:auto;flex:none" onclick="renderGames()">↻ 重新讀取</button></div>';
-  (d.games || []).forEach(function(g, gi){
-    var st = MG_ST[g.status] || MG_ST.done, open = mgOpen[g.id] != null ? mgOpen[g.id] : gi === 0;
-    h += '<div class="card" style="margin:0 0 14px">';
+  if (mgEdit) mgCapture();   /* 重畫前先把表單打到一半的字收起來 */
+  var d = mgData, all = d.games || [], mine = all.filter(function(g){ return g.kind !== 'mini' }), minis = all.filter(function(g){ return g.kind === 'mini' });
+  var h = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap"><div class="muted" style="font-size:var(--fs-sm);flex:1;min-width:220px">新設計的遊戲都在這裡：照「進行中 → 已結束 → 未開放」排，每款按「⚙ 設定」可以改名稱、日期、狀態、玩法、獎品。員工／老闆帳號是示範模式，不會算進來。</div>' +
+    '<button class="btn btn-gold btn-sm" style="flex:none" onclick="mgStartEdit(\'new\')">＋ 新增遊戲</button>' +
+    '<button class="btn btn-outline btn-sm" style="flex:none" onclick="renderGames()">↻ 重新讀取</button></div>';
+  if (mgEdit === 'new') h += mgEditor(null);
+  var first = true;
+  MG_GROUPS.forEach(function(G){
+    var gs = mine.filter(function(g){ return G[2].indexOf(g.status) >= 0 });
+    h += '<div style="display:flex;align-items:baseline;gap:8px;margin:18px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--border2,#e5e0d0)"><span style="font-size:16px;font-weight:700">' + G[1] + '</span><span class="muted" style="font-size:var(--fs-xs)">' + gs.length + ' 款</span></div>';
+    if (!gs.length) h += '<div class="muted" style="font-size:var(--fs-sm);margin:0 0 10px 2px">沒有。</div>';
+    gs.forEach(function(g){ h += mgCard(g, first); first = false });
+  });
+  h += '<div style="margin:22px 0 8px"><button class="btn btn-outline btn-sm" onclick="mgToggleMini()">' + (mgShowMini ? '▲ 收起移出的小遊戲' : '▼ 看移出的小遊戲（' + minis.length + ' 款）') + '</button>' +
+    '<span class="muted" style="font-size:var(--fs-xs);margin-left:8px">雪地跳跳、雪橇、點南瓜這類不放在上面；要放回來就在它的「⚙ 設定」把「放在哪」改成新設計遊戲。</span></div>';
+  if (mgShowMini) minis.forEach(function(g){ h += mgCard(g, false) });
+  el.innerHTML = h;
+}
+function mgCard(g, isFirst){
+    var h = '';
+    var st = MG_ST[g.status] || MG_ST.done, editing = mgEdit === g.id, open = editing || (mgOpen[g.id] != null ? mgOpen[g.id] : isFirst);
+    h += '<div class="card" style="margin:0 0 14px' + (g.kind === 'mini' ? ';opacity:.85' : '') + '">';
     h += '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;cursor:pointer" onclick="mgToggle(\'' + g.id + '\')">' +
       '<span style="font-size:26px">' + g.ic + '</span><div style="flex:1;min-width:0"><div style="font-size:17px;font-weight:600">' + mgEsc(g.nm) + '</div>' +
       '<div class="muted" style="font-size:var(--fs-xs)">' + mgEsc(g.day) + (g.time ? '　' + mgEsc(g.time) : '') + (g.off ? '　' + mgEsc(g.off) : '') + '　玩家 ' + g.stats.players + ' 人・' + g.stats.plays + ' 局</div></div>' +
-      '<span style="font-size:var(--fs-sm);font-weight:600;color:' + st[1] + '">' + st[0] + '</span><span class="muted">' + (open ? '▲' : '▼') + '</span></div>';
-    if (!open) { h += '</div>'; return }
+      '<span style="font-size:var(--fs-sm);font-weight:600;color:' + st[1] + '">' + st[0] + '</span>' +
+      (editing ? '' : '<button class="btn-sm btn-outline" style="flex:none" onclick="event.stopPropagation();mgStartEdit(\'' + g.id + '\')">⚙ 設定</button>') +
+      '<span class="muted">' + (open ? '▲' : '▼') + '</span></div>';
+    if (!open) { h += '</div>'; return h }
+    if (editing) h += mgEditor(g);
+    if (g.note) h += '<div style="margin:10px 0 0;padding:8px 10px;background:#fbf7ea;border-radius:8px;font-size:var(--fs-sm)">📝 ' + mgEsc(g.note) + '</div>';
+    if (g.edited && g.edited.at) h += '<div class="muted" style="font-size:var(--fs-xs);margin-top:6px">上次改設定：' + mgEsc(g.edited.by) + '・' + mgTime(g.edited.at) + '</div>';
+    if (g.custom) {
+      h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:14px 0 4px;font-size:var(--fs-sm);line-height:1.7">' +
+        '<div><b>玩法</b><ul style="margin:4px 0;padding-left:18px">' + (g.rules.length ? g.rules.map(function(x){ return '<li>' + mgEsc(x) + '</li>' }).join('') : '<li class="muted">還沒填</li>') + '</ul></div>' +
+        '<div><b>獎品</b><ul style="margin:4px 0;padding-left:18px">' + (g.prizes.length ? g.prizes.map(function(x){ return '<li>' + mgEsc(x) + '</li>' }).join('') : '<li class="muted">還沒填</li>') + '</ul>' +
+        '<b>玩完送什麼</b><ul style="margin:4px 0;padding-left:18px">' + (g.give.length ? g.give.map(function(x){ return '<li>' + mgEsc(x) + '</li>' }).join('') : '<li class="muted">還沒填</li>') + '</ul></div></div>' +
+        '<div class="muted" style="font-size:var(--fs-xs)">這款是後台新增的，遊戲做好、接上成績紀錄之後，玩家人數和排行榜才會出現。</div></div>';
+      return h;
+    }
     h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin:14px 0">' +
       mgNum(g.stats.players, '玩過的人') + mgNum(g.stats.plays, '總共玩了幾局') + mgNum(g.stats.board, '送上排行榜') +
       mgNum(g.stats.gifts, '送出走格子禮物') + mgNum(g.stats.bonus, '送出紅利點數') +
@@ -63,7 +183,5 @@ async function renderGames(keep){
     h += '<div style="font-weight:600;margin:16px 0 6px">👥 每個人玩的情形（' + g.list.length + ' 人，最好的一局排前面）</div>' +
       mgTable(['名字','電話','玩了幾局',mgEsc(g.listLabel || '最好一局'),'拿到禮物','拿到紅利'], g.list.map(function(p){ return [mgEsc(p.nm || '（沒有名字）'), mgEsc(p.ph), p.plays, p.hi, p.best, p.bbest] }));
     h += '</div>';
-  });
-  if (!(d.games || []).length) h += '<div class="empty">還沒有小遊戲。</div>';
-  el.innerHTML = h;
+    return h;
 }
