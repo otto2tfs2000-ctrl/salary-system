@@ -1789,53 +1789,71 @@ function printInvBlankSheet() {
   if (cur.length) cols.push(cur);
   if (cols.length % 2) cols.push([]);
 
+  /* 2026-11-10 重排：品項靠左對齊（置中會參差不齊）、單位縮成小字放進填寫格右下角，
+     填寫格因此變寬（常會寫 3+15 這種加總）；格線改細灰線，只有外框和填寫格左邊用深線。
+     「編號」「實際庫存」兩個欄名不能改，拍照回填的提示靠這兩個詞。 */
   function row(ln) {
-    if (!ln) return '<tr><td class="no"></td><td class="nm"></td><td class="un"></td><td class="qty"></td></tr>';
-    if (ln.head) return '<tr class="grp"><td colspan="4">'+escAttr(ln.head)+'</td></tr>';
+    if (!ln) return '<tr><td class="no"></td><td class="nm"></td><td class="qty"></td></tr>';
+    if (ln.head) return '<tr class="grp"><td colspan="3">'+escAttr(ln.head)+'</td></tr>';
     var name = String(ln.it.name || '').replace(/\s+/g, ' ').trim();
     var len = name.replace(/[\x00-\xff]/g, '').length + name.replace(/[^\x00-\xff]/g, '').length * 0.55;
     var cls = len > 12 ? 'nm xs' : 'nm';   // 字級統一，只有特別長的才縮小換行
-    return '<tr><td class="no">'+ln.no+'</td><td class="'+cls+'">'+escAttr(name)+'</td>'+
-           '<td class="un">'+escAttr(ln.it.unit)+'</td><td class="qty"></td></tr>';
+    // 尺寸（2F、30x30、40cm）和品名拆成兩小欄：尺寸靠右、品名靠左，整塊放在格子中間，
+    // 這樣每列的尺寸尾巴和品名開頭都對在同一條線上。不是數字開頭的品名直接放品名那欄。
+    var m = name.match(/^(\d[0-9A-Za-z.*×]*)\s*(.+)$/);
+    var sz = m ? m[1] : '', tx = m ? m[2] : name;
+    return '<tr><td class="no">'+ln.no+'</td><td class="'+cls+'"><div class="nw"><span class="sz">'+escAttr(sz)+'</span>'+
+           '<span class="tx">'+escAttr(tx)+'</span></div></td>'+
+           '<td class="qty"><span class="u">'+escAttr(ln.it.unit)+'</span></td></tr>';
   }
 
   function block(col) {
     var body = '';
     for (var i = 0; i < ROWS; i++) body += row(col[i]);   // 不足的補空白列，臨時品項可手寫
-    return '<table><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"></colgroup>'+
-      '<thead><tr><th>編號</th><th>品項</th><th>單位</th><th>實際庫存</th></tr></thead>'+
+    return '<table><colgroup><col class="c1"><col class="c2"><col class="c3"></colgroup>'+
+      '<thead><tr><th>編號</th><th>品項</th><th>實際庫存</th></tr></thead>'+
       '<tbody>'+body+'</tbody></table>';
   }
 
   var pagesHtml = '', pageCount = cols.length / 2;
   for (var p = 0; p < pageCount; p++) {
     pagesHtml += '<div class="sheet">'+
-      '<div class="head"><h1>Otto2 ARTCLUB '+storeName+' 庫存盤點</h1>'+
-      '<div class="meta"><span>週次 '+invWeekLabel(weekKey)+'</span><span>盤點人 ＿＿＿＿＿＿</span><span>日期 ＿＿＿＿＿＿</span>'+
-      (pageCount > 1 ? '<span>第 '+(p+1)+' / '+pageCount+' 頁</span>' : '')+'</div></div>'+
+      '<div class="head"><div><div class="brand">Otto2 ARTCLUB・'+storeName+'</div><h1>庫存盤點表</h1></div>'+
+      '<div class="meta"><span>週次 <b>'+invWeekLabel(weekKey)+'</b></span>'+
+      '<span>盤點人<i class="ln"></i></span><span>日期<i class="ln"></i></span>'+
+      (pageCount > 1 ? '<span class="pg">'+(p+1)+' / '+pageCount+'</span>' : '')+'</div></div>'+
       '<div class="cols">'+block(cols[p*2])+block(cols[p*2+1])+'</div>'+
       '</div>';
   }
 
   var css = '@page{size:A4 portrait;margin:10mm 9mm}'+
     '*{box-sizing:border-box}'+
-    'body{font-family:"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;color:#111;background:#fff;margin:0;padding:16px}'+
+    'body{font-family:"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;color:#111;background:#fff;margin:0;padding:16px;'+
+      'font-variant-numeric:tabular-nums;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
     '.sheet{width:192mm;page-break-after:always}.sheet:last-child{page-break-after:auto}'+
-    '.head{height:13mm;border-bottom:2.5px solid #111;margin-bottom:3mm;display:flex;align-items:flex-end;justify-content:space-between;padding-bottom:2mm}'+
-    'h1{font-size:19px;margin:0;letter-spacing:1px;white-space:nowrap}'+
-    '.meta{font-size:13px;color:#333;display:flex;gap:5mm;white-space:nowrap}'+
-    '.cols{display:flex;gap:6mm;align-items:flex-start}'+
-    'table{width:100%;border-collapse:collapse;table-layout:fixed}'+
-    'th,td{border:1px solid #555;text-align:center;overflow:hidden}'+
-    'th{background:#e4e4e4;font-size:12.5px;font-weight:600;height:8mm}'+
-    'td{height:'+ROW_MM+'mm;font-size:14px}'+
-    '.c1{width:13%}.c2{width:51%}.c3{width:12%}.c4{width:24%}'+
-    '.no{color:#555;font-size:12.5px}'+
-    '.nm{font-weight:600;font-size:14px;line-height:1.15;padding:0 4px;word-break:break-all}'+
+    '.head{height:13mm;border-bottom:1.5pt solid #111;margin-bottom:3mm;display:flex;align-items:flex-end;justify-content:space-between;padding-bottom:1.8mm}'+
+    '.brand{font-size:10px;color:#666;line-height:1;margin-bottom:1.2mm}'+
+    'h1{font-size:21px;font-weight:700;margin:0;line-height:1;white-space:nowrap}'+
+    '.meta{font-size:12.5px;color:#333;display:flex;align-items:flex-end;gap:7mm;white-space:nowrap;line-height:1}'+
+    '.meta b{font-weight:600;color:#111;margin-left:1.5mm}'+
+    '.ln{display:inline-block;width:26mm;border-bottom:.75pt solid #111;margin-left:2mm}'+
+    '.pg{color:#666;font-size:11.5px}'+
+    '.cols{display:flex;gap:7mm;align-items:flex-start}'+
+    'table{width:100%;border-collapse:collapse;table-layout:fixed;border:1pt solid #111}'+
+    'th,td{border:.5pt solid #b5b5b5;overflow:hidden;vertical-align:middle}'+
+    'th{font-size:11.5px;font-weight:700;color:#111;height:7.5mm;text-align:center;border-bottom:1pt solid #111}'+   // 不用黑底白字：印表機沒開背景圖形時字會消失
+
+        'td{height:'+ROW_MM+'mm}'+
+    '.c1{width:11%}.c2{width:54%}.c3{width:35%}'+
+    '.no{color:#777;font-size:11.5px;text-align:center}'+
+    '.nm{font-weight:500;font-size:14px;line-height:1.15;padding:0 1.5mm}'+
+    '.nw{display:flex;align-items:center;justify-content:center}'+
+    '.sz{flex:0 0 12.5mm;text-align:right;margin-right:1.8mm;white-space:nowrap}'+
+    '.tx{flex:0 0 27mm;text-align:left;word-break:break-all}'+
     '.nm.xs{font-size:12px}'+
-    '.un{color:#555;font-size:12.5px}'+
-    '.qty{border-left:2px solid #111}'+
-    'tr.grp td{background:#f0ece4;font-size:12.5px;font-weight:700;text-align:left;padding-left:8px;letter-spacing:2px;border-left:1px solid #555}'+
+    '.qty{border-left:1pt solid #111;text-align:right;vertical-align:bottom;padding:0 1.6mm 1mm 0}'+
+    '.u{font-size:10px;color:#888;line-height:1}'+
+    'tr.grp td{background:#e9e9e9;font-size:12.5px;font-weight:700;text-align:left;padding-left:3mm;border-top:1pt solid #111;border-bottom:1pt solid #111}'+
     '@media print{.noprint{display:none}body{padding:0}}';
 
   var html = '<!doctype html><html><head><meta charset="utf-8"><title>庫存盤點空白表</title>'+
