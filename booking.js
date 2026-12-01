@@ -6022,8 +6022,15 @@ css.textContent=
   /* 2026-08-27：手機版座位表跟按鈕列以前用 flex-wrap 硬擠，
      4 個座位區、7 顆按鈕擠在窄螢幕上會擠成大小不一、東倒西歪的樣子。
      改用固定欄數的 grid，寬度平均分配，看起來才整齊。 */
-  ".bk-seat{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}"+
-  ".bk-seat-col{min-width:0}"+
+  /* 2026-12-01：上面那兩行一直沒生效——檔案後面的 .bk-seat{display:flex} 寫在
+     這段之後，同樣權重、後寫的贏，手機上還是 flex 硬擠成三欄，名字和「1位」被拆
+     成兩行。加上 #bkRoot 提高權重，不管寫在哪裡都蓋得過。說明文字要橫跨兩欄。 */
+  "#bkRoot .bk-seat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}"+
+  "#bkRoot .bk-seat-col{min-width:0}"+
+  "#bkRoot .bk-seat-note{grid-column:1/-1}"+
+  /* 上方數字卡：四張擠一排，每張只剩 84px，「$44,886」會凸出卡片、「本日核銷金額」
+     斷成兩行。改成兩張一排，跟上面老師卡同寬。 */
+  "#bkRoot .bk-stat>div{flex:1 1 calc(50% - 10px)}"+
   ".bk-btns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}"+
   ".bk-b{min-width:0;padding:11px 4px;font-size:14px}"+
   ".bk-card{padding:14px}"+
@@ -6058,7 +6065,7 @@ css.textContent=
   "font-size:13px;font-weight:600;color:#2b2926;cursor:pointer;user-select:none;transition:.12s}"+
 ".bk-seat-chip:hover{border-color:#d0c9ba}"+
 ".bk-seat-chip small{display:block;font-weight:400;color:#948e83;font-size:11.5px;margin-top:1px}"+
-".bk-seat-ppl{color:#C9453B;font-size:12px}"+
+".bk-seat-ppl{color:#C9453B;font-size:12px;white-space:nowrap}"+
 ".bk-seat-chip.picked{border-color:#c9a84c;background:#f7f0de;"+
   "box-shadow:0 0 0 2px rgba(201,168,76,.22)}"+
 ".bk-seat-col{cursor:default}"+
