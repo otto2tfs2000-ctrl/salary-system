@@ -689,9 +689,11 @@ function saveNow() {
 /* 給右上角「立即存檔」按鈕用：不看角落那顆小小的同步狀態字，
    直接跳出使用者一定看得到的 alert 講清楚結果，讓人放心資料真的上雲端了。 */
 async function manualSaveNow(btn) {
-  if (btn) { btn.disabled = true; btn.textContent = '存檔中...'; }
+  // 按鈕裡有「手機版只留圖示」的 <span>，用 innerHTML 存起來再還原，不然存完標籤就不見了
+  var orig = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
   var ok = await saveNow();
-  if (btn) { btn.disabled = false; btn.textContent = '💾 立即存檔'; }
+  if (btn) { btn.disabled = false; btn.innerHTML = orig; }
   if (ok) {
     alert('✅ 已經確認存到雲端了，資料是安全的。');
   } else {

@@ -12,7 +12,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-<link rel="stylesheet" href="styles.css?v=20261130a">
+<link rel="stylesheet" href="styles.css?v=20261201a">
 </head>
 <body>
 
@@ -39,12 +39,12 @@
     <div class="logo">Otto2 ARTCLUB &nbsp;|&nbsp; 成人每日登記</div>
     <div class="logo-sub">旗艦店 + 國圖店 · 每月結算</div>
   </div>
-  <div style="display:flex;align-items:center;gap:20px">
-    <a class="btn btn-outline btn-sm" href="https://otto2tfs2000-ctrl.github.io/sales-system/" target="_blank">📊 業績系統 ↗</a>
-    <button class="btn btn-ok btn-sm" onclick="manualSaveNow(this)">💾 立即存檔</button>
+  <div class="topbar-tools">
+    <a class="btn btn-outline btn-sm hdr-sales" href="https://otto2tfs2000-ctrl.github.io/sales-system/" target="_blank" title="業績系統" aria-label="業績系統">📊<span class="hdr-label"> 業績系統 ↗</span></a>
+    <button class="btn btn-ok btn-sm hdr-save" onclick="manualSaveNow(this)" title="立即存檔" aria-label="立即存檔">💾<span class="hdr-label"> 立即存檔</span></button>
     <div class="sync-wrap"><span class="dot" id="sync-dot"></span><span id="sync-text" style="color:var(--text3)">連線中...</span></div>
     <div class="month-nav">
-      <span style="font-size:12px;color:var(--text3)">月份</span>
+      <span class="month-lbl" style="font-size:12px;color:var(--text3)">月份</span>
       <select id="selYear"></select>
       <select id="selMonth"></select>
     </div>
@@ -547,7 +547,7 @@
 </div>
 
 <script src="auth.js?v=20261111b"></script>
-<script src="app.js?v=20261124b"></script>
+<script src="app.js?v=20261201a"></script>
 <script src="consumables.js?v=20261119a"></script>
 <script src="eventfund.js?v=20261126b"></script>
 <script src="inventory.js?v=20261130a"></script>
