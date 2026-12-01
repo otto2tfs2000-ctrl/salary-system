@@ -290,7 +290,9 @@ tr[draggable]{cursor:grab}
      第一排 ☰＋標題＋頭像；第二排 月份｜同步狀態｜存檔、業績（只留圖示）。
      .topbar-tools 用 display:contents 拆開，讓裡面每顆按鈕直接排進頂欄，
      ::after 是一條看不見的整行寬「換行線」，把工具列推到第二排。 */
-  .topbar{position:static;padding:8px 14px 10px;align-items:center;gap:8px 8px}
+  /* iPhone Safari（iOS 26 起）頁面最上緣有一段「漸層霧化」，貼太上面的字會被糊掉，
+     所以上方留 22px 讓第一排往下躲開那段霧；兩排之間也拉開一點，不要擠成一條線。 */
+  .topbar{position:static;padding:22px 14px 12px;align-items:center;gap:12px 8px}
   .topbar-tools{display:contents}
   .side-toggle{order:0;padding:2px 4px 2px 0}
   .topbar-brand{order:1;flex:1 1 0;min-width:0}
