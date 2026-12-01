@@ -112,58 +112,86 @@ function poRowsHtml(){
         '・合計 <b>' + poMoney(o.total) + '</b>' + (o.fee ? '<span class="muted">（含運費 ' + poMoney(o.fee) + '）</span>' : '') +
         (o.paidBy ? '<span class="muted">・' + poEsc(o.paidBy) + ' 確認收款</span>' : '') +
         (o.pointsUsed ? '<br>💎 已從 <b>' + poEsc(o.pointsPhone || o.phone) + '</b> 的儲值點數扣 <b>' + o.pointsUsed + ' 點</b><span class="muted">（' + poEsc(o.pointsBy) + ' ' + poMd(o.pointsAt) + '）</span>' : '') +
-        (o.pointsBackAt ? '<br><span class="muted">💎 點數已退回（' + poEsc(o.pointsBackBy) + ' ' + poMd(o.pointsBackAt) + '）</span>' : '') +
+        (o.giftUsed ? '<br>🎁 已從 <b>' + poEsc(o.pointsPhone || o.phone) + '</b> 的贈送金扣 <b>$' + Number(o.giftUsed).toLocaleString() + '</b><span class="muted">（' + poEsc(o.pointsBy) + ' ' + poMd(o.pointsAt) + '）</span>' : '') +
+        (o.pointsBackAt ? '<br><span class="muted">💎 點數／贈送金已退回（' + poEsc(o.pointsBackBy) + ' ' + poMd(o.pointsBackAt) + '）</span>' : '') +
         (o.trackingNo ? '<br>🚚 託運單號 <b>' + poEsc(o.trackingNo) + '</b>' + (o.shippedBy ? '<span class="muted">（' + poEsc(o.shippedBy) + ' ' + poMd(o.shippedAt) + '）</span>' : '') : '') +
         (o.note ? '<br>📝 客人備註：' + poEsc(o.note) : '') +
         (o.staffNote ? '<br>🔒 內部備註：' + poEsc(o.staffNote) : '') + '</div>' +
       '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">' +
         (o.status === 'paid' ? '<button class="btn btn-ok btn-sm" onclick="poShip(\'' + o.oid + '\')">🚚 已寄出（填單號）</button>' : '') +
-        (!o.pointsUsed && o.status !== 'cancel' && (o.status === 'new' || o.payWay === 'points') ? '<button class="btn btn-sm ' + (o.payWay === 'points' ? 'btn-gold' : 'btn-outline') + '" onclick="poPtOpen(\'' + o.oid + '\')">💎 用儲值點數扣</button>' : '') +
-        (o.pointsUsed ? '<button class="btn btn-outline btn-sm" style="color:#c94d4d" onclick="poPtBack(\'' + o.oid + '\',this)">退回點數</button>' : '') +
+        (!o.pointsUsed && !o.giftUsed && o.status !== 'cancel' && (o.status === 'new' || o.payWay === 'points') ? '<button class="btn btn-sm ' + (o.payWay === 'points' ? 'btn-gold' : 'btn-outline') + '" onclick="poPtOpen(\'' + o.oid + '\')">💎 用儲值點數／🎁 贈送金扣</button>' : '') +
+        (o.pointsUsed || o.giftUsed ? '<button class="btn btn-outline btn-sm" style="color:#c94d4d" onclick="poPtBack(\'' + o.oid + '\',this)">退回點數／贈送金</button>' : '') +
         '<button class="btn btn-outline btn-sm" onclick="poCopy(\'' + poEsc(poShipText(o)).replace(/'/g, '&#39;') + '\',this)">複製寄件資料</button>' +
         '<button class="btn btn-outline btn-sm" onclick="poOpenEdit(\'' + o.oid + '\')">編輯</button></div>' +
         (poPt && poPt.oid === o.oid ? poPtHtml(o) : '') + '</div>';
   }).join('');
 }
 /* 💎 用儲值點數扣（2026-11-25）：先查付款人剩多少點，確認後由伺服器寫進會員明細（跟核銷扣點同一套） */
-var poPt = null;   /* { oid, phone, amt, info:{member,name,points} | 'load' | 'err' , msg } */
+/* 🎁 贈送金（2026-12-01）：遊戲送的 1111 另外放（不在儲值點裡），這裡一起查出來；有贈送金就預設先用贈送金、不夠的再扣點數 */
+var poPt = null;   /* { oid, phone, amt, gift, total, info:{member,name,points,gift,giftExp} | 'load' | 'err' , msg } */
 function poPtOpen(oid){
   var o = poData.orders[oid];
-  poPt = { oid: oid, phone: o.phone, amt: o.total, info: 'load', msg: '' };
+  poPt = { oid: oid, phone: o.phone, amt: o.total, gift: null, total: +o.total || 0, info: 'load', msg: '' };
   poDrawRows(); poPtLookup();
 }
 async function poPtLookup(){
   var p = poPt; p.info = 'load'; poDrawRows();
-  try { var j = await staffApi('/staff/preorder/balance', { phone: p.phone }); if (poPt === p) p.info = j }
+  try {
+    var j = await staffApi('/staff/preorder/balance', { phone: p.phone });
+    if (poPt === p) {
+      p.info = j;
+      if (p.gift == null) { p.gift = Math.min(+j.gift || 0, p.total); p.amt = Math.max(0, p.total - p.gift) }   /* 第一次查到才幫忙分配，之後照員工填的 */
+    }
+  }
   catch(e) { if (poPt === p) { p.info = 'err'; p.msg = e.message } }
   if (poPt === p) poDrawRows();
 }
+function poPtReadInputs(){
+  var a = document.getElementById('po-pt-amt'), g = document.getElementById('po-pt-gift');
+  if (a) poPt.amt = a.value; if (g) poPt.gift = g.value;
+}
 function poPtHtml(o){
-  var p = poPt, i = p.info, enough = i && i.points != null && i.points >= (+p.amt || 0);
+  var p = poPt, i = p.info, ok = i && typeof i === 'object';
+  var amt = +p.amt || 0, gift = +p.gift || 0;
+  var ptOk = ok && (+i.points || 0) >= amt, gfOk = ok && (+i.gift || 0) >= gift;
+  var bad = function(t){ return '・<b style="color:#c94d4d">' + t + '</b>' };
   var st = i === 'load' ? '<span class="muted">查點數中…</span>' : i === 'err' ? '<span style="color:#c94d4d">' + poEsc(p.msg) + '</span>' :
-    (!i.member ? '<span style="color:#c94d4d">這支電話不是會員，沒有儲值點數</span>' :
-     poEsc(i.name || '') + ' 剩 <b style="color:' + (enough ? '#2f7d5b' : '#c94d4d') + '">' + i.points + ' 點</b>' + (enough ? '' : '・<b style="color:#c94d4d">不夠扣</b>'));
+    (!i.member ? '<span style="color:#c94d4d">這支電話不是會員，沒有儲值點數也沒有贈送金</span>' :
+     poEsc(i.name || '') + ' 儲值點剩 <b style="color:' + (ptOk ? '#2f7d5b' : '#c94d4d') + '">' + i.points + ' 點</b>' + (ptOk ? '' : bad('點數不夠扣')) +
+     '　🎁 贈送金剩 <b style="color:' + (gfOk ? '#7A4B00' : '#c94d4d') + '">$' + (+i.gift || 0).toLocaleString() + '</b>' +
+     (i.giftExp ? '<span class="muted">（' + poEsc(i.giftExp.slice(5).replace('-', '/')) + ' 前要用）</span>' : '') + (gfOk ? '' : bad('贈送金不夠扣')));
+  var sum = amt + gift, short = p.total - sum;
+  var sumTxt = ok && i.member ? '<div style="margin:4px 0">合計扣 <b>$' + sum.toLocaleString() + '</b>／訂單 ' + poMoney(p.total) +
+    (short > 0 ? '・<span style="color:#c98a2c">還差 $' + short.toLocaleString() + '，收到錢再自己改成已付款</span>' : short < 0 ? bad('扣超過訂單金額了') : '・<span style="color:#2f7d5b">剛好付清，會自動變已付款</span>') + '</div>' : '';
+  var can = ok && i.member && ptOk && gfOk && sum > 0 && amt >= 0 && gift >= 0;
   return '<div style="margin-top:8px;padding:10px 12px;border:1.5px solid #c99a3c;border-radius:10px;background:#fffaf0;font-size:var(--fs-sm)">' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">付款人電話 <input id="po-pt-ph" value="' + poEsc(p.phone) + '" style="width:130px" inputmode="numeric">' +
-    '<button class="btn btn-outline btn-sm" onclick="poPt.phone=document.getElementById(\'po-pt-ph\').value.trim();poPt.amt=document.getElementById(\'po-pt-amt\').value;poPtLookup()">查點數</button>' +
-    '扣 <input id="po-pt-amt" type="number" value="' + poEsc(p.amt) + '" style="width:90px"> 點</div>' +
-    '<div style="margin:6px 0">' + st + '</div><div class="muted" style="font-size:var(--fs-xs);margin-bottom:6px">1 點＝1 元，扣完會出現在會員明細「預購・…」。要用家人的點數就改上面的電話再按查點數。只扣一部分的話，剩下的錢收到後再自己把狀態改成已付款。</div>' +
+    '<button class="btn btn-outline btn-sm" onclick="poPt.phone=document.getElementById(\'po-pt-ph\').value.trim();poPt.gift=null;poPtLookup()">查點數</button></div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">' +
+    '🎁 贈送金扣 $<input id="po-pt-gift" type="number" min="0" value="' + poEsc(p.gift == null ? 0 : p.gift) + '" style="width:90px" onchange="poPtReadInputs();poDrawRows()">' +
+    '💎 儲值點扣 <input id="po-pt-amt" type="number" min="0" value="' + poEsc(p.amt) + '" style="width:90px" onchange="poPtReadInputs();poDrawRows()"> 點</div>' +
+    '<div style="margin:6px 0">' + st + '</div>' + sumTxt +
+    '<div class="muted" style="font-size:var(--fs-xs);margin-bottom:6px">1 點＝1 元。贈送金是活動送的（例如雪地跳跳 1111），另外記、會先扣最快到期的那筆；儲值點扣完會出現在會員明細「預購・…」。要用家人的就改上面的電話再按查點數。</div>' +
     (p.msg && i !== 'err' ? '<div style="color:#c94d4d;margin-bottom:6px">' + poEsc(p.msg) + '</div>' : '') +
-    '<button class="btn btn-gold btn-sm"' + (i && i.member && enough ? '' : ' disabled') + ' onclick="poPtGo(this)">確定扣點</button> ' +
+    '<button class="btn btn-gold btn-sm"' + (can ? '' : ' disabled') + ' onclick="poPtGo(this)">確定扣款</button> ' +
     '<button class="btn btn-outline btn-sm" onclick="poPt=null;poDrawRows()">取消</button></div>';
 }
 async function poPtGo(btn){
-  var p = poPt, ph = document.getElementById('po-pt-ph').value.trim(), amt = +document.getElementById('po-pt-amt').value;
-  if (ph !== p.phone) { p.phone = ph; p.amt = amt; return poPtLookup() }   /* 改了電話還沒查，先查 */
+  var p = poPt, ph = document.getElementById('po-pt-ph').value.trim();
+  poPtReadInputs();
+  var amt = Math.round(+p.amt || 0), gift = Math.round(+p.gift || 0);
+  if (ph !== p.phone) { p.phone = ph; p.gift = null; return poPtLookup() }   /* 改了電話還沒查，先查 */
+  if (amt + gift > p.total && !confirm('點數＋贈送金 $' + (amt + gift) + ' 超過訂單金額 ' + poMoney(p.total) + '，確定要扣？')) return;
   btn.disabled = true; p.msg = '';
   try {
-    var j = await staffApi('/staff/preorder/points', { p: poP, oid: p.oid, payer: ph, amt: amt });
+    var j = await staffApi('/staff/preorder/points', { p: poP, oid: p.oid, payer: ph, amt: amt, gift: gift });
     poData.orders[p.oid] = j.o; poPt = null; renderPreorder();
   } catch(e) { p.amt = amt; p.msg = '扣點失敗：' + e.message; poDrawRows() }
 }
 async function poPtBack(oid, btn){
   var o = poData.orders[oid];
-  if (!confirm('把 ' + o.pointsUsed + ' 點退回給 ' + (o.pointsPhone || o.phone) + '？\n會在會員明細加一筆「退回預購點數」。')) return;
+  var what = [o.pointsUsed ? o.pointsUsed + ' 點儲值點' : '', o.giftUsed ? '贈送金 $' + o.giftUsed : ''].filter(Boolean).join('、');
+  if (!confirm('把 ' + what + ' 退回給 ' + (o.pointsPhone || o.phone) + '？' + (o.pointsUsed ? '\n會在會員明細加一筆「退回預購點數」。' : ''))) return;
   btn.disabled = true;
   try { var j = await staffApi('/staff/preorder/points', { p: poP, oid: oid, undo: true }); poData.orders[oid] = j.o; renderPreorder() }
   catch(e) { alert('退回失敗：' + e.message); btn.disabled = false }
