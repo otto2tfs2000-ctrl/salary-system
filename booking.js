@@ -3365,8 +3365,10 @@ function bkCard(b){
           esc(String(lv.date).slice(5))+' '+(paint?"繪畫":"多媒材")+'・'+esc(bkVisitWho(lv,b)+bkVisitItems(lv))+
           (pv.length>1?'（來過 '+pv.length+' 次）':'')+
           ((function(){
-            /* 2026-10-25：只有之前上過「同一類」（繪畫／多媒材）才收原價 */
-            var tr=(b.items||[]).filter(function(i){ return /體驗/.test(String(i.name||"")+String(i.spec||"")) });
+            /* 2026-10-25：只有之前上過「同一類」（繪畫／多媒材）才收原價
+               2026-12-01：客人自己在 LINE 約、拿到「新客優惠價」的（items[].tier==="first"，例如水晶漾花 1800）也要算。
+               以前只認名稱有「體驗」兩個字，新的課程管理價格不叫體驗價，現場登記過的客人再用 LINE 約就漏掉。 */
+            var tr=(b.items||[]).filter(function(i){ return i.tier==="first"||/體驗/.test(String(i.name||"")+String(i.spec||"")) });
             if(!tr.length)return false;
             var gs=tr.map(bkItemGrp);
             return pv.some(function(v){ return (v.items||[]).some(function(i){ return gs.indexOf(bkItemGrp(i))>=0 }) });
