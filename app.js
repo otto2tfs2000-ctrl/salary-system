@@ -787,7 +787,8 @@ async function doUnlock() {
 function switchTab(tab) {
   const PROTECTED = ['salary','settings'];
   /* 2026-10-10 大熊嫌每次都要打一長串密碼：用店長（管理員）LINE 登入的就直接進，其他人才要密碼 */
-  if (PROTECTED.includes(tab) && window.ME && ME.staff && ME.staff.role === 'owner') { doSwitchTab(tab); return; }
+  /* 2026-12-02 免密碼進來也要把 tabUnlocked 打開，不然右上角換月份時 renderAll 會跳過薪資頁，畫面卡在舊月份 */
+  if (PROTECTED.includes(tab) && window.ME && ME.staff && ME.staff.role === 'owner') { tabUnlocked.salary = tabUnlocked.settings = true; doSwitchTab(tab); return; }
   if (PROTECTED.includes(tab) && !tabUnlocked[tab]) {
     pendingTab = tab;
     document.getElementById('lock-overlay').style.display = 'flex';
