@@ -2931,9 +2931,12 @@ async function bkRender(noReload){
           :n+(sl==="其他"?"":" / "+capS)+' 位'+(capIsSet?'🔒':'')+akText+(full?"・超載":""))+'</span>'+
         (sl!=="其他"&&window.bbSlotTag&&bbSlotTag(dsNow,sl,slotsNow,closed)?'<span class="bk-tag bk-closedtag">'+esc(bbSlotTag(dsNow,sl,slotsNow,closed))+'</span>':'')+
         (closed?'<span class="bk-tag bk-closedtag">'+(window.bbSlotOwner&&bbSlotOwner(dsNow,sl)?'🏫 包班・已關閉預約':'已關閉預約')+'</span>':'')+
+        (sl!=="其他"?'<span class="bk-sbtns">':'')+
+        (sl!=="其他"?'<span class="bk-capbtn" data-seatcfg="'+esc(slKey)+'">調整座位數</span>':'')+
         (sl!=="其他"?'<span class="bk-closebtn'+(closed?' on':'')+'" data-closebtn="'+esc(slKey)+'">'+
           (closed?"重新開放":"關閉預約")+'</span>':'')+
         (sl!=="其他"&&!closed?'<span class="bk-capbtn" data-capbtn="'+esc(slKey)+'">'+(capIsSet?"改上限":"設上限")+'</span>':'')+
+        (sl!=="其他"?'</span>':'')+
         '</div>'+
         (!open||!g.length?"":(sl!=="其他"?bkSeatBoardHtml(dsNow,sl,g):"")+
         (sl==="其他"?"":'<div class="bk-seat-toggle" data-cardtoggle="'+esc(slKey)+'">'+
@@ -3005,6 +3008,10 @@ async function bkRender(noReload){
     e.stopPropagation(); /* 不要連帶觸發外層時段收合 */
     var slk=el.dataset.capbtn, i=slk.indexOf("|");
     bkCapOpen(slk.slice(0,i),slk.slice(i+1));
+  } });
+  root.querySelectorAll("[data-seatcfg]").forEach(function(el){ el.onclick=function(e){
+    e.stopPropagation(); /* 不要連帶觸發外層時段收合 */
+    bkSeatCfgOpen(el.dataset.seatcfg);
   } });
   root.querySelectorAll("[data-cardtoggle]").forEach(function(el){ el.onclick=function(e){
     e.stopPropagation(); /* 不要連帶觸發外層時段收合 */
@@ -3281,7 +3288,6 @@ function bkSeatBoardHtml(dsNow,sl,g){
     '<div class="bk-seat-note">'+(bkSeatPicked
       ?'已選取，點要搬去的區塊完成搬移（會取消拆位），或點同一張卡片取消。'
       :'點一下卡片，再點要搬去的區塊，就能整組換位子；點卡片上的✂️可以把同一組人拆到不同區坐。')+'</div>'+
-    '<button type="button" class="bk-seat-cfg">調整這時段的座位數'+(bkSeatCfg(dsNow,sl)?'（已調整）':'')+'</button>'+
     '</div>';
 }
 /* 找出這個節點所在的座位表區塊是哪個「日期｜時段」，換位子時只重畫這一小塊，
@@ -3335,14 +3341,10 @@ function bkSeatCfgOpen(slk2){
     SEAT_AREAS.forEach(function(a){ if(a.opts&&cfg[a.k]&&cfg[a.k]!==a.cap)out[a.k]=cfg[a.k] });
     this.disabled=true;
     if(!(await bkSetSeats(d,sl,Object.keys(out).length?out:null))){ this.disabled=false; return }
-    bkClose(); bkSeatRefresh(slk2);
+    bkClose(); bkRender(true);
   };
 }
 function bkSeatBind(root){
-  var cfgBtns=Array.prototype.slice.call(root.querySelectorAll(".bk-seat-cfg"));
-  cfgBtns.forEach(function(btn){
-    btn.onclick=function(e){ e.stopPropagation(); bkSeatCfgOpen(bkSeatBoardKey(btn)) };
-  });
   root.querySelectorAll(".bk-seat-split").forEach(function(icon){
     icon.onclick=function(e){
       e.stopPropagation();
@@ -6075,6 +6077,7 @@ css.textContent=
   "border:1px solid #F0C9C4;background:#fff;border-radius:99px;padding:2px 10px;cursor:pointer}"+
 ".bk-closebtn.on{color:#1F7A4D;border-color:#BFE0CC}"+
 ".bk-closebtn+.bk-capbtn{margin-left:6px}"+
+"#bkRoot .bk-sbtns{display:flex;gap:6px;margin-left:auto}#bkRoot .bk-sbtns>span{margin-left:0}"+
 ".bk-tag.bk-closedtag{background:#C9453B;color:#fff;font-weight:700}"+
 /* 班表設定月曆 */
 ".bk-cbar{display:flex;align-items:center;gap:10px;margin-bottom:16px}"+
@@ -6119,7 +6122,6 @@ css.textContent=
   "#bkRoot .bk-seat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}"+
   "#bkRoot .bk-seat-col{min-width:0}"+
   "#bkRoot .bk-seat-note{grid-column:1/-1}"+
-  "#bkRoot .bk-seat-cfg{grid-column:1/-1;width:100%;min-height:40px;border:1px solid #d0c9ba;border-radius:10px;background:#fff;color:#6b665e;font-size:13px;cursor:pointer}"+
   /* 上方數字卡：四張擠一排，每張只剩 84px，「$44,886」會凸出卡片、「本日核銷金額」
      斷成兩行。改成兩張一排，跟上面老師卡同寬。 */
   "#bkRoot .bk-stat>div{flex:1 1 calc(50% - 10px)}"+
