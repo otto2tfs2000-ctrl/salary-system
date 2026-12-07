@@ -241,7 +241,7 @@ var bkSlotClosed = {}; // 今日排課裡哪些時段被手動收起來了，key
 var bkIndex = {}, bkIndexReady = false;
 var SHEET_ID = "1QjiDwmPcwbmdhmNv9cz1A6veC_BbC75m1VJG85P3Q6M";
 var CAP_PER_TEACHER = 5;          /* 每位老師可帶人數 */
-var SEAT_CAP        = 13;         /* 單一時段人數天花板 */
+var SEAT_CAP        = 17;         /* 單一時段人數天花板（平常的座位總數） */
 /* 沒特別指定時，每個星期幾的預設可開課老師數（跟預約後台一致） */
 var BK_BASE_WEEK = {0:0,1:2,2:2,3:2,4:2,5:2,6:3};
 var bkCourses = null, bkSched = null;
@@ -449,6 +449,7 @@ function bkSchedNorm(v2){
   return (typeof v2==="object")?{t:Math.max(0,+v2.t||0),
     tPM:(v2.tPM==null?Math.max(0,+v2.t||0):Math.max(0,+v2.tPM||0)),
     ev:Math.max(0,+v2.ev||0),
+    h:+v2.h||0, hPM:+v2.hPM||0, hEv:+v2.hEv||0,
     capAM:v2.capAM!=null?Math.max(0,+v2.capAM||0):null,
     capPM:v2.capPM!=null?Math.max(0,+v2.capPM||0):null,
     capPM2:v2.capPM2!=null?Math.max(0,+v2.capPM2||0):null,
@@ -525,12 +526,13 @@ function bkSchedVal(d){
   if(typeof v==="object")return {t:Math.max(0,+v.t||0),
     tPM:(v.tPM==null?Math.max(0,+v.t||0):Math.max(0,+v.tPM||0)),
     ev:Math.max(0,+v.ev||0),
+    h:+v.h||0, hPM:+v.hPM||0, hEv:+v.hEv||0,
     capAM:v.capAM!=null?Math.max(0,+v.capAM||0):null,
     capPM:v.capPM!=null?Math.max(0,+v.capPM||0):null,
     capPM2:v.capPM2!=null?Math.max(0,+v.capPM2||0):null,
     capEve:v.capEve!=null?Math.max(0,+v.capEve||0):null,
     capPrev:(v.capPrev&&typeof v.capPrev==="object")?v.capPrev:null};
-  return {t:Math.max(0,+v||0),tPM:Math.max(0,+v||0),ev:0,capAM:null,capPM:null,capPM2:null,capEve:null,capPrev:null};
+  return {t:Math.max(0,+v||0),tPM:Math.max(0,+v||0),ev:0,h:0,hPM:0,hEv:0,capAM:null,capPM:null,capPM2:null,capEve:null,capPrev:null};
 }
 /* 沒特別指定的日子，看星期幾 */
 function bkBaseOn(d){
@@ -550,9 +552,13 @@ function bkTeachersOnPM(d){ /* 下午（14:00-16:00、16:00-18:00） */
 function bkEveOn(d){ var v=bkSchedVal(d); return v?v.ev:0 }
 /* 老師排班算出來的「理論上限」，不受手動降上限影響——設定手動上限的畫面
    要顯示這個當參考基準，不然大熊看到的會是降過的數字，搞不清楚老師排班本身收幾位 */
-function bkRawCapOf(d){ return Math.min(bkTeachersOn(d)*CAP_PER_TEACHER,SEAT_CAP) }
-function bkRawCapOfPM(d){ return Math.min(bkTeachersOnPM(d)*CAP_PER_TEACHER,SEAT_CAP) }
-function bkRawEveCap(d){ return Math.min(bkEveOn(d)*CAP_PER_TEACHER,SEAT_CAP) }
+/* 老師×5＋協助人員×1，最多 SEAT_CAP；沒老師就是 0。server.js、客人端 index.html 同一條 */
+function bkTeacherCap(t,h){ return t>0?Math.min(t*CAP_PER_TEACHER+(h||0),SEAT_CAP):0 }
+/* k＝"h"（上午）／"hPM"（下午）／"hEv"（晚上） */
+function bkHelpOn(d,k){ var v=bkSchedVal(d); return v?v[k]:0 }
+function bkRawCapOf(d){ return bkTeacherCap(bkTeachersOn(d),bkHelpOn(d,"h")) }
+function bkRawCapOfPM(d){ return bkTeacherCap(bkTeachersOnPM(d),bkHelpOn(d,"hPM")) }
+function bkRawEveCap(d){ return bkTeacherCap(bkEveOn(d),bkHelpOn(d,"hEv")) }
 /* 實際生效的上限＝老師排班上限，跟大熊手動設的上限，取比較小的那個。
    手動上限是用來處理「位子還夠，但這時段已經有比較需要顧的學員，先別再排更多人」
    的情況，跟老師排班是兩件獨立的事——不會互相蓋掉對方。 */
@@ -656,10 +662,11 @@ function bkCapOfSlot(d,slot){
    其他情況才用物件存三個欄位分開。 */
 /* capPrev：時段「關閉預約」前原本設的上限，重新開放時還原用。
    只有後台自己看，客人端、伺服器建自己的物件時不讀這欄，不影響名額計算。 */
-function bkSchedPack(tAM,tPM,ev,capAM,capPM,capEve,capPM2,capPrev){
+function bkSchedPack(tAM,tPM,ev,capAM,capPM,capEve,capPM2,capPrev,help){
   tAM=Math.max(0,+tAM||0); tPM=Math.max(0,+tPM||0); ev=Math.max(0,+ev||0);
   if(capPrev&&!Object.keys(capPrev).length)capPrev=null;
-  var hasCap=capAM!=null||capPM!=null||capEve!=null||capPM2!=null||!!capPrev;
+  help=help||{};
+  var hasCap=capAM!=null||capPM!=null||capEve!=null||capPM2!=null||!!capPrev||!!(help.h||help.hPM||help.hEv);
   if(tAM===tPM&&ev===0&&!hasCap)return tAM;
   var o={t:tAM,tPM:tPM,ev:ev};
   if(capAM!=null)o.capAM=capAM;
@@ -667,6 +674,7 @@ function bkSchedPack(tAM,tPM,ev,capAM,capPM,capEve,capPM2,capPrev){
   if(capPM2!=null)o.capPM2=capPM2;
   if(capEve!=null)o.capEve=capEve;
   if(capPrev)o.capPrev=capPrev;
+  ["h","hPM","hEv"].forEach(function(k){ if(help[k])o[k]=help[k] });
   return o;
 }
 /* 改上午老師數：先改本地讓畫面立刻反應，再寫回 Firebase */
@@ -675,7 +683,7 @@ async function bkSetTeachers(dateStr,val){
   if(val===null){ delete bkSched[dateStr] }
   else{
     var cur0=bkSchedVal(dateStr)||{};
-    bkSched[dateStr]=bkSchedPack(val,bkTeachersOnPM(dateStr),bkEveOn(dateStr),cur0.capAM,cur0.capPM,cur0.capEve,cur0.capPM2,cur0.capPrev);
+    bkSched[dateStr]=bkSchedPack(val,bkTeachersOnPM(dateStr),bkEveOn(dateStr),cur0.capAM,cur0.capPM,cur0.capEve,cur0.capPM2,cur0.capPrev,cur0);
   }
   await bkSchedWrite(dateStr,val===null?null:bkSched[dateStr]);
 }
@@ -683,7 +691,7 @@ async function bkSetTeachers(dateStr,val){
 async function bkSetTeachersPM(dateStr,val){
   if(!(await bkSchedFreshOrStop(dateStr)))return;
   var cur1=bkSchedVal(dateStr)||{};
-  var packed=bkSchedPack(bkTeachersOn(dateStr),val,bkEveOn(dateStr),cur1.capAM,cur1.capPM,cur1.capEve,cur1.capPM2,cur1.capPrev);
+  var packed=bkSchedPack(bkTeachersOn(dateStr),val,bkEveOn(dateStr),cur1.capAM,cur1.capPM,cur1.capEve,cur1.capPM2,cur1.capPrev,cur1);
   /* 三個都跟星期預設一樣、又沒設手動上限 → 整筆刪掉，格子回到「未指定」 */
   if(typeof packed==="number"&&packed===bkBaseOn(dateStr)&&bkSchedVal(dateStr)){
     delete bkSched[dateStr];
@@ -697,7 +705,7 @@ async function bkSetTeachersPM(dateStr,val){
 async function bkSetEve(dateStr,ev){
   if(!(await bkSchedFreshOrStop(dateStr)))return;
   var cur2=bkSchedVal(dateStr)||{};
-  var packed=bkSchedPack(bkTeachersOn(dateStr),bkTeachersOnPM(dateStr),ev,cur2.capAM,cur2.capPM,cur2.capEve,cur2.capPM2,cur2.capPrev);
+  var packed=bkSchedPack(bkTeachersOn(dateStr),bkTeachersOnPM(dateStr),ev,cur2.capAM,cur2.capPM,cur2.capEve,cur2.capPM2,cur2.capPrev,cur2);
   /* 晚上關掉、上午下午又都是星期預設值、又沒設手動上限 → 整筆刪掉，格子回到「未指定」 */
   if(typeof packed==="number"&&packed===bkBaseOn(dateStr)&&bkSchedVal(dateStr)){
     delete bkSched[dateStr];
@@ -706,6 +714,18 @@ async function bkSetEve(dateStr,ev){
   }
   bkSched[dateStr]=packed;
   await bkSchedWrite(dateStr,packed);
+}
+async function bkSetHelpers(dateStr,key,n){
+  if(!(await bkSchedFreshOrStop(dateStr)))return;
+  var c=bkSchedVal(dateStr)||{t:bkBaseOn(dateStr),tPM:bkBaseOn(dateStr),ev:0};
+  c[key]=n;
+  var packed=bkSchedPack(c.t,c.tPM,c.ev,c.capAM,c.capPM,c.capEve,c.capPM2,c.capPrev,c);
+  if(typeof packed==="number"&&packed===bkBaseOn(dateStr)){
+    delete bkSched[dateStr];
+    return await bkSchedWrite(dateStr,null);
+  }
+  bkSched[dateStr]=packed;
+  return await bkSchedWrite(dateStr,packed);
 }
 async function bkSchedWrite(dateStr,val){
   var path=bkf("/schedule/"+dateStr.replace(/\//g,"-")+".json");
@@ -745,7 +765,7 @@ async function bkSetCap(dateStr,slot,val,closing){
   var capPM=kind==="capPM"?val:cur.capPM;
   var capPM2=kind==="capPM2"?val:cur.capPM2;
   var capEve=kind==="capEve"?val:cur.capEve;
-  var packed=bkSchedPack(cur.t,cur.tPM,cur.ev,capAM,capPM,capEve,capPM2,capPrev);
+  var packed=bkSchedPack(cur.t,cur.tPM,cur.ev,capAM,capPM,capEve,capPM2,capPrev,cur);
   if(typeof packed==="number"&&packed===bkBaseOn(dateStr)&&bkSchedVal(dateStr)){
     delete bkSched[dateStr];
     return await bkSchedWrite(dateStr,null);
@@ -3510,6 +3530,11 @@ async function bkSchedRender(){
 function bkSchedPick(k){
   var p=k.split("/").map(Number);
   var cur=bkTeachersOn(k), curPM=bkTeachersOnPM(k), base=bkBaseOn(k), isSet=!!(bkSched&&bkSched[k]!=null);
+  var helpRow=function(key){
+    var now=bkHelpOn(k,key), s='<div class="bk-hint" style="padding:10px 0 6px">協助人員（每位多收 1 位，最多收到 '+SEAT_CAP+' 位）</div><div class="bk-nopts">';
+    for(var i=0;i<=2;i++)s+='<button type="button" class="bk-nopt'+(i===now?" on":"")+'" data-hk="'+key+'" data-hn="'+i+'" aria-pressed="'+(i===now)+'">'+i+'<small>位</small></button>';
+    return s+'</div>';
+  };
   var h='<h3 style="margin:0 0 4px">'+k+'（'+WD[new Date(p[0],p[1]-1,p[2]).getDay()]+'）</h3>';
   h+='<div class="bk-hint" style="padding:0 2px 14px">上午下午分開設定'+(isSet?"（已手動指定）":"（目前照星期預設）")+'。</div>';
 
@@ -3517,22 +3542,22 @@ function bkSchedPick(k){
   h+='<div class="bk-hint" style="padding:0 0 10px">目前 '+cur+' 位老師・可收 '+bkCapOf(k)+' 位</div>';
   h+='<div class="bk-nopts">';
   for(var n=0;n<=6;n++){
-    var cap=Math.min(n*CAP_PER_TEACHER,SEAT_CAP);
+    var cap=bkTeacherCap(n,bkHelpOn(k,"h"));
     h+='<button class="bk-nopt'+(n===cur?" on":"")+'" data-n="'+n+'">'+
        (n===0?"休":n)+'<small>'+(n===0?"不開課":cap+" 位")+'</small></button>';
   }
-  h+='</div>';
+  h+='</div>'+helpRow("h");
 
   h+='<div style="margin-top:18px;padding-top:14px;border-top:1px solid #E8E3DA">'+
      '<div style="font-size:14px;font-weight:600;margin-bottom:2px">下午時段 14:00-16:00、16:00-18:00</div>'+
      '<div class="bk-hint" style="padding:0 0 10px">目前 '+curPM+' 位老師・可收 '+bkCapOfPM(k)+' 位</div>';
   h+='<div class="bk-nopts">';
   for(var n2=0;n2<=6;n2++){
-    var cap2=Math.min(n2*CAP_PER_TEACHER,SEAT_CAP);
+    var cap2=bkTeacherCap(n2,bkHelpOn(k,"hPM"));
     h+='<button class="bk-nopt'+(n2===curPM?" on":"")+'" data-npm="'+n2+'">'+
        (n2===0?"休":n2)+'<small>'+(n2===0?"不開課":cap2+" 位")+'</small></button>';
   }
-  h+='</div></div>';
+  h+='</div>'+helpRow("hPM")+'</div>';
 
   /* 晚上時段：獨立的老師數，0 就是不開。
      跟白天分開是因為白天排 3 位不代表晚上也有 3 位。 */
@@ -3544,17 +3569,22 @@ function bkSchedPick(k){
            :'目前不開放，客人端不會看到這個時段')+'</div>';
   h+='<div class="bk-nopts">';
   for(var e2=0;e2<=4;e2++){
-    var ecap=Math.min(e2*CAP_PER_TEACHER,SEAT_CAP);
+    var ecap=bkTeacherCap(e2,bkHelpOn(k,"hEv"));
     h+='<button class="bk-nopt'+(e2===evCur?" on":"")+'" data-ev="'+e2+'">'+
        (e2===0?"不開":e2)+'<small>'+(e2===0?"—":ecap+" 位")+'</small></button>';
   }
-  h+='</div></div>';
+  h+='</div>'+(evCur?helpRow("hEv"):"")+'</div>';
   if(isSet)h+='<button class="bk-cancel" style="width:100%;margin-top:12px" id="bkNReset">'+
     '恢復全部預設（'+base+' 位）</button>';
   h+='<div class="bk-act"><button class="bk-cancel" onclick="bkClose()">關閉</button></div>';
   h+='<div class="bk-hint" style="padding:12px 2px 0">改完立即生效，客人端該日名額同步更新。'+
      '已經約進來的預約不會被取消，若因此超載，今日排課頁會顯示紅色警示。</div>';
   bkSheet(h);
+  document.querySelectorAll(".bk-nopt[data-hk]").forEach(function(el){
+    el.onclick=async function(){
+      await bkSetHelpers(k,el.dataset.hk,+el.dataset.hn); bkClose(); bkSchedRender();
+      if(ds(bkDate)===k&&document.getElementById("bkRoot"))bkRender();
+    } });
   document.querySelectorAll(".bk-nopt[data-n]").forEach(function(el){
     el.onclick=async function(){
       await bkSetTeachers(k,+el.dataset.n); bkClose(); bkSchedRender();
