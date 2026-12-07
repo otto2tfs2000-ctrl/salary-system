@@ -449,7 +449,7 @@ function bkSchedNorm(v2){
   return (typeof v2==="object")?{t:Math.max(0,+v2.t||0),
     tPM:(v2.tPM==null?Math.max(0,+v2.t||0):Math.max(0,+v2.tPM||0)),
     ev:Math.max(0,+v2.ev||0),
-    h:+v2.h||0, hPM:+v2.hPM||0, hEv:+v2.hEv||0,
+    h:+v2.h||0, hPM:+v2.hPM||0, hEv:+v2.hEv||0, seat:v2.seat||null,
     capAM:v2.capAM!=null?Math.max(0,+v2.capAM||0):null,
     capPM:v2.capPM!=null?Math.max(0,+v2.capPM||0):null,
     capPM2:v2.capPM2!=null?Math.max(0,+v2.capPM2||0):null,
@@ -526,7 +526,7 @@ function bkSchedVal(d){
   if(typeof v==="object")return {t:Math.max(0,+v.t||0),
     tPM:(v.tPM==null?Math.max(0,+v.t||0):Math.max(0,+v.tPM||0)),
     ev:Math.max(0,+v.ev||0),
-    h:+v.h||0, hPM:+v.hPM||0, hEv:+v.hEv||0,
+    h:+v.h||0, hPM:+v.hPM||0, hEv:+v.hEv||0, seat:v.seat||null,
     capAM:v.capAM!=null?Math.max(0,+v.capAM||0):null,
     capPM:v.capPM!=null?Math.max(0,+v.capPM||0):null,
     capPM2:v.capPM2!=null?Math.max(0,+v.capPM2||0):null,
@@ -666,7 +666,7 @@ function bkSchedPack(tAM,tPM,ev,capAM,capPM,capEve,capPM2,capPrev,help){
   tAM=Math.max(0,+tAM||0); tPM=Math.max(0,+tPM||0); ev=Math.max(0,+ev||0);
   if(capPrev&&!Object.keys(capPrev).length)capPrev=null;
   help=help||{};
-  var hasCap=capAM!=null||capPM!=null||capEve!=null||capPM2!=null||!!capPrev||!!(help.h||help.hPM||help.hEv);
+  var hasCap=capAM!=null||capPM!=null||capEve!=null||capPM2!=null||!!capPrev||!!(help.h||help.hPM||help.hEv)||!!(help.seat&&Object.keys(help.seat).length);
   if(tAM===tPM&&ev===0&&!hasCap)return tAM;
   var o={t:tAM,tPM:tPM,ev:ev};
   if(capAM!=null)o.capAM=capAM;
@@ -675,6 +675,7 @@ function bkSchedPack(tAM,tPM,ev,capAM,capPM,capEve,capPM2,capPrev,help){
   if(capEve!=null)o.capEve=capEve;
   if(capPrev)o.capPrev=capPrev;
   ["h","hPM","hEv"].forEach(function(k){ if(help[k])o[k]=help[k] });
+  if(help.seat&&Object.keys(help.seat).length)o.seat=help.seat;
   return o;
 }
 /* 改上午老師數：先改本地讓畫面立刻反應，再寫回 Firebase */
@@ -719,6 +720,21 @@ async function bkSetHelpers(dateStr,key,n){
   if(!(await bkSchedFreshOrStop(dateStr)))return;
   var c=bkSchedVal(dateStr)||{t:bkBaseOn(dateStr),tPM:bkBaseOn(dateStr),ev:0};
   c[key]=n;
+  var packed=bkSchedPack(c.t,c.tPM,c.ev,c.capAM,c.capPM,c.capEve,c.capPM2,c.capPrev,c);
+  if(typeof packed==="number"&&packed===bkBaseOn(dateStr)){
+    delete bkSched[dateStr];
+    return await bkSchedWrite(dateStr,null);
+  }
+  bkSched[dateStr]=packed;
+  return await bkSchedWrite(dateStr,packed);
+}
+/* 某一天某時段的座位數。cfg 傳 null ＝恢復平常的數字。只影響座位表，不影響線上名額。 */
+async function bkSetSeats(dateStr,slot,cfg){
+  if(!(await bkSchedFreshOrStop(dateStr)))return false;
+  var c=bkSchedVal(dateStr)||{t:bkBaseOn(dateStr),tPM:bkBaseOn(dateStr),ev:0};
+  var seat=Object.assign({},c.seat);
+  if(cfg)seat[bkCapKind(slot)]=cfg; else delete seat[bkCapKind(slot)];
+  c.seat=seat;
   var packed=bkSchedPack(c.t,c.tPM,c.ev,c.capAM,c.capPM,c.capEve,c.capPM2,c.capPrev,c);
   if(typeof packed==="number"&&packed===bkBaseOn(dateStr)){
     delete bkSched[dateStr];
@@ -3081,7 +3097,16 @@ function bkPplText(b){
 /* 順位就是排滿的優先順序：吧台→畫架→教室滿了，才會用到臨時桌那 1 個位子。
    臨時桌只有 1 位、聽起來像應急用的，放在最後一順位比較合理；
    如果實際上你希望的排法不一樣，跟我說一聲就能調整順序。 */
-var SEAT_AREAS=[{k:"吧台",cap:7},{k:"畫架",cap:5},{k:"教室",cap:5},{k:"臨時桌",cap:1}];
+/* cap＝平常的位子數，opts＝某天某時段可以調成的數字 */
+var SEAT_AREAS=[{k:"吧台",cap:6,opts:[6,7]},{k:"畫架",cap:5},{k:"教室",cap:5,opts:[5,6]},{k:"臨時桌",cap:1,opts:[1,2,3,4]}];
+/* 臨時桌跟畫架共用空間：臨時桌開幾位 → 畫架剩幾位 */
+var SEAT_EASEL={1:5,2:4,3:3,4:3};
+function bkSeatAreasFrom(cfg){
+  cfg=cfg||{};
+  var easel=SEAT_EASEL[cfg["臨時桌"]||1];
+  return SEAT_AREAS.map(function(a){ return {k:a.k,cap:a.k==="畫架"?easel:(cfg[a.k]||a.cap),opts:a.opts} });
+}
+function bkSeatCfg(d,sl){ var v=bkSchedVal(d); return (v&&v.seat&&v.seat[bkCapKind(sl)])||null }
 function bkSeatItemsName(b){
   return (b.items||[]).map(function(i){ return i.name||"" }).join("、");
 }
@@ -3098,8 +3123,8 @@ function bkSeatPpl(b){
 /* placements: {bookingId:[{area,n}, ...]}。平常一筆預約只會有一個 {area,n}，
    n＝整組人數；只有手動拆過位（seatSplit）的預約才會有 2 筆以上，
    同一張卡片會分別出現在好幾個區塊裡，各自只顯示那個區塊分到的人數。 */
-function bkSeatAssign(g){
-  var counts={}; SEAT_AREAS.forEach(function(a){ counts[a.k]=0 });
+function bkSeatAssign(g,areas){
+  var counts={}; areas.forEach(function(a){ counts[a.k]=0 });
   var placements={};
   /* 先算已經手動指定過的（含拆位），佔掉名額 */
   g.forEach(function(b){
@@ -3128,8 +3153,8 @@ function bkSeatAssign(g){
       /* 整組人要坐在一起，所以挑「這組人塞得下」的區，不是隨便有一張空椅子就塞——
          不然兩位的預約可能被拆成一位吧台、一位畫架，變成拆散一組人。
          真的需要拆開坐，用卡片上的✂️手動拆位，不是靠自動建議去拆。 */
-      var open=SEAT_AREAS.filter(function(a){ return counts[a.k]+ppl<=a.cap })[0]
-        ||SEAT_AREAS.filter(function(a){ return counts[a.k]<a.cap })[0];
+      var open=areas.filter(function(a){ return counts[a.k]+ppl<=a.cap })[0]
+        ||areas.filter(function(a){ return counts[a.k]<a.cap })[0];
       area=open?open.k:"臨時桌";
     }
     placements[b.id]=[{area:area,n:ppl}]; counts[area]=(counts[area]||0)+ppl;
@@ -3218,7 +3243,8 @@ var bkSeatPicked=null; // 目前選取、準備搬動的預約 id
 var bkSeatDetailOpen={};
 function bkSeatBoardHtml(dsNow,sl,g){
   if(!g.length)return "";
-  var r=bkSeatAssign(g);
+  var areas=bkSeatAreasFrom(bkSeatCfg(dsNow,sl));
+  var r=bkSeatAssign(g,areas);
   var byArea={}; SEAT_AREAS.forEach(function(a){ byArea[a.k]=[] });
   /* 拆過位的預約會有 2 筆以上 placement，同一張卡片因此會分別出現在
      好幾個區塊裡，各自只顯示那個區塊分到的人數（不是整組人數）。 */
@@ -3231,7 +3257,7 @@ function bkSeatBoardHtml(dsNow,sl,g){
      顯示，不用點。電話、訂金狀態、核銷按鈕這些更詳細的內容才收在
      外層的「內容」三角形裡（見 bkRender 裡的 data-cardtoggle）。 */
   return '<div class="bk-seat" data-slk2="'+esc(key)+'">'+
-    SEAT_AREAS.map(function(a){
+    areas.map(function(a){
       var n=r.counts[a.k]||0, over=n>a.cap;
       return '<div class="bk-seat-col" data-area="'+esc(a.k)+'">'+
         '<div class="bk-seat-h'+(over?" over":"")+'">'+esc(a.k)+'<span>'+n+'/'+a.cap+'</span></div>'+
@@ -3255,6 +3281,7 @@ function bkSeatBoardHtml(dsNow,sl,g){
     '<div class="bk-seat-note">'+(bkSeatPicked
       ?'已選取，點要搬去的區塊完成搬移（會取消拆位），或點同一張卡片取消。'
       :'點一下卡片，再點要搬去的區塊，就能整組換位子；點卡片上的✂️可以把同一組人拆到不同區坐。')+'</div>'+
+    '<button type="button" class="bk-seat-cfg">調整這時段的座位數'+(bkSeatCfg(dsNow,sl)?'（已調整）':'')+'</button>'+
     '</div>';
 }
 /* 找出這個節點所在的座位表區塊是哪個「日期｜時段」，換位子時只重畫這一小塊，
@@ -3283,7 +3310,39 @@ function bkSeatMove(id,area,slk2){
   bkSeatSet(id,area); /* 不等網路存檔完成，本地資料已經先改好了，畫面立刻更新 */
   bkSeatRefresh(slk2);
 }
+function bkSeatCfgOpen(slk2){
+  var i=slk2.indexOf("|"), d=slk2.slice(0,i), sl=slk2.slice(i+1);
+  var cfg=Object.assign({},bkSeatCfg(d,sl));
+  bkSheet('<h3 style="margin:0 0 6px">座位數　'+esc(d)+' '+esc(sl)+'</h3>'+
+    '<div class="muted" style="margin-bottom:10px;font-size:13px">只改這一天這個時段，不影響線上可約名額。</div>'+
+    '<div id="bkScBody"></div>'+
+    '<div class="bk-act"><button class="bk-cancel" id="bkScX">取消</button><button class="bk-save" id="bkScOK">儲存</button></div>');
+  function draw(){
+    var areas=bkSeatAreasFrom(cfg);
+    document.getElementById("bkScBody").innerHTML=areas.map(function(a){
+      return '<div class="bk-f"><label>'+a.k+(a.opts?'':'　'+a.cap+' 位（跟著臨時桌）')+'</label>'+
+        (a.opts?'<div class="bk-ways">'+a.opts.map(function(n){
+          return '<button type="button" class="bk-way'+(a.cap===n?" on":"")+'" aria-pressed="'+(a.cap===n)+'" data-a="'+a.k+'" data-n="'+n+'">'+n+' 位</button>' }).join("")+'</div>':'')+
+        '</div>';
+    }).join("")+'<div style="font-size:13px">合計 '+areas.reduce(function(s,a){ return s+a.cap },0)+' 位</div>';
+    document.querySelectorAll("#bkScBody [data-a]").forEach(function(el){
+      el.onclick=function(){ cfg[el.dataset.a]=+el.dataset.n; draw() } });
+  }
+  draw();
+  document.getElementById("bkScX").onclick=bkClose;
+  document.getElementById("bkScOK").onclick=async function(){
+    var out={};
+    SEAT_AREAS.forEach(function(a){ if(a.opts&&cfg[a.k]&&cfg[a.k]!==a.cap)out[a.k]=cfg[a.k] });
+    this.disabled=true;
+    if(!(await bkSetSeats(d,sl,Object.keys(out).length?out:null))){ this.disabled=false; return }
+    bkClose(); bkSeatRefresh(slk2);
+  };
+}
 function bkSeatBind(root){
+  var cfgBtns=Array.prototype.slice.call(root.querySelectorAll(".bk-seat-cfg"));
+  cfgBtns.forEach(function(btn){
+    btn.onclick=function(e){ e.stopPropagation(); bkSeatCfgOpen(bkSeatBoardKey(btn)) };
+  });
   root.querySelectorAll(".bk-seat-split").forEach(function(icon){
     icon.onclick=function(e){
       e.stopPropagation();
@@ -6060,6 +6119,7 @@ css.textContent=
   "#bkRoot .bk-seat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}"+
   "#bkRoot .bk-seat-col{min-width:0}"+
   "#bkRoot .bk-seat-note{grid-column:1/-1}"+
+  "#bkRoot .bk-seat-cfg{grid-column:1/-1;width:100%;min-height:40px;border:1px solid #d0c9ba;border-radius:10px;background:#fff;color:#6b665e;font-size:13px;cursor:pointer}"+
   /* 上方數字卡：四張擠一排，每張只剩 84px，「$44,886」會凸出卡片、「本日核銷金額」
      斷成兩行。改成兩張一排，跟上面老師卡同寬。 */
   "#bkRoot .bk-stat>div{flex:1 1 calc(50% - 10px)}"+
