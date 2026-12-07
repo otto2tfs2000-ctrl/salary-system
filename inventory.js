@@ -2476,6 +2476,8 @@ async function computeUpcomingShortages(days) {
   var recipes = S.recipes || {};
   var pool = {}; // materialId -> {qty, bookingIds:{}}
   var missCourses = {};
+  /* 材料「只算成本」不扣庫存的（膠、水晶、金箔…），核銷時不扣，這裡也不算，不然會一直誤報不夠 */
+  var noStockIds = {}; (getInvStoreByName("flagship").items||[]).forEach(function(m){ if (m.noStock) noStockIds[String(m.id)] = true });
   bookings.forEach(function(b){
     (b.items||[]).forEach(function(it){
       if (!it || !it.name) return;
@@ -2486,10 +2488,35 @@ async function computeUpcomingShortages(days) {
       var n = +it.qty||1, seenGrp = {};
       r.items.forEach(function(row){
         if (row.grp){ if (seenGrp[row.grp]) return; seenGrp[row.grp]=true; }
+        if (noStockIds[String(row.id)]) return;
         if (!pool[row.id]) pool[row.id] = { qty:0, bookingIds:{} };
         pool[row.id].qty += (+row.qty||0)*n;
         pool[row.id].bookingIds[b.id]=true;
       });
+    });
+  });
+
+  /* 2026-12-07 包班也要算：groupClasses 裡「已確認」的包班（旗艦店內場＋外派，外派的材料也是從旗艦店帶出去），
+     份數＝大人＋小孩，再乘每人做幾件。配方用包班自己選的（recipeKey），沒選就拿「上課內容」去比對。
+     國圖店的包班用國圖店自己的庫存，這裡不算。 */
+  var bbRes = await invLoadBaobanForShortage(dateSet);
+  var bbCount = 0, bbAmb = {};
+  bbRes.list.forEach(function(g){
+    var hit = invBbRecipeKey(g);
+    if (!hit.key){
+      missCourses[(g.course||g.org||"包班")+(hit.amb.length?"（有多個規格，請在包班裡選配方）":"")]=true;
+      return;
+    }
+    var rr = recipes[hit.key], n = invBbHeadcount(g), seenG = {};
+    if (!n) return;
+    bbCount++;
+    rr.items.forEach(function(row){
+      if (row.grp){ if (seenG[row.grp]) return; seenG[row.grp]=true; }
+      if (noStockIds[String(row.id)]) return;
+      if (!pool[row.id]) pool[row.id] = { qty:0, bookingIds:{} };
+      pool[row.id].qty += (+row.qty||0)*n;
+      pool[row.id].bookingIds["bb:"+g.id]=true;
+      pool[row.id].bb = (pool[row.id].bb||0) + 1;
     });
   });
 
@@ -2506,12 +2533,53 @@ async function computeUpcomingShortages(days) {
     if (short>0) shortages.push({ id:id, name:m.name, unit:m.unit, cat:m.cat,
       need:round1(need), current:round1(cur), short:round1(short),
       orderQty: Math.ceil(short + (+m.safeStock||0)),
-      bookingCount:Object.keys(pool[id].bookingIds).length });
+      bookingCount:Object.keys(pool[id].bookingIds).length, bbCount:pool[id].bb||0 });
   });
   shortages.sort(function(a,b){ return b.short-a.short });
-  return { dates:dates, bookingCount:bookings.length, shortages:shortages, missCourses:Object.keys(missCourses) };
+  return { dates:dates, bookingCount:bookings.length, baobanCount:bbCount, baobanErr:bbRes.err||"", shortages:shortages, missCourses:Object.keys(missCourses) };
 }
 window.computeUpcomingShortages = computeUpcomingShortages;
+
+/* ── 包班接進備料預警（2026-12-07）── */
+var INV_BB_URL = "https://otto2-2026-default-rtdb.asia-southeast1.firebasedatabase.app";
+/* 包班要備幾份：大人＋小孩，乘每人做幾件（沒填當 1） */
+function invBbHeadcount(g){
+  var n = (parseFloat(g.adults)||0) + (parseFloat(g.kids)||0);
+  var pc = parseFloat(g.pieces); if (!(pc>0)) pc = 1;
+  return n*pc;
+}
+/* 這筆包班用哪份配方：包班裡選了就用選的；沒選就拿「上課內容」比對配方的課程名。
+   回傳 { key, amb }：key＝找到的配方；amb＝名字對得上但有好幾個規格、要人去選 */
+function invBbRecipeKey(g){
+  var rec = S.recipes || {};
+  var has = function(k){ return rec[k] && rec[k].items && rec[k].items.length };
+  if (g.recipeKey && has(g.recipeKey)) return { key:g.recipeKey, amb:[] };
+  var c = String(g.course||"").replace(/\s+/g,"").toLowerCase();
+  if (!c) return { key:null, amb:[] };
+  var keys = Object.keys(rec).filter(has);
+  var nm = function(k){ return k.split("|")[0].replace(/\s+/g,"").toLowerCase() };
+  var hit = keys.filter(function(k){ return k.replace(/\s+/g,"").toLowerCase() === c });
+  if (!hit.length) hit = keys.filter(function(k){ return nm(k) === c });
+  if (!hit.length) hit = keys.filter(function(k){ var x = nm(k); return x.length>=2 && (x.indexOf(c)>=0 || c.indexOf(x)>=0) });
+  if (hit.length===1) return { key:hit[0], amb:[] };
+  return { key:null, amb:hit };
+}
+window.invBbRecipeKey = invBbRecipeKey;
+window.invBbHeadcount = invBbHeadcount;
+/* 讀包班（4KB 左右，每次現讀，不依賴包班分頁有沒有開過）。回傳這段日期內已確認、要用旗艦店材料的 */
+async function invLoadBaobanForShortage(dateSet){
+  try {
+    var r = await fetch(INV_BB_URL+"/groupClasses.json");
+    if (!r.ok) throw new Error("HTTP "+r.status);
+    var j = await r.json() || {};
+    var list = Object.keys(j).map(function(k){ var o=j[k]; if (o) o.id=k; return o }).filter(function(g){
+      if (!g || g.status!=="ok") return false;
+      if (g.venue!=="out" && g.store==="guotu") return false;
+      return dateSet[String(g.date||"").replace(/-/g,"/")];
+    });
+    return { list:list };
+  } catch(e){ return { list:[], err:e.message||"讀不到包班" } }
+}
 
 async function renderInvShortageForecast() {
   var el = document.getElementById("inv-shortage-forecast");
@@ -2528,7 +2596,7 @@ async function renderInvShortageForecast() {
     return;
   }
   if (!r.shortages.length){
-    el.innerHTML = '<div class="card"><div class="card-title">📦 未來備料預警（'+rangeTxt+'，共 '+r.bookingCount+' 組預約）</div>'+
+    el.innerHTML = '<div class="card"><div class="card-title">📦 未來備料預警（'+rangeTxt+'，共 '+r.bookingCount+' 組預約'+(r.baobanCount?'＋'+r.baobanCount+' 場包班':'')+'）</div>'+
       '<div style="font-size:13.5px;color:var(--text3)">目前庫存足夠應付未來 '+SHORTAGE_FC_DAYS+' 天已經約進來的課程，沒有材料短缺。</div></div>';
     return;
   }
@@ -2539,7 +2607,8 @@ async function renderInvShortageForecast() {
   }
   r.shortages.sort(byCat);
   var html = '<div class="card" style="border-color:rgba(224,85,85,0.3)">';
-  html += '<div class="card-title" style="color:var(--red)">📦 未來備料預警（'+rangeTxt+'，共 '+r.bookingCount+' 組預約）</div>';
+  html += '<div class="card-title" style="color:var(--red)">📦 未來備料預警（'+rangeTxt+'，共 '+r.bookingCount+' 組預約'+(r.baobanCount?'＋'+r.baobanCount+' 場包班':'')+'）</div>';
+  if (r.baobanErr) html += '<div style="font-size:13px;color:var(--red);margin-bottom:6px">包班讀不到（'+r.baobanErr+'），這次沒算包班。</div>';
   html += '<div style="font-size:14.5px;color:var(--text2);margin-bottom:8px">照未來 '+SHORTAGE_FC_DAYS+' 天已約進來的課程加總，這些材料不夠用：</div>';
   var lastCat = null;
   r.shortages.forEach(function(x){
@@ -2551,7 +2620,7 @@ async function renderInvShortageForecast() {
     }
     html += '<span class="badge" style="background:rgba(224,85,85,0.15);color:var(--red);border:1px solid rgba(224,85,85,0.3)">'+
       x.name+'：需要 '+x.need+' '+x.unit+'，現有 '+x.current+' '+x.unit+' → 還差 '+x.short+' '+x.unit+
-      '（'+x.bookingCount+' 組預約用到）→ 建議訂 '+x.orderQty+' '+x.unit+'</span>';
+      '（'+x.bookingCount+' 組預約'+(x.bbCount?'，含 '+x.bbCount+' 場包班':'')+'用到）→ 建議訂 '+x.orderQty+' '+x.unit+'</span>';
   });
   if (lastCat!==null) html += '</div>';
   if (r.missCourses.length){

@@ -1412,7 +1412,7 @@ var bkTile="";
 var bkShort=null, bkShortKey="";
 function bkShortItemHtml(x){
   return '<div class="bk-prow"><span><b>'+esc(x.name)+'</b>　<b class="bk-shred">差 '+esc(x.short)+' '+esc(x.unit||"")+'</b>'+
-    '<small>未來 '+BK_SHORTAGE_DAYS+' 天要用 '+esc(x.need)+'・現在剩 '+esc(x.current)+'・'+esc(x.bookingCount)+' 筆預約會用到'+
+    '<small>未來 '+BK_SHORTAGE_DAYS+' 天要用 '+esc(x.need)+'・現在剩 '+esc(x.current)+'・'+esc(x.bookingCount)+' 筆預約'+(x.bbCount?'（含 '+esc(x.bbCount)+' 場包班）':'')+'會用到'+
     (x.orderQty?'・建議叫 '+esc(x.orderQty)+' '+esc(x.unit||""):'')+'</small></span></div>';
 }
 function bkTilesHtml(dsNow){

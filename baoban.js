@@ -232,7 +232,7 @@ function bbNewRec(o){
     org:'', contact:'', phone:'', contactLine:'', contactEmail:'', siteContact:'', sitePhone:'',
     place:'', address:'', parking:'', equip:'',
     adults:'', kids:'', ages:'', finalBy:'', finalDone:false,
-    course:'', size:'', pieces:'', materials:'', special:'',
+    course:'', recipeKey:'', size:'', pieces:'', materials:'', special:'',
     teacher:'', assistants:'', teacherFee:'', travelFee:'',
     pricePer:'', total:'', taxIncl:true, paid:'', payWay:'', payDue:'', payNote:'',
     invNeed:true, invDone:false, invTitle:'', taxId:'', invNo:'', invDate:'', invEmail:'', receiptNote:'',
@@ -285,7 +285,7 @@ function bbFormHtml(){
       bbF('parking', '停車／進場方式', { wide:1 }) + bbF('equip', '現場設備', { wide:1, ph:'桌子、水源、投影…' }) + '</div>', e.venue === 'out') +
     bbSec('☎️ 聯絡人', '<div class="form-grid">' + bbF('contact', '單位對接人') + bbF('phone', '電話', { type:'tel' }) + bbF('contactLine', 'LINE') + bbF('contactEmail', 'Email', { type:'email' }) +
       bbF('siteContact', '當天現場聯絡人') + bbF('sitePhone', '現場聯絡電話', { type:'tel' }) + '</div>', !e.contact && !e.phone) +
-    bbSec('🎨 課程與人數', '<div class="form-grid">' + bbF('ages', '年齡層', { ph:'例：國小三年級' }) + bbF('size', '尺寸') + bbF('pieces', '每人做幾件', { num:1 }) +
+    bbSec('🎨 課程與人數', '<div class="form-grid">' + bbRecipeSel() + bbF('ages', '年齡層', { ph:'例：國小三年級' }) + bbF('size', '尺寸') + bbF('pieces', '每人做幾件', { num:1 }) +
       bbF('sessionNo', '第幾堂', { num:1 }) + bbF('sessionTotal', '共幾堂', { num:1, ph:'系列課才填' }) + bbF('finalBy', '最終人數確認期限', { type:'date' }) +
       bbF('materials', '用料／要準備的東西', { type:'area', wide:1 }) + bbF('special', '特殊需求', { type:'area', wide:1, ph:'過敏、行動不便、要不要圍裙…' }) + '</div>' +
       bbChk('finalDone', '最終人數已確認')) +
@@ -305,7 +305,17 @@ function bbFormHtml(){
     (e.by ? '<div class="hint" style="margin-top:8px">' + bbEsc(e.by) + ' 建立' + (e.updatedBy ? '・最後由 ' + bbEsc(e.updatedBy) + ' 修改 ' + bbEsc(String(e.updatedAt || '').slice(0, 16).replace('T', ' ')) : '') + '</div>' : '') +
     '</div>';
 }
-var BB_TEXT = ['date','start','end','org','adults','kids','course','teacher','total','place','address','parking','equip','contact','phone','contactLine','contactEmail','siteContact','sitePhone',
+/* 2026-12-07 對應課程配方：備料預警靠它算這場要用多少材料（人數×配方）。不選就用「上課內容」自動比對，比不出來才要自己選 */
+function bbRecipeSel(){
+  var rec = (typeof S !== 'undefined' && S.recipes) || {}, e = bbEdit;
+  var keys = Object.keys(rec).filter(function(k){ return rec[k] && rec[k].items && rec[k].items.length }).sort(function(a, b){ return a.localeCompare(b, 'zh-Hant') });
+  var auto = window.invBbRecipeKey ? window.invBbRecipeKey({ course:e.course, recipeKey:'' }) : { key:null, amb:[] };
+  var hint = e.recipeKey ? '' : (auto.key ? '自動比對到：' + bbEsc(auto.key) : (auto.amb.length ? '「' + bbEsc(e.course) + '」有 ' + auto.amb.length + ' 個規格，請選一個' : '比對不到配方，備料預警不會算這場；請選一個'));
+  return '<div class="fg bb-wide"><label>對應課程配方（算備料用）</label><select id="bb-recipeKey"><option value="">自動比對上課內容</option>' +
+    keys.map(function(k){ return '<option value="' + bbEsc(k) + '"' + (e.recipeKey === k ? ' selected' : '') + '>' + bbEsc(k) + '</option>' }).join('') +
+    '</select>' + (hint ? '<div class="hint">' + hint + '</div>' : '') + '</div>';
+}
+var BB_TEXT = ['recipeKey','date','start','end','org','adults','kids','course','teacher','total','place','address','parking','equip','contact','phone','contactLine','contactEmail','siteContact','sitePhone',
   'ages','size','pieces','sessionNo','sessionTotal','finalBy','materials','special','assistants','teacherFee','travelFee','pricePer','paid','payWay','payDue','payNote',
   'invTitle','taxId','invNo','invDate','invEmail','receiptNote','links','feedback','revisit','note'];
 var BB_CHK = ['finalDone','taxIncl','invNeed','invDone','prepMat','prepPack','prepCar','photoDone'];
