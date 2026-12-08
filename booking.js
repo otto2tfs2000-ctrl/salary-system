@@ -3097,15 +3097,14 @@ function bkPplText(b){
 
 /* ══ 座位表（2026-08-14）══════════════════════════════════
    每個時段各自一張，人不會跨時段撞位子。
-   規則：預設都排吧台，滿了才輪到畫架，畫架也滿了才輪到臨時桌；
+   規則（2026-12-08 老闆定案）：繪畫（含黑光畫）先排，坐吧台→畫架；
+   接著多媒材（水晶漾花、微光聖誕樹、透明框、流動類），只坐吧台或教室，
+   同一門整批坐一起；其他課程最後補吧台→畫架；臨時桌都是最後才用。
    5-7 歲小朋友上選圖，不管吧台滿不滿都優先排吧台方便照顧
    （這只是建議值，畫面上還是能整個拖去別區）。
    手動登記沒有存 kidBands，這條規則只會對客人自己填的預約生效。
    指定過的位子存在 booking.seatArea，之後都以這個為準，
    不會因為別人異動又被重新建議洗掉。 */
-/* 順位就是排滿的優先順序：吧台→畫架→教室滿了，才會用到臨時桌那 1 個位子。
-   臨時桌只有 1 位、聽起來像應急用的，放在最後一順位比較合理；
-   如果實際上你希望的排法不一樣，跟我說一聲就能調整順序。 */
 /* cap＝平常的位子數，opts＝某天某時段可以調成的數字 */
 var SEAT_AREAS=[{k:"吧台",cap:6,opts:[6,7]},{k:"畫架",cap:5},{k:"教室",cap:5,opts:[5,6]},{k:"臨時桌",cap:1,opts:[1,2,3,4]}];
 /* 臨時桌跟畫架共用空間：臨時桌開幾位 → 畫架剩幾位 */
@@ -3132,42 +3131,66 @@ function bkSeatPpl(b){
 /* placements: {bookingId:[{area,n}, ...]}。平常一筆預約只會有一個 {area,n}，
    n＝整組人數；只有手動拆過位（seatSplit）的預約才會有 2 筆以上，
    同一張卡片會分別出現在好幾個區塊裡，各自只顯示那個區塊分到的人數。 */
+var SEAT_MULTI_RE=/水晶漾花|微光聖誕樹|透明框|流動/;
+var SEAT_ALLOW={paint:["吧台","畫架","臨時桌"],multi:["吧台","教室","臨時桌"],other:["吧台","畫架","臨時桌"]};
+function bkSeatKind(i){
+  if(SEAT_MULTI_RE.test(String(i&&i.name||"")))return "multi";
+  return (/黑光畫/.test(String(i&&i.name||""))||bkItemGrp(i)==="paint")?"paint":"other";
+}
+/* 一筆有好幾門課時，只能坐每一門都能坐的區 */
+function bkSeatInfo(b){
+  var items=b.items||[], kinds=items.map(bkSeatKind);
+  var allow=SEAT_ALLOW[kinds[0]||"other"].filter(function(k){
+    return kinds.every(function(x){ return SEAT_ALLOW[x].indexOf(k)>=0 }) });
+  var m=items[kinds.indexOf("multi")];
+  return {kind:kinds.indexOf("paint")>=0?"paint":(m?"multi":"other"),allow:allow,course:m?String(m.name):""};
+}
 function bkSeatAssign(g,areas){
-  var counts={}; areas.forEach(function(a){ counts[a.k]=0 });
+  var counts={}, cap={}; areas.forEach(function(a){ counts[a.k]=0; cap[a.k]=a.cap });
   var placements={};
+  function put(b,area,n){ placements[b.id]=[{area:area,n:n}]; counts[area]+=n }
+  function fit(list,n){ return list.filter(function(k){ return counts[k]+n<=cap[k] })[0] }
+  /* 整組人要坐在一起，所以挑「這組人塞得下」的區。都塞不下就放到還有空椅子的區，
+     人數超過會標紅，讓老師自己用✂️拆或搬。 */
+  function one(b,allow){
+    var n=bkSeatPpl(b);
+    put(b,fit(allow,n)||allow.filter(function(k){ return counts[k]<cap[k] })[0]||"臨時桌",n);
+  }
   /* 先算已經手動指定過的（含拆位），佔掉名額 */
   g.forEach(function(b){
     if(b.seatSplit){
       var arr=[];
-      SEAT_AREAS.forEach(function(a){
+      areas.forEach(function(a){
         var n=+b.seatSplit[a.k]||0;
         if(n>0){ arr.push({area:a.k,n:n}); counts[a.k]+=n }
       });
       if(arr.length){ placements[b.id]=arr; return }
     }
-    if(b.seatArea&&counts[b.seatArea]!=null){
-      var ppl0=bkSeatPpl(b);
-      placements[b.id]=[{area:b.seatArea,n:ppl0}]; counts[b.seatArea]+=ppl0;
-    }
+    if(b.seatArea&&counts[b.seatArea]!=null)put(b,b.seatArea,bkSeatPpl(b));
   });
   /* 剩下的才自動建議 */
-  g.forEach(function(b){
-    if(placements[b.id])return;
-    var ppl=bkSeatPpl(b);
-    var bands=bkAK(b).bands||"";
-    var isYoungPick=bands.indexOf("5-7 歲")>=0&&/選圖/.test(bkSeatItemsName(b));
-    var area;
-    if(isYoungPick){ area="吧台" }
-    else{
-      /* 整組人要坐在一起，所以挑「這組人塞得下」的區，不是隨便有一張空椅子就塞——
-         不然兩位的預約可能被拆成一位吧台、一位畫架，變成拆散一組人。
-         真的需要拆開坐，用卡片上的✂️手動拆位，不是靠自動建議去拆。 */
-      var open=areas.filter(function(a){ return counts[a.k]+ppl<=a.cap })[0]
-        ||areas.filter(function(a){ return counts[a.k]<a.cap })[0];
-      area=open?open.k:"臨時桌";
-    }
-    placements[b.id]=[{area:area,n:ppl}]; counts[area]=(counts[area]||0)+ppl;
+  var rest=g.filter(function(b){ return !placements[b.id] });
+  rest.forEach(function(b){
+    if((bkAK(b).bands||"").indexOf("5-7 歲")>=0&&/選圖/.test(bkSeatItemsName(b)))put(b,"吧台",bkSeatPpl(b));
   });
+  rest.forEach(function(b){
+    if(!placements[b.id]&&bkSeatInfo(b).kind==="paint")one(b,bkSeatInfo(b).allow);
+  });
+  var batch={};
+  rest.forEach(function(b){
+    var i=bkSeatInfo(b);
+    if(!placements[b.id]&&i.kind==="multi")(batch[i.course]=batch[i.course]||[]).push(b);
+  });
+  function total(list){ return list.reduce(function(s,b){ return s+bkSeatPpl(b) },0) }
+  Object.keys(batch).sort(function(x,y){ return total(batch[y])-total(batch[x]) }).forEach(function(c){
+    var list=batch[c], allow=bkSeatInfo(list[0]).allow;
+    /* 同一門已經有人被搬到教室了，其他人跟過去 */
+    if(g.some(function(b){ return (placements[b.id]||[]).some(function(p){ return p.area==="教室" })&&bkSeatInfo(b).course===c }))
+      allow=["教室"].concat(allow.filter(function(k){ return k!=="教室" }));
+    var n=total(list), whole=fit(allow.filter(function(k){ return k!=="臨時桌" }),n);
+    list.forEach(function(b){ if(whole)put(b,whole,bkSeatPpl(b)); else one(b,bkSeatInfo(b).allow) });
+  });
+  rest.forEach(function(b){ if(!placements[b.id])one(b,bkSeatInfo(b).allow) });
   return {placements:placements,counts:counts};
 }
 async function bkSeatSet(id,area){
@@ -3318,12 +3341,16 @@ function bkSeatMove(id,area,slk2){
   bkSeatSet(id,area); /* 不等網路存檔完成，本地資料已經先改好了，畫面立刻更新 */
   bkSeatRefresh(slk2);
 }
+function bkSeatManual(d,sl){
+  return bkDayRows(d).filter(function(b){ return bkHitsSlot(b,sl)&&(b.seatArea||b.seatSplit) });
+}
 function bkSeatCfgOpen(slk2){
   var i=slk2.indexOf("|"), d=slk2.slice(0,i), sl=slk2.slice(i+1);
   var cfg=Object.assign({},bkSeatCfg(d,sl));
   bkSheet('<h3 style="margin:0 0 6px">座位數　'+esc(d)+' '+esc(sl)+'</h3>'+
     '<div class="muted" style="margin-bottom:10px;font-size:13px">只改這一天這個時段，不影響線上可約名額。</div>'+
     '<div id="bkScBody"></div>'+
+    (bkSeatManual(d,sl).length?'<button type="button" class="bk-fxbtn" id="bkScAuto" style="margin-top:12px">重新自動排（取消 '+bkSeatManual(d,sl).length+' 組手動搬移）</button>':'')+
     '<div class="bk-act"><button class="bk-cancel" id="bkScX">取消</button><button class="bk-save" id="bkScOK">儲存</button></div>');
   function draw(){
     var areas=bkSeatAreasFrom(cfg);
@@ -3338,6 +3365,21 @@ function bkSeatCfgOpen(slk2){
   }
   draw();
   document.getElementById("bkScX").onclick=bkClose;
+  var auto=document.getElementById("bkScAuto");
+  if(auto)auto.onclick=async function(){
+    var list=bkSeatManual(d,sl);
+    if(!confirm(d+" "+sl+" 有 "+list.length+" 組是手動排的座位，取消後改回自動排。確定嗎？"))return;
+    auto.disabled=true;
+    for(var n=0;n<list.length;n++){
+      var b=list[n];
+      try{
+        var r=await bkPatch("/bookings/"+b.id+".json",{seatArea:null,seatSplit:null});
+        if(!r.ok)throw new Error("HTTP "+r.status);
+        delete b.seatArea; delete b.seatSplit;
+      }catch(e){ alert("座位存檔失敗，重新整理後再試："+e.message); break }
+    }
+    bkClose(); bkRender(true);
+  };
   document.getElementById("bkScOK").onclick=async function(){
     var out={};
     SEAT_AREAS.forEach(function(a){ if(a.opts&&cfg[a.k]&&cfg[a.k]!==a.cap)out[a.k]=cfg[a.k] });
@@ -5017,8 +5059,11 @@ async function bkManual(editId,repeatId,holdId){
       var g=bkDayRows(d).filter(function(b){ return bkHitsSlot(b,sl)&&b.id!==editId });
       var areas=bkSeatAreasFrom(bkSeatCfg(d,sl));
       /* 選了區就把這筆一起算進去，看得到加上之後各區變怎樣 */
-      var r=bkSeatAssign(mSeat?g.concat({id:"_new",seatArea:mSeat,people:ppl}):g,areas);
-      var auto=mSeat?"":bkSeatAssign(g.concat({id:"_new",people:ppl}),areas).placements._new[0].area;
+      var items=(mItems||[]).map(function(x){
+        var c=x.ci===""?null:bkCourses[+x.ci]; return {name:c?c.name:x.lostName||""} }).filter(function(x){ return x.name });
+      var mine={id:"_new",people:ppl,items:items,seatArea:mSeat};
+      var res=bkSeatAssign(g.concat(mine),areas), auto=res.placements._new[0].area;
+      var r=mSeat?res:bkSeatAssign(g,areas);
       return '<div class="bk-left">'+esc(sl)+'　'+(mSeat?'加上這筆之後':'目前人數；不選的話這筆排到'+auto)+'</div>'+
         '<div class="bk-ways">'+areas.map(function(a){
           var n=r.counts[a.k]||0;
@@ -5227,6 +5272,7 @@ async function bkManual(editId,repeatId,holdId){
     return (r.addons||[]).reduce(function(s,a){return s+(+a.price||0)},0);
   }
   function mRecalc(){
+    drawSeat(); /* 換課程，「會排到哪區」跟著變 */
     var t=0; mItems.forEach(function(r){ t+=+r.amt||0 });
     var amtEl=document.getElementById("mAmt");
     if(amtEl) amtEl.value=t||"";
