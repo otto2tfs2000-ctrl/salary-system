@@ -873,15 +873,17 @@ function bkCapOpen(dsNow,sl){
     bkClose(); bkRender();
   };
 }
+/* 任一天的有效預約：bkList 只有畫面那天，表單選別天（例如「約下次」）要從整包裡撈 */
+function bkDayRows(d){
+  var all=window.bkBookingsSnap&&window.bkBookingsSnap.all;
+  var src=all?Object.keys(all).map(function(k){ var o=all[k]; if(o)o.id=k; return o }):bkList;
+  return src.filter(function(b){ return b&&b.date===d&&b.status!=="cancelled"&&b.status!=="expired" })
+    .sort(function(a,c){ return String(a.slot).localeCompare(String(c.slot)) });
+}
 /* 那個時段還剩幾位 */
 function bkSlotInfo(dateStr,slot,excludeId){
   var cap=bkCapOfSlot(dateStr,slot);
-  var rows=bkList.filter(function(b){
-    return b.date===dateStr&&
-      bkHitsSlot(b,slot)&&
-      b.status!=="cancelled"&&b.status!=="expired"&&
-      b.id!==excludeId;
-  });
+  var rows=bkDayRows(dateStr).filter(function(b){ return bkHitsSlot(b,slot)&&b.id!==excludeId });
   var used=rows.reduce(function(s,b){ return s+(+b.people||0) },0);
   return {cap:cap,used:used,left:cap-used,groups:rows.length,
     names:rows.map(function(b){ return (b.customer&&b.customer.name)||"—" })};
@@ -4886,6 +4888,7 @@ async function bkManual(editId,repeatId,holdId){
        '<div class="bk-f" id="mSlotOtherBox" style="display:none;margin-top:8px">'+
          '<input id="mSlotOther" placeholder="自訂時段，例如 09:00-13:00"></div>'+
        '<div class="bk-left" id="mLeft"></div></div></div>'+
+   '<div id="mSeat"></div>'+
    (hd?'':'<div class="bk-f" id="mFixedBox"></div>')+
    '<div class="bk-f"><label>課程</label><div id="mItems"></div>'+
      '<button type="button" id="mAddItem" class="bk-additem">＋ 再加一門課</button>'+
@@ -4971,6 +4974,7 @@ async function bkManual(editId,repeatId,holdId){
   function showLeft(){
     var d=document.getElementById("mDate").value.replace(/-/g,"/");
     var el=document.getElementById("mLeft");
+    drawSeat();
     if(!mSlots.length){ el.innerHTML='<span class="bk-cap">還沒選時段</span>'; return }
     var ppl=+document.getElementById("mPeople").value||1;
     /* 每個選到的時段各看一次。一整天的預約在每個時段都要佔位，
@@ -4998,6 +5002,32 @@ async function bkManual(editId,repeatId,holdId){
       out.push(line+'</div>');
     });
     el.innerHTML=out.join("");
+  }
+  /* 座位：不選＝自動排。手動搬過座位的舊預約，打開時帶出原本那一區。
+     沒點過按鈕就不寫 seatArea，改備註、金額不會動到原本排好的位子。 */
+  var mSeat=(eb&&!eb.seatSplit&&eb.seatArea)||"", mSeatTouched=false;
+  function drawSeat(){
+    var box=document.getElementById("mSeat"); if(!box)return;
+    var d=document.getElementById("mDate").value.replace(/-/g,"/");
+    var ppl=+document.getElementById("mPeople").value||1;
+    var bases=mSlots.map(function(sl){ return bkBase(sl)||sl }).filter(function(x,i,a){
+      return a.indexOf(x)===i&&(SLOTS.indexOf(x)>=0||x===EVE_SLOT) });
+    if(!bases.length){ box.innerHTML=""; return }
+    box.innerHTML='<div class="bk-f"><label>座位（不選就自動排，再點一次取消）</label>'+bases.map(function(sl){
+      var g=bkDayRows(d).filter(function(b){ return bkHitsSlot(b,sl)&&b.id!==editId });
+      var areas=bkSeatAreasFrom(bkSeatCfg(d,sl));
+      /* 選了區就把這筆一起算進去，看得到加上之後各區變怎樣 */
+      var r=bkSeatAssign(mSeat?g.concat({id:"_new",seatArea:mSeat,people:ppl}):g,areas);
+      var auto=mSeat?"":bkSeatAssign(g.concat({id:"_new",people:ppl}),areas).placements._new[0].area;
+      return '<div class="bk-left">'+esc(sl)+'　'+(mSeat?'加上這筆之後':'目前人數；不選的話這筆排到'+auto)+'</div>'+
+        '<div class="bk-ways">'+areas.map(function(a){
+          var n=r.counts[a.k]||0;
+          return '<button type="button" class="bk-way'+(mSeat===a.k?" on":"")+'" aria-pressed="'+(mSeat===a.k)+'" data-seat="'+a.k+'">'+
+            a.k+' <span'+(n>a.cap?' class="bk-full"':'')+'>'+n+'/'+a.cap+(n>a.cap?' 超過':'')+'</span></button>';
+        }).join("")+'</div>';
+    }).join("")+'</div>';
+    box.querySelectorAll("[data-seat]").forEach(function(el){
+      el.onclick=function(){ mSeat=mSeat===el.dataset.seat?"":el.dataset.seat; mSeatTouched=true; drawSeat() } });
   }
   document.getElementById("mDate").onchange=async function(){
     /* 換日期要重抓那天的預約才算得準 */
@@ -5686,6 +5716,7 @@ async function bkManual(editId,repeatId,holdId){
         else{ rec.memberPhone=typedKey; newMemberPhone=typedKey }
       }
     }
+    if(mSeatTouched){ rec.seatArea=mSeat||null; rec.seatSplit=null }
     var wantNotify=document.getElementById("mNotify");
     if(pickedUid)rec.line={userId:pickedUid};
     var fxBase=null;
