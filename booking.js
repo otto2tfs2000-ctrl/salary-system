@@ -11,7 +11,7 @@ var BK_URL   = "https://otto2-booking-f9ef7-default-rtdb.asia-southeast1.firebas
 var SAL_URL  = "https://otto2-2026-default-rtdb.asia-southeast1.firebasedatabase.app";
 var NOTIFY   = AUTH_API;   /* 跟 auth.js 同一個，後端網址只改一處 */
 var LIFF_LINK = "https://liff.line.me/2010906803-FMDYktUN"; // 客人點這個連結，開一次就會自動綁定 LINE
-var SLOTS    = ["10:00-12:00","14:00-16:00","16:00-18:00"];
+var SLOTS    = ["10:00-12:00","13:30-15:30","16:00-18:00"];
 /* ══ 晚上時段（2026-08-10）══════════════════════════════
    晚上不是每天都開，週一固定、其他時候看情況加開。所以它不是
    第四個固定時段，而是「那天有排才存在」。
@@ -39,8 +39,8 @@ var SLOTS_MANUAL = ["09:30-11:30","10:00-12:00","10:30-12:30",
 var SLOT_BASE = {
   "09:30-11:30":"10:00-12:00","09:30-12:00":"10:00-12:00",
   "10:00-12:00":"10:00-12:00","10:30-12:30":"10:00-12:00",
-  "13:30-15:30":"14:00-16:00","14:00-16:00":"14:00-16:00","14:30-16:30":"14:00-16:00",
-  "15:00-17:00":"14:00-16:00","15:30-17:30":"16:00-18:00",
+  "13:30-15:30":"13:30-15:30","14:00-16:00":"13:30-15:30","14:30-16:30":"13:30-15:30",
+  "15:00-17:00":"13:30-15:30","15:30-17:30":"16:00-18:00",
   "16:00-18:00":"16:00-18:00","16:30-18:30":"16:00-18:00",
   "18:30-21:00":"18:30-21:00","19:00-21:00":"18:30-21:00"
 };
@@ -66,9 +66,9 @@ function bkBase(sl){
   if(SLOT_BASE[k])return SLOT_BASE[k];
   var st=bkSlotStartMin(k);
   if(st<0)return "";
-  /* 分界跟 SLOT_BASE 那張表一致：15:00 算 14:00 那場、15:30 算 16:00 那場 */
+  /* 分界跟 SLOT_BASE 那張表一致：15:00 算 13:30 那場、15:30 算 16:00 那場 */
   if(st<13*60)return "10:00-12:00";
-  if(st<15*60+30)return "14:00-16:00";
+  if(st<15*60+30)return "13:30-15:30";
   if(st<18*60+15)return "16:00-18:00";
   return EVE_SLOT;
 }
@@ -544,7 +544,7 @@ function bkTeachersOn(d){ /* 上午（10:00-12:00） */
   var v=bkSchedVal(d);
   return v?v.t:bkBaseOn(d);
 }
-function bkTeachersOnPM(d){ /* 下午（14:00-16:00、16:00-18:00） */
+function bkTeachersOnPM(d){ /* 下午（13:30-15:30、16:00-18:00） */
   var v=bkSchedVal(d);
   return v?v.tPM:bkBaseOn(d);
 }
@@ -564,7 +564,7 @@ function bkRawEveCap(d){ return bkTeacherCap(bkEveOn(d),bkHelpOn(d,"hEv")) }
    的情況，跟老師排班是兩件獨立的事——不會互相蓋掉對方。 */
 function bkCapOf(d){ var v=bkSchedVal(d),b=bkRawCapOf(d); return (v&&v.capAM!=null)?Math.min(b,v.capAM):b }
 function bkCapOfPM(d){ var v=bkSchedVal(d),b=bkRawCapOfPM(d); return (v&&v.capPM!=null)?Math.min(b,v.capPM):b }
-/* 16:00-18:00 專用的手動上限，跟 14:00-16:00 的 capPM 是各自獨立的欄位，
+/* 16:00-18:00 專用的手動上限，跟 13:30-15:30 的 capPM 是各自獨立的欄位，
    老師排班算出來的天花板（bkRawCapOfPM）還是共用同一套，因為兩個時段
    physically 是同一批下午老師，只有「要不要先限縮這個時段」是分開決定的。 */
 function bkCapOfPM2(d){ var v=bkSchedVal(d),b=bkRawCapOfPM(d); return (v&&v.capPM2!=null)?Math.min(b,v.capPM2):b }
@@ -628,7 +628,7 @@ function bkGuessSlot(text,dateStr){
   var avail=bkSlotsOn(dateStr||"");
   if(hour>=18)return avail.indexOf(EVE_SLOT)>=0?EVE_SLOT:null;
   if(hour>=16)return avail.indexOf("16:00-18:00")>=0?"16:00-18:00":null;
-  if(hour>=14)return avail.indexOf("14:00-16:00")>=0?"14:00-16:00":null;
+  if(hour>=13)return avail.indexOf("13:30-15:30")>=0?"13:30-15:30":null;
   /* 12:00~13:59 落在「10-12」跟「14-16」中間的空檔，沒有對應的表定時段，
      硬塞進 10:00-12:00 比留白更糟——那個時段可能早就額滿或已經過了，
      畫面卻看起來「已經選好」，容易被忽略直接送出。猜不準就不選，
@@ -753,8 +753,8 @@ async function bkSchedWrite(dateStr,val){
     return true;
   }catch(e){ alert("班表儲存失敗，請檢查網路連線"); return false }
 }
-/* 這個時段（10:00-12:00／14:00-16:00／16:00-18:00／晚上）對到 bkSchedVal
-   裡哪一個手動上限欄位。14:00-16:00 跟 16:00-18:00 以前共用 capPM，
+/* 這個時段（10:00-12:00／13:30-15:30／16:00-18:00／晚上）對到 bkSchedVal
+   裡哪一個手動上限欄位。13:30-15:30 跟 16:00-18:00 以前共用 capPM，
    2026-08-27 拆開成 capPM／capPM2，兩個時段的手動上限才能各自獨立設定
    （老師排班本身還是共用同一個下午老師數，這裡只拆手動上限這一層）。 */
 function bkCapKind(slot){
@@ -3654,7 +3654,7 @@ function bkSchedPick(k){
   h+='</div>'+helpRow("h");
 
   h+='<div style="margin-top:18px;padding-top:14px;border-top:1px solid #E8E3DA">'+
-     '<div style="font-size:14px;font-weight:600;margin-bottom:2px">下午時段 14:00-16:00、16:00-18:00</div>'+
+     '<div style="font-size:14px;font-weight:600;margin-bottom:2px">下午時段 13:30-15:30、16:00-18:00</div>'+
      '<div class="bk-hint" style="padding:0 0 10px">目前 '+curPM+' 位老師・可收 '+bkCapOfPM(k)+' 位</div>';
   h+='<div class="bk-nopts">';
   for(var n2=0;n2<=6;n2++){

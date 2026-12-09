@@ -33,11 +33,17 @@ function bbPpl(r){ return bbNum(r.adults) + bbNum(r.kids) }
 function bbUnpaid(r){ return Math.max(0, bbNum(r.total) - bbNum(r.paid)) }
 function bbList(){ return Object.keys(bbData || {}).map(function(k){ return bbData[k] }).filter(Boolean) }
 
+/* 下午場 14:00 改 13:30，舊紀錄讀進來就換名字，不然勾選框對不起來、存檔會把關掉的時段打開 */
+function bbRenameSlot(r){
+  ['blockSlots', 'locked'].forEach(function(f){
+    if (r[f]) r[f] = bbArr(r[f]).map(function(x){ return String(x).replace('14:00-16:00', '13:30-15:30') });
+  });
+}
 async function bbLoad(){
   var r = await fetch(BB_URL + '/groupClasses.json');
   if (!r.ok) throw new Error('HTTP ' + r.status);
   var j = await r.json() || {};
-  Object.keys(j).forEach(function(k){ if (j[k]) j[k].id = k });
+  Object.keys(j).forEach(function(k){ if (j[k]){ j[k].id = k; bbRenameSlot(j[k]) } });
   bbData = j; bbLoadedAt = Date.now();
 }
 async function bbPut(rec){
@@ -71,7 +77,7 @@ function bbEndOf(start, end){
 }
 /* 2026-11-04 大熊要求：下午的包班一定會拖到時間，整個下午都關，不管上課時間只碰到哪一格。
    12:00～18:00 之間開始、或上課時間碰到下午時段，就算下午。早上、晚上的只關碰到的那格。 */
-var BB_PM = ['14:00-16:00', '16:00-18:00'];
+var BB_PM = ['13:30-15:30', '16:00-18:00'];
 function bbAutoSlots(slots, start, end){
   var a = bbHm(start), e2 = bbEndOf(start, end), hit = bbOverlap(slots, start, e2);
   if (a == null || !e2 || bbHm(e2) <= a) return hit;
