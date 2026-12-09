@@ -3131,19 +3131,35 @@ function bkSeatPpl(b){
 /* placements: {bookingId:[{area,n}, ...]}。平常一筆預約只會有一個 {area,n}，
    n＝整組人數；只有手動拆過位（seatSplit）的預約才會有 2 筆以上，
    同一張卡片會分別出現在好幾個區塊裡，各自只顯示那個區塊分到的人數。 */
-var SEAT_MULTI_RE=/水晶漾花|微光聖誕樹|透明框|流動/;
-var SEAT_ALLOW={paint:["吧台","畫架","臨時桌"],multi:["吧台","教室","臨時桌"],other:["吧台","畫架","臨時桌"]};
+var SEAT_MULTI_RE=/水晶漾花|微光聖誕樹|透明框|流動|水晶星辰/;
+/* 2026-12-09 老闆定案：每類課程各自一份優先順序（前面的先排）。
+   選圖繪畫（體驗/會員/原價都一樣）不坐畫架；創作繪畫、邏輯素描優先畫架；
+   地毯只能教室；多媒材人少（≤2）先臨時桌、人多進教室。 */
+var SEAT_ORDER={
+  sel:["吧台","臨時桌"], easel:["畫架","吧台","臨時桌"], blk:["吧台","畫架","臨時桌"],
+  multi:["吧台","教室","臨時桌"], town:["吧台","臨時桌","教室"], carpet:["教室"],
+  art4:["吧台","畫架","臨時桌"], other:["吧台","教室","臨時桌"]
+};
 function bkSeatKind(i){
-  if(SEAT_MULTI_RE.test(String(i&&i.name||"")))return "multi";
-  return (/黑光畫/.test(String(i&&i.name||""))||bkItemGrp(i)==="paint")?"paint":"other";
+  var n=String(i&&i.name||"");
+  if(/地毯/.test(n))return "carpet";
+  if(SEAT_MULTI_RE.test(n))return "multi";
+  if(/毛孩藝術家|凡爾賽國王椅|極光繪畫|藍眼淚/.test(n))return "art4";
+  if(/雪景小鎮|聖誕小鎮|半糖午後|春藝盎然|油畫浮雕花藝|壓花托盤|壓克力肌理之花/.test(n))return "town";
+  if(/選圖/.test(n))return "sel";
+  if(/黑光畫/.test(n))return "blk";
+  if(/創作繪畫|邏輯素描/.test(n)||bkItemGrp(i)==="paint")return "easel";
+  return "other";
 }
-/* 一筆有好幾門課時，只能坐每一門都能坐的區 */
+/* 一筆有好幾門課時，只能坐每一門都能坐的區；交集是空的就照第一門 */
 function bkSeatInfo(b){
-  var items=b.items||[], kinds=items.map(bkSeatKind);
-  var allow=SEAT_ALLOW[kinds[0]||"other"].filter(function(k){
-    return kinds.every(function(x){ return SEAT_ALLOW[x].indexOf(k)>=0 }) });
+  var items=b.items||[], kinds=items.map(bkSeatKind), k0=kinds[0]||"other";
+  var allow=SEAT_ORDER[k0].filter(function(a){
+    return kinds.every(function(x){ return SEAT_ORDER[x].indexOf(a)>=0 }) });
+  if(!allow.length)allow=SEAT_ORDER[k0];
+  var paint=kinds.some(function(x){ return x==="sel"||x==="easel"||x==="blk" });
   var m=items[kinds.indexOf("multi")];
-  return {kind:kinds.indexOf("paint")>=0?"paint":(m?"multi":"other"),allow:allow,course:m?String(m.name):""};
+  return {kind:paint?"paint":(m?"multi":"other"),allow:allow,course:m?String(m.name):""};
 }
 function bkSeatAssign(g,areas){
   var counts={}, cap={}; areas.forEach(function(a){ counts[a.k]=0; cap[a.k]=a.cap });
@@ -3154,7 +3170,7 @@ function bkSeatAssign(g,areas){
      人數超過會標紅，讓老師自己用✂️拆或搬。 */
   function one(b,allow){
     var n=bkSeatPpl(b);
-    put(b,fit(allow,n)||allow.filter(function(k){ return counts[k]<cap[k] })[0]||"臨時桌",n);
+    put(b,fit(allow,n)||allow.filter(function(k){ return counts[k]<cap[k] })[0]||(allow.indexOf("臨時桌")>=0?"臨時桌":allow[0]),n);
   }
   /* 先算已經手動指定過的（含拆位），佔掉名額 */
   g.forEach(function(b){
@@ -3184,11 +3200,14 @@ function bkSeatAssign(g,areas){
   function total(list){ return list.reduce(function(s,b){ return s+bkSeatPpl(b) },0) }
   Object.keys(batch).sort(function(x,y){ return total(batch[y])-total(batch[x]) }).forEach(function(c){
     var list=batch[c], allow=bkSeatInfo(list[0]).allow;
+    var n=total(list);
+    /* 人少（≤2）可以先坐臨時桌，人多才進教室 */
+    if(n<=2)allow=["吧台","臨時桌","教室"].filter(function(k){ return allow.indexOf(k)>=0 });
     /* 同一門已經有人被搬到教室了，其他人跟過去 */
-    if(g.some(function(b){ return (placements[b.id]||[]).some(function(p){ return p.area==="教室" })&&bkSeatInfo(b).course===c }))
-      allow=["教室"].concat(allow.filter(function(k){ return k!=="教室" }));
-    var n=total(list), whole=fit(allow.filter(function(k){ return k!=="臨時桌" }),n);
-    list.forEach(function(b){ if(whole)put(b,whole,bkSeatPpl(b)); else one(b,bkSeatInfo(b).allow) });
+    var inRoom=g.some(function(b){ return (placements[b.id]||[]).some(function(p){ return p.area==="教室" })&&bkSeatInfo(b).course===c });
+    if(inRoom)allow=["教室"].concat(allow.filter(function(k){ return k!=="教室" }));
+    var whole=fit((n<=2||inRoom)?allow:allow.filter(function(k){ return k!=="臨時桌" }),n);
+    list.forEach(function(b){ if(whole)put(b,whole,bkSeatPpl(b)); else one(b,allow) });
   });
   rest.forEach(function(b){ if(!placements[b.id])one(b,bkSeatInfo(b).allow) });
   return {placements:placements,counts:counts};
