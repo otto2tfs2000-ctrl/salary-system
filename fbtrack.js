@@ -124,7 +124,9 @@ function fbtCard(x){
   if (x.reply) h += '<div style="margin-top:8px;background:var(--bg2,#faf7f0);border-radius:8px;padding:8px 10px;font-size:13.5px;line-height:1.6"><div class="muted" style="font-size:11.5px;margin-bottom:2px">建議回覆（給你參考）</div>' + fbtEsc(x.reply) + '</div>';
   h += '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">';
   if (x.reply) h += '<button class="btn btn-outline btn-sm" onclick="fbtCopy(this,\'' + x.id + '\')">複製回覆</button>';
-  h += '<a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="' + fbtEsc(x.link) + '">開啟對話</a>';
+  /* 2026-12-09 Meta 的 API 拿不到「直接開某位客人對話」要的編號，所以做不到一鍵直達：
+     這顆按鈕會先把名字複製起來，再打開收件匣，到搜尋欄貼上就找得到 */
+  h += '<button class="btn btn-outline btn-sm" onclick="fbtOpenInbox(\'' + x.id + '\')">複製名字並開啟收件匣</button>';
   if (x.handled) h += '<span class="muted" style="font-size:12.5px;align-self:center">' + fbtEsc(x.handled.by) + ' 已處理（' + fbtClock(x.handled.at) + '）</span><button class="btn btn-outline btn-sm" onclick="fbtHandled(\'' + x.id + '\',true,this)">取消</button>';
   else h += '<button class="btn btn-ok btn-sm" onclick="fbtHandled(\'' + x.id + '\',false,this)">已處理</button>';
   return h + '</div></div>';
@@ -145,4 +147,10 @@ async function fbtHandled(id, undo, btn){
     if (fbtData && fbtData.items && fbtData.items[id]) fbtData.items[id].handled = j.handled;
     fbtDraw();
   } catch (e) { alert(e.message); btn.disabled = false }
+}
+
+function fbtOpenInbox(id){
+  var x = fbtData && fbtData.items && fbtData.items[id]; if (!x) return;
+  fbtCopyOld(x.name || '');
+  window.open('https://business.facebook.com/latest/inbox/all?asset_id=107976131727478', '_blank', 'noopener');
 }
