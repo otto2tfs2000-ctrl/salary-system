@@ -252,6 +252,8 @@ function authApplyTabs(){
   if (st && st.role === "owner") return;   /* 管理員看全部 */
   /* 2026-10-29 包班分頁是後來加的，行政帳號以前存的權限沒有它，行政一律看得到；老師要在員工帳號另外勾 */
   if (st && st.role === "admin" && allowed.indexOf("baoban") < 0) allowed = allowed.concat(["baoban"]);
+  /* 2026-12-09 臉書追蹤：大熊要所有員工都能看、都能處理，不用一個一個去勾權限 */
+  if (st && allowed.indexOf("fbtrack") < 0) allowed = allowed.concat(["fbtrack"]);
   var first = null;
   document.querySelectorAll(".tabs .tab").forEach(function(el){
     var k = el.dataset.tab;

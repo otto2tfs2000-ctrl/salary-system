@@ -58,6 +58,7 @@
 <div class="tabs">
   <div class="side-brand">Otto2<span>ARTCLUB 後台</span></div>
   <div class="tab active" data-tab="today" onclick="switchTab('today')">🎨 今日排課<span id="bk-new-badge" class="bk-new-badge" style="display:none" title="點一下標記為已讀" onclick="event.stopPropagation();switchTab('today');if(window.bkClearNewBadge)bkClearNewBadge()"></span></div>
+  <div class="tab" data-tab="fbtrack" onclick="switchTab('fbtrack')">📣 臉書追蹤</div>
   <div class="tab" data-tab="sched" onclick="switchTab('sched')">🗓️ 班表設定</div>
   <div class="tab" data-tab="daily" onclick="switchTab('daily')">📅 每日填寫</div>
   <div class="tab" data-tab="member" onclick="switchTab('member')">👤 會員</div>
@@ -77,6 +78,9 @@
 </div>
 
 <div id="tab-today" class="page active"><div id="bkRoot"></div></div>
+
+<!-- 2026-12-09 臉書追蹤：旗艦店 Messenger 每日整理，所有員工都看得到 -->
+<div id="tab-fbtrack" class="page"><div id="fbtrack-body"></div></div>
 
 <div id="tab-sched" class="page"><div id="schedRoot"></div></div>
 
@@ -546,8 +550,8 @@
   </div>
 </div>
 
-<script src="auth.js?v=20261111b"></script>
-<script src="app.js?v=20261202a"></script>
+<script src="auth.js?v=20261209a"></script>
+<script src="app.js?v=20261209a"></script>
 <script src="consumables.js?v=20261119a"></script>
 <script src="eventfund.js?v=20261126b"></script>
 <script src="inventory.js?v=20261130a"></script>
@@ -559,7 +563,7 @@
 <script src="baoban.js?v=20261209a"></script>
 <script src="init.js?v=20260805p"></script>
 <script src="finance.js?v=20261113a"></script>
-<script src="staff.js?v=20261130a"></script>
+<script src="staff.js?v=20261209a"></script>
 <script src="gacha.js?v=20261120b"></script>
 <script src="xmas.js?v=20261028b"></script>
 <script src="pets.js?v=20261024a"></script>
@@ -570,8 +574,9 @@
 <script src="events.js?v=20261116c"></script>
 <script src="preorder.js?v=20261201a"></script>
 <script src="onlinecourse.js?v=20261124b"></script>
+<script src="fbtrack.js?v=20261209a"></script>
 <script src="fun.js?v=20261130a"></script>
-<script src="menu.js?v=20261129a"></script>
+<script src="menu.js?v=20261209a"></script>
 <script>
 /* 手機上點完分頁就把側欄收起來，不然選單會一直擋住內容 */
 document.querySelectorAll('.tabs .tab').forEach(function(el){

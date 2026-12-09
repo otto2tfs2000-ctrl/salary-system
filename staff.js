@@ -28,6 +28,7 @@ var STAFF_TABS = [
   { k:"today",       n:"今日排課" },
   { k:"sched",       n:"班表設定" },
   { k:"daily",       n:"每日填寫" },
+  { k:"fbtrack",     n:"臉書追蹤" },
   { k:"member",      n:"會員" },
   { k:"preorder",    n:"商品預購" },
   { k:"onlinecourse", n:"線上課程" },

@@ -19,7 +19,7 @@ var MN_SOLO_DEF = ['events'], MN_BOTH_DEF = ['events'];
    組裡的先後還是照「整理選單」拖出來的順序。沒列到的新分頁（例如從小活動獨立出來的）一律放「營運」。
    每組是一個 .side-sec 盒子，整組的分頁都看不到時，標題用 CSS 一起藏掉。 */
 var MN_GROUPS = [
-  { k:'day', nm:'每天', tabs:['today','member','daily','baoban'] },
+  { k:'day', nm:'每天', tabs:['today','fbtrack','member','daily','baoban'] },
   { k:'ops', nm:'營運', tabs:['sched','inventory','recipe','consumables','preorder','onlinecourse','fun','events','catalog','quote'] },
   { k:'rpt', nm:'報表', tabs:['monthly','finance','salary'] },
   { k:'set', nm:'設定', tabs:['settings'] }
