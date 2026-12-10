@@ -20,7 +20,7 @@
    cat 分類／name 課程名稱／spec 規格／desc 說明／dur 時長／price 試算表原本的價格（舊價格，只當對照，不在畫面上編輯）／
    pOrig 原價（單次、或來很多次的非會員；課程卡片先顯示）／pMember 會員價（一般活動課的「優惠價」也填這格）／pFirst 初次體驗價（選填，第一次來上這門課的客人；沒填就跟會員價一樣）／
    early 早鳥價＋earlyUntil 早鳥截止（含當天，YYYY-MM-DD，所有人）／
-   store 店別（flagship／guotu／both，沒填＝flagship；同一門課所有規格一起）／
+   store 店別（flagship／guotu／both，沒填＝flagship；每個規格各自勾）／
    pair 兩人價／img 圖片網址／on 上架／sort 排序／minAge 最小年齡／multi 可加堂／addon 可加購／
    seats 佔位／hourly 計時／ord 試算表原本的先後／src sheet 或 new／updatedAt／updatedBy
    ══════════════════════════════════════════════════════════ */
@@ -233,7 +233,7 @@ function catEarlyState(r){
   if (t <= r.earlyUntil) return '<span style="color:var(--green2)">$' + r.early.toLocaleString() + '<br><span style="font-size:var(--fs-xs)">至 ' + catMd(r.earlyUntil) + '</span></span>';
   return '<span class="muted">$' + r.early.toLocaleString() + '<br><span style="font-size:var(--fs-xs)">' + catMd(r.earlyUntil) + ' 已過期</span></span>';
 }
-/* 店別（2026-12-10）：courseCatalog/rows/{id}/store，同一門課（同名）所有規格一起改。
+/* 店別（2026-12-10）：courseCatalog/rows/{id}/store，每個規格各自勾（國圖不一定有全部尺寸）；價格別三列算同一個規格，一起改。
    客人預約頁還沒分店，這裡的勾選目前只用在後台。 */
 var catStoreFilter = '';
 var CAT_STORES = [['flagship', '旗艦'], ['guotu', '國圖']];
@@ -244,7 +244,7 @@ async function catToggleStore(id, k){
   var on = CAT_STORES.map(function(s){ return s[0] }).filter(function(s){ return s === k ? !catHasStore(r, s) : catHasStore(r, s) });
   if (!on.length) { alert('至少要留一間店。整門課不開的話，請按「下架」。'); return }
   var to = on.length > 1 ? 'both' : on[0], from = r.store || 'flagship';
-  var targets = catRows.filter(function(x){ return x.name === r.name });
+  var targets = catIsTier(r) ? catRows.filter(function(x){ return x.name === r.name && catIsTier(x) }) : [r];
   catBusy = true;
   try {
     var now = new Date().toISOString(), by = catBy();
@@ -252,7 +252,7 @@ async function catToggleStore(id, k){
     targets.forEach(function(x){ x.store = to; x.updatedAt = now; x.updatedBy = by });
     await catLog('store', { id: r.id, name: r.name }, { store: from }, { store: to, rows: targets.length });
     renderCatalog();
-    catToast('「' + r.name + '」店別已儲存 ✓（預約頁還沒分店）');
+    catToast('「' + r.name + (catIsTier(r) || !r.spec ? '' : '（' + r.spec + '）') + '」店別已儲存 ✓（預約頁還沒分店）');
   } catch (err) { alert('切換失敗：' + err.message) } finally { catBusy = false }
 }
 function catListHtml(){
