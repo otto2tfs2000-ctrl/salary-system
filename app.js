@@ -868,10 +868,11 @@ function getDayAgg(store, mKey, day) {
     r.newCust += e.newCust || 0;
     r.oldCust += e.oldCust || 0;
     Object.keys(e.teachers||{}).forEach(tid => {
-      if (!r.teachers[tid]) r.teachers[tid] = { count:0, outsideCount:0, campCount:0, campSessions:0, master:0, assist:0, junior:0, sales:0, hqCount:0, hqMaster:0, hqAssist:0, hqJunior:0 };
+      if (!r.teachers[tid]) r.teachers[tid] = { count:0, outsideCount:0, campCount:0, campSessions:0, bbCount:0, master:0, assist:0, junior:0, sales:0, hqCount:0, hqMaster:0, hqAssist:0, hqJunior:0 };
       const td = e.teachers[tid];
       // 人次/場次一律正常累計（獎金、講師費照算，不因總部代課而扣除）
       r.teachers[tid].count        += parseFloat(td.count)        || 0;
+      r.teachers[tid].bbCount      += parseFloat(td.bbCount)      || 0;
       r.teachers[tid].outsideCount += parseFloat(td.outsideCount) || 0;
       r.teachers[tid].campCount    += parseFloat(td.campCount)    || 0;
       r.teachers[tid].campSessions += parseFloat(td.campSessions) || 0;
@@ -891,7 +892,7 @@ function getDayAgg(store, mKey, day) {
   // 獨立營隊登記（與每日課程紀錄分開儲存，這裡才合併給月報／薪資使用）
   const campDay = S.daily[dayKey(store,mKey,day)]?.camp || {};
   Object.keys(campDay).forEach(tid => {
-    if (!r.teachers[tid]) r.teachers[tid] = { count:0, outsideCount:0, campCount:0, campSessions:0, master:0, assist:0, junior:0, sales:0, hqCount:0, hqMaster:0, hqAssist:0, hqJunior:0 };
+    if (!r.teachers[tid]) r.teachers[tid] = { count:0, outsideCount:0, campCount:0, campSessions:0, bbCount:0, master:0, assist:0, junior:0, sales:0, hqCount:0, hqMaster:0, hqAssist:0, hqJunior:0 };
     r.teachers[tid].campCount    += parseFloat(campDay[tid].count)    || 0;
     r.teachers[tid].campSessions += parseFloat(campDay[tid].sessions) || 0;
   });
@@ -988,7 +989,7 @@ function saveEditEntry(store, mKey, day, idx) {
     if (c||o||p||m||a||j) {
       var prev = entry.teachers?.[t.id] || {};
       var hq = document.getElementById('ee_hq_' + t.id) ? (document.getElementById('ee_hq_' + t.id).checked ? 1 : 0) : (prev.hq || 0);
-      entry.teachers[t.id] = {count:c, outsideCount:o, campCount:p, master:m, assist:a, junior:j, note:n, sales:s, trainingFee:prev.trainingFee||0, hq:hq};
+      entry.teachers[t.id] = {bbCount:Math.min(prev.bbCount||0, c), count:c, outsideCount:o, campCount:p, master:m, assist:a, junior:j, note:n, sales:s, trainingFee:prev.trainingFee||0, hq:hq};
     }
   });
 
@@ -1138,6 +1139,7 @@ async function delDeduction(logId, dateStr) {
     if (rec && rec.source === 'baoban') {   // 包班那邊的「已核銷」一起拿掉；今天收的金額留著
       await fetch(DED_URL + '/groupClasses/' + rec.bbId + '/checkout.json', { method: 'DELETE' });
       if (window.bbData && bbData[rec.bbId]) delete bbData[rec.bbId].checkout;
+      bbDaily(rec.bbId, null); save();   // 每日填寫裡的講師費、人次一起拿掉
     }
   } catch(e) { alert('刪除失敗：' + e.message); return; }
   dedRefresh(dateStr);
@@ -1168,7 +1170,7 @@ function buildDedHtml(dateStr) {
     /* 兩位小孩分別給不同老師教，核銷時本來就可以複選老師，
        存成 teachers[] 陣列（tName 只是給人看的頓號字串，永遠比對不到）。
        要照 teachers[] 逐一比對，兩個老師都查得到才不算「找不到」。 */
-    var names = r.source === 'baoban' ? (r.teachers || []) : (r.teachers && r.teachers.length) ? r.teachers : (tName ? [tName] : []);
+    var names = r.source === 'baoban' ? [] : (r.teachers && r.teachers.length) ? r.teachers : (tName ? [tName] : []);
     var badNames = names.filter(function(n){ return n && !known[n] });
     var bad = badNames.length > 0;
     badNames.forEach(function(n){ if (unknown.indexOf(n) < 0) unknown.push(n) });
@@ -1182,8 +1184,9 @@ function buildDedHtml(dateStr) {
       '<td style="font-size:var(--fs-sm);color:var(--text3)">' + (r.items || '—') +
         (includedTxt ? '<br><span style="color:var(--text3)">含：' + includedTxt + '</span>' : '') +
         (r.addonText ? '<br><span style="color:var(--gold2)">＋' + r.addonText + '</span>' : '') +
-        (r.lecs || []).filter(function(l){ return l.fee }).map(function(l){
-          return '<br><span style="color:var(--gold2)">' + bbEsc(l.name) + ' 講師費 $' + (+l.fee).toLocaleString() + (l.pay === 'cash' ? '（已付現，不進薪資）' : '（併薪水）') + '</span>' }).join('') + '</td>' +
+        (r.lecs || []).map(function(l){
+          return '<br><span style="color:var(--gold2)">' + bbEsc(l.name) + (l.mode === 'count' ? ' 人次 ' + (+l.count) + ' × $80（已記進薪資）'
+            : ' $' + (+l.fee).toLocaleString() + (l.mode === 'cash' || l.pay === 'cash' ? '（付現，不進薪資）' : '（講師費，已記進薪資）')) + '</span>' }).join('') + '</td>' +
       '<td style="font-size:var(--fs-sm)' + (bad ? ';color:var(--red)' : '') + '">' + (tName || '<span style="color:var(--red)">未指定</span>') + (bad ? ' ⚠' : '') + '</td>' +
       '<td style="text-align:right;font-size:var(--fs-sm)">$' + amt.toLocaleString() + '</td>' +
       '<td><button class="btn btn-del btn-sm" onclick="delDeduction(\'' + r._id + '\',\'' + dateStr + '\')">刪除</button></td>' +
@@ -1214,7 +1217,7 @@ function buildDedHtml(dateStr) {
 
 /* 直接算出某天核銷的合計，供畫面組裝時就把數字寫進欄位（不靠事後補填） */
 function dedTotals(dateStr) {
-  var out = { byTeacher: {}, outside: {}, lec: {}, revenue: 0, skipped: 0, has: false };
+  var out = { byTeacher: {}, revenue: 0, skipped: 0, has: false };
   var all = dedCache[dateStr];
   if (!all || !all.length) return out;
   var list = all.filter(function(r){ return dedStoreOf(r.dept) === curStore.daily });
@@ -1226,24 +1229,16 @@ function dedTotals(dateStr) {
     out.revenue += (+r.total || 0);
     /* 兩位小孩分別給不同老師教，這筆的人次要照人數平分給每個老師，
        不能整包算給一個人，也不能因為找不到單一 teacher 字串就整筆跳過。 */
-    /* 包班：併薪水的講師費帶成場次；領講師費的人不算人次，teachers[] 只放沒領的 */
-    var baoban = r.source === 'baoban';
-    if (baoban) (r.lecs || []).forEach(function(l){
-      var t = byName[l.name];
-      if (!t || l.pay !== 'salary' || !l.fee) return;
-      var x = out.lec[t.id] || (out.lec[t.id] = { master:0, assist:0, junior:0 });
-      x[l.role]++;
-    });
-    var names = (r.teachers && r.teachers.length) ? r.teachers : (!baoban && r.teacher ? [r.teacher] : []);
-    if (!names.length) { if (!baoban) out.skipped++; return; }
+    if (r.source === 'baoban') return;   // 包班核銷時已經直接寫進每日紀錄，這裡再帶就重複了
+    var names = (r.teachers && r.teachers.length) ? r.teachers : (r.teacher ? [r.teacher] : []);
+    if (!names.length) { out.skipped++; return; }
     var per = (+r.people || 0) / names.length;
     var matched = false;
     names.forEach(function(n){
       var t = byName[n];
       if (!t) return;
       matched = true;
-      var to = r.out ? out.outside : out.byTeacher;   // 外派的人次照舊放外派欄
-      to[t.id] = (to[t.id] || 0) + per;
+      out.byTeacher[t.id] = (out.byTeacher[t.id] || 0) + per;
     });
     if (!matched) out.skipped++;
   });
@@ -1267,9 +1262,6 @@ function renderDayForm() {
   var dedDate = dedDateStr(selY_daily, selM_daily, day);
   var DT = dedTotals(dedDate);
   teachers.forEach(function(t) {
-    /* 場次扣掉今天已經登記過的，避免再按一次「新增」講師費付兩次 */
-    var lec = DT.lec[t.id] || {}, done = agg.teachers[t.id] || {};
-    var lm = Math.max(0, (lec.master||0) - (done.master||0)), la = Math.max(0, (lec.assist||0) - (done.assist||0)), lj = Math.max(0, (lec.junior||0) - (done.junior||0));
     var fbAmt = getFBSalesByDay(getSalesKey(t.name), selM_daily, day, store);
     var salesCell;
     if (fbAmt > 0) {
@@ -1285,10 +1277,10 @@ function renderDayForm() {
     tRows += '<tr>' +
       '<td><strong>' + t.name + '</strong><br><span class="muted">' + TYPE_NAME[t.type] + '</span></td>' +
       '<td><input type="number" class="in-num" id="inp_c_' + t.id + '" value="' + (DT.byTeacher[t.id] || 0) + '" min="0" step="0.5" onwheel="this.blur()"></td>' +
-      '<td><input type="number" class="in-num" id="inp_o_' + t.id + '" value="' + (DT.outside[t.id] || 0) + '" min="0" step="0.5" onwheel="this.blur()"></td>' +
-      '<td><input type="number" class="in-num" id="inp_m_' + t.id + '" value="' + lm + '" min="0" onchange="updateFee(\'' + t.id + '\')" onwheel="this.blur()"></td>' +
-      '<td><input type="number" class="in-num" id="inp_a_' + t.id + '" value="' + la + '" min="0" onchange="updateFee(\'' + t.id + '\')" onwheel="this.blur()"></td>' +
-      '<td><input type="number" class="in-num" id="inp_j_' + t.id + '" value="' + lj + '" min="0" onchange="updateFee(\'' + t.id + '\')" onwheel="this.blur()"></td>' +
+      '<td><input type="number" class="in-num" id="inp_o_' + t.id + '" value="0" min="0" step="0.5" onwheel="this.blur()"></td>' +
+      '<td><input type="number" class="in-num" id="inp_m_' + t.id + '" value="0" min="0" onchange="updateFee(\'' + t.id + '\')" onwheel="this.blur()"></td>' +
+      '<td><input type="number" class="in-num" id="inp_a_' + t.id + '" value="0" min="0" onchange="updateFee(\'' + t.id + '\')" onwheel="this.blur()"></td>' +
+      '<td><input type="number" class="in-num" id="inp_j_' + t.id + '" value="0" min="0" onchange="updateFee(\'' + t.id + '\')" onwheel="this.blur()"></td>' +
       '<td><input type="number" class="in-num lg" id="inp_tf_' + t.id + '" value="0" min="0" placeholder="0" onwheel="this.blur()"></td>' +
       salesCell +
       '<td><input type="text" style="background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:5px 8px;border-radius:5px;width:100px;font-size:var(--fs-sm);outline:none;font-family:inherit" id="inp_n_' + t.id + '"></td>' +
@@ -1586,7 +1578,7 @@ function aggregateMonth(store, mKey) {
   var teachers = getTeachers(store);
   var totals = { newCust:0, oldCust:0, teachers:{} };
   teachers.forEach(function(t) {
-    totals.teachers[t.id] = { count:0, outsideCount:0, campCount:0, campSessions:0, master:0, assist:0, junior:0, sales:0, supHours:0, supRate:0, trainingFee:0, hqCount:0, hqMaster:0, hqAssist:0, hqJunior:0 };
+    totals.teachers[t.id] = { count:0, outsideCount:0, campCount:0, campSessions:0, bbCount:0, master:0, assist:0, junior:0, sales:0, supHours:0, supRate:0, trainingFee:0, hqCount:0, hqMaster:0, hqAssist:0, hqJunior:0 };
   });
   for (var d=1; d<=days; d++) {
     var agg = getDayAgg(store, mKey, d);
@@ -1595,6 +1587,7 @@ function aggregateMonth(store, mKey) {
     teachers.forEach(function(t) {
       var td = agg.teachers[t.id] || {};
       totals.teachers[t.id].count        += parseFloat(td.count)        || 0;
+      totals.teachers[t.id].bbCount      += parseFloat(td.bbCount)      || 0;
       totals.teachers[t.id].outsideCount += parseFloat(td.outsideCount) || 0;
       totals.teachers[t.id].campCount    += parseFloat(td.campCount)    || 0;
       totals.teachers[t.id].campSessions += parseFloat(td.campSessions) || 0;
@@ -1914,16 +1907,20 @@ function calcSalary(t, store, mKey) {
     : Math.round((parseFloat(tt.campCount)||0) * campRate);
 
   var countBonus = 0;
+  /* 包班人次每人次固定 $80（老闆定的），不套各人的減半／門檻算法；count 裡含包班，先扣掉再照原本的算 */
+  var bbCount = parseFloat(tt.bbCount) || 0;
+  var cnt = (parseFloat(tt.count) || 0) - bbCount;
   if (t.mode === 'minni') {
     var base = Math.max(0, ptHours/2 - 3);
-    countBonus = Math.max(0, Math.round(((parseFloat(tt.count)||0) - base) * 50));
+    countBonus = Math.max(0, Math.round((cnt - base) * 50));
   } else if (t.mode === 'half') {
-    countBonus = Math.round((parseFloat(tt.count)||0)/2) * 50;
+    countBonus = Math.round(cnt/2) * 50;
   } else if (t.mode === 'over') {
-    countBonus = Math.max(0, (parseFloat(tt.count)||0) - (t.threshold||0)) * 50;
+    countBonus = Math.max(0, cnt - (t.threshold||0)) * 50;
   } else {
-    countBonus = (parseFloat(tt.count)||0) * 50;
+    countBonus = cnt * 50;
   }
+  countBonus += Math.round(bbCount * 80);
 
   var lecRate = (t.lecRate !== undefined && t.lecRate !== null && t.lecRate !== '') ? parseFloat(t.lecRate) : 1;
   var lectureFee = Math.round(((tt.master||0)*2000 + (tt.assist||0)*1500 + (tt.junior||0)*1000) * lecRate);
