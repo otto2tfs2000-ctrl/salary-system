@@ -1,5 +1,5 @@
 /* 國圖店預約表（2026-12-10）。旗艦店的排課板（booking.js）完全沒動：這裡只是在「今日排課」上方加店別切換。
-   資料走後端 /staff/guotu。國圖只有一個場域，不排座位；名額由老師每天自己填。 */
+   資料走後端 /staff/guotu。國圖只有一個場域，不排座位；名額＝老師人數×5，老師可手動改某個時段。 */
 (function(){
 var SLOTS = ['10:00–12:00', '13:30–15:30', '16:00–18:00'];
 var store = 'flagship', day = null, date = new Date(Date.now() + 288e5).toISOString().slice(0, 10), err = '', busy = false, seq = 0;
@@ -62,11 +62,12 @@ function draw(){
       }).join('') + '</div>';
     SLOTS.forEach(function(t, i){
       var rows = all.filter(function(b){ return b.slot === i }), n = rows.reduce(function(a, b){ return a + (+b.people || 0) }, 0);
-      var cap = day.cap ? day.cap['s' + i] : undefined, set = cap !== undefined && cap !== null;
+      var cap = capOf(i), manual = day.cap && day.cap['s' + i] != null;
       h += '<div class="card" style="margin-bottom:12px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">' +
         '<b>' + t + '</b><span style="display:flex;gap:8px;align-items:center">' +
-        '<span style="color:' + (set && n > cap ? 'var(--red)' : 'inherit') + '">已約 ' + n + ' 位' + (set ? (n > cap ? '（超過 ' + (n - cap) + '）' : '，剩 ' + (cap - n)) : '') + '</span>' +
-        '<label style="font-size:var(--fs-sm)">名額 <input type="number" min="0" max="200" inputmode="numeric" value="' + (set ? cap : '') + '" placeholder="未填" onwheel="this.blur()" onchange="gtCap(' + i + ',this.value)" style="' + inp + ';width:76px"></label></span></div>';
+        '<span style="color:' + (n > cap ? 'var(--red)' : 'inherit') + '">已約 ' + n + ' 位' + (n > cap ? '（超過 ' + (n - cap) + '）' : '，剩 ' + (cap - n)) + '</span>' +
+        '<label style="font-size:var(--fs-sm)">名額 <input type="number" min="0" max="200" inputmode="numeric" value="' + (manual ? cap : '') + '" placeholder="' + (manual ? '' : cap) + '" onwheel="this.blur()" onchange="gtCap(' + i + ',this.value)" style="' + inp + ';width:76px"></label></span></div>' +
+        '<div class="muted" style="font-size:var(--fs-xs);margin-top:4px">' + (manual ? '手動名額，清空會改回自動' : '自動：老師 ' + teachers(HALF[i]) + ' 位 × 5') + '</div>';
       rows.forEach(function(b){
         h += '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;border-top:1px solid var(--border);margin-top:10px;padding-top:10px">' +
           '<div style="min-width:0"><b>' + esc(b.name) + '</b>　' + (+b.people) + ' 位<div class="muted" style="font-size:var(--fs-sm)">' + esc([b.course, b.phone].filter(Boolean).join('　')) + '</div></div>' +
@@ -94,19 +95,22 @@ window.gtTeachers = async function(half, d){
   busy = true; try { await call({ op: 'teachers', half: half, n: n }) } finally { busy = false }
 };
 
+var HALF = ['am', 'pm', 'pm'];
+function capOf(i){ var v = day.cap ? day.cap['s' + i] : null; return v == null ? teachers(HALF[i]) * 5 : +v }
+
 window.gtReload = load;
 window.gtDate = function(v){ if (v) { date = v; load() } };
 window.gtShift = function(n){ var d = new Date(date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); date = d.toISOString().slice(0, 10); load() };
-window.gtCap = function(i, v){ if (v === '') return draw(); call({ op: 'cap', slot: i, cap: Number(v) }) };
+window.gtCap = function(i, v){ call({ op: 'cap', slot: i, cap: v === '' ? null : Number(v) }) };
 window.gtCancel = function(id){ var b = day && day.list && day.list[id]; if (b && confirm('取消 ' + b.name + ' 的預約嗎？')) call({ op: 'cancel', id: id }) };
 window.gtAdd = async function(i){
   if (busy) return;
   var val = function(k){ return $('gt-' + k + i).value.trim() };
   var x = { name: val('name'), phone: val('phone'), course: val('course'), people: Number(val('people')) };
   if (!x.name || !(x.people >= 1)) { alert('請填姓名和人數'); return }
-  var cap = day.cap ? day.cap['s' + i] : null;
+  var cap = capOf(i);
   var n = Object.values(day.list || {}).reduce(function(a, b){ return a + (!b.cancelledAt && b.slot === i ? +b.people : 0) }, 0);
-  if (cap != null && n + x.people > cap && !confirm('這個時段名額 ' + cap + ' 位，加了會變 ' + (n + x.people) + ' 位。仍要加入嗎？')) return;
+  if (n + x.people > cap && !confirm('這個時段名額 ' + cap + ' 位，加了會變 ' + (n + x.people) + ' 位。仍要加入嗎？')) return;
   busy = true; try { await call({ op: 'add', slot: i, booking: x }) } finally { busy = false }
 };
 
