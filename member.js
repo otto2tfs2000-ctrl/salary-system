@@ -108,10 +108,26 @@ async function mbLoad(force){
                gifts: m.gifts || null,   /* 🎁 贈送金（另外記，不在 ledger 裡），算法在 booking.js bkGiftInfo */
                islandOk: !!m.islandOk,
                expiry: m.expiry || '', expiryAt: m.expiryAt || '', pause: m.pause || null, extUsed: +m.extUsed || 0,
-               archived: m.archived || null };
+               archived: m.archived || null, store: m.store || '' };
     });
   } catch(e) { mbList = []; }
   mbLoading = false;
+}
+
+/* 店別（2026-12-10）：members/{phone}/store＝flagship／guotu／both，沒填一律當旗艦店。
+   只是「這位是哪一店的客人」，跨店上課不受限制。 */
+var mbStoreFilter = 'all';
+var MB_STORE = { flagship:'旗艦店', guotu:'國圖店', both:'兩店都是' };
+function mbStoreOf(m){ return MB_STORE[m.store] ? m.store : 'flagship' }
+function mbInStore(m){
+  return mbStoreFilter === 'all' || mbStoreOf(m) === 'both' || mbStoreOf(m) === mbStoreFilter;
+}
+function mbSetStore(v){ mbStoreFilter = v; renderMember(); }
+function mbStoreSelect(id, cur){
+  return '<div class="fg" style="margin-bottom:12px"><label>所屬店</label><select id="' + id + '">' +
+    Object.keys(MB_STORE).map(function(k){
+      return '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + MB_STORE[k] + '</option>';
+    }).join('') + '</select></div>';
 }
 
 function mbFind(q){
@@ -124,7 +140,7 @@ function mbFind(q){
     if (m.archived && mbNorm(m.phone) !== digits) return false;
     return (digits.length >= 3 && mbNorm(m.phone).indexOf(digits) >= 0) ||
            (m.name && m.name.indexOf(s) >= 0);
-  }).slice(0, 20);
+  }).filter(mbInStore).slice(0, 20);
 }
 
 /* ledger 加總，回傳 {points, sessions, bonus, voucher} */
@@ -299,11 +315,12 @@ function mbPauseOn(m){
 }
 /* 名字旁邊的小標籤：暫停中／已過期 */
 function mbStateChips(m){
+  var st = mbStoreOf(m) === 'flagship' ? '' : ' <span class="badge b-gray">' + MB_STORE[mbStoreOf(m)] + '</span>';
   var h = '';
   if (mbPauseOn(m)) h += ' <span style="font-size:var(--fs-xs);background:#E4E9F2;color:#3D5A80;padding:1px 7px;border-radius:99px;white-space:nowrap">⏸ 暫停中・到 ' + m.pause.until.slice(5).replace('-', '/') + '</span>';
   var e = mbExpEff(m);
   if (e.date && e.date < mbTktToday()) h += ' <span style="font-size:var(--fs-xs);background:#C9453B;color:#fff;padding:1px 7px;border-radius:99px;white-space:nowrap">已過期 ' + e.date + '</span>';
-  return h;
+  return st + h;
 }
 /* 明細上方那一行期限說明 */
 function mbExpLine(m){
@@ -437,7 +454,7 @@ function mbSwitch(t){ mbTab = t; mbOpenPhone = null; renderMember(); }
 
 /* ── 會員查詢 ──────────────────────────────────────────── */
 function mbMembersHtml(){
-  var s = mbStats();
+  var s = mbStatsStore();
   var money = function(n){ return '$' + Math.round(n).toLocaleString() };
   var delta = function(now, prev, isMoney){
     if (!prev) return '<span class="muted" style="font-size:var(--fs-xs)">上月 ' + (isMoney ? money(prev) : prev) + '</span>';
@@ -470,6 +487,13 @@ function mbMembersHtml(){
        '<button class="btn btn-outline btn-sm" onclick="mbLoad(1).then(renderMember)">重新讀取</button>' +
        '<button class="btn btn-gold btn-sm" onclick="mbNewMember()">＋ 新增會員</button>' +
        '</span></div>' +
+       '<div class="store-tabs" style="margin-bottom:10px">' +
+       [['all','全部'], ['flagship','旗艦店'], ['guotu','國圖店']].map(function(x){
+         var keep = mbStoreFilter; mbStoreFilter = x[0];
+         var n = (mbList || []).filter(function(m){ return !m.archived && mbInStore(m) }).length;
+         mbStoreFilter = keep;
+         return '<button class="store-btn' + (keep === x[0] ? ' active' : '') + '" onclick="mbSetStore(\'' + x[0] + '\')">' + x[1] + ' ' + n + '</button>';
+       }).join('') + '</div>' +
        '<input id="mb-search" placeholder="輸入電話或姓名（兩個字以上）" value="' + mbEsc(mbQuery) + '" ' +
        'style="width:100%;background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:8px;font-size:16px;outline:none;font-family:inherit">' +
        '<div id="mb-hits" style="margin-top:10px"></div>' +
@@ -495,6 +519,16 @@ function mbMembersHtml(){
   return h;
 }
 
+function mbStatsStore(){
+  var s = mbStats();
+  ['sleeping','nearlyEmpty','expiring','noExp'].forEach(function(k){
+    s[k] = s[k].filter(function(r){ return mbInStore(r.m) });
+  });
+  s.sleepAmt = s.sleeping.reduce(function(a, r){ return a + Math.max(0, +r.m.points || 0) }, 0);
+  s.noExpPts = s.noExp.reduce(function(a, r){ return a + r.bonus }, 0);
+  return s;
+}
+
 function mbTodoRow(title, sub, n, kind, color){
   return '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;' +
     'padding:13px 0;border-bottom:1px solid var(--border)">' +
@@ -509,7 +543,7 @@ function mbTodoRow(title, sub, n, kind, color){
 
 /* 名單彈窗。點姓名直接開明細，行政不用再回去搜尋一次 */
 function mbShowList(kind){
-  var s = mbStats(), rows, title, note;
+  var s = mbStatsStore(), rows, title, note;
   if (kind === 'sleeping'){
     rows = s.sleeping; title = '餘額還在，超過 90 天沒來';
     note = '依最久沒來排序。這些人的錢已經在我們這裡，回訪成本最低。';
@@ -555,7 +589,7 @@ function mbShowList(kind){
 
 /* 電話一次複製起來，貼到 LINE 群發或簡訊都好用 */
 function mbCopyList(kind){
-  var s = mbStats();
+  var s = mbStatsStore();
   var rows = kind === 'sleeping' ? s.sleeping : (kind === 'expiring' ? s.expiring : kind === 'noexp' ? s.noExp : s.nearlyEmpty);
   var txt = rows.map(function(r){ return r.m.phone + ' ' + (r.m.name || '') }).join('\n');
   if (navigator.clipboard && navigator.clipboard.writeText){
@@ -567,11 +601,13 @@ function mbCopyList(kind){
 function mbDrawHits(){
   var box = document.getElementById('mb-hits');
   if (!box) return;
-  if (!mbQuery || mbQuery.trim().length < 2) {
+  var typed = mbQuery && mbQuery.trim().length >= 2;
+  if (!typed && mbStoreFilter === 'all') {
     box.innerHTML = '<div class="muted" style="font-size:var(--fs-sm);padding:8px 2px">打電話或姓名開始搜尋。電話至少 3 碼，姓名至少 2 個字。</div>';
     return;
   }
-  var r = mbFind(mbQuery);
+  var all = typed ? mbFind(mbQuery) : (mbList || []).filter(function(m){ return !m.archived && mbInStore(m) });
+  var r = all.slice(0, typed ? 20 : 100);
   if (!r.length) {
     box.innerHTML = '<div class="muted" style="font-size:var(--fs-sm);padding:8px 2px">查無此人。' +
       '<button class="btn btn-outline btn-sm" style="margin-left:8px" onclick="mbNewMember()">＋ 新增會員</button></div>';
@@ -593,7 +629,8 @@ function mbDrawHits(){
       '</div></td></tr>';
   });
   h += '</tbody></table>';
-  if (r.length >= 20) h += '<div class="muted" style="font-size:var(--fs-sm);margin-top:6px">只顯示前 20 筆，請再輸入詳細一點</div>';
+  if (!typed && all.length > r.length) h += '<div class="muted" style="font-size:var(--fs-sm);margin-top:6px">只顯示前 100 位，請輸入電話或姓名</div>';
+  if (typed && r.length >= 20) h += '<div class="muted" style="font-size:var(--fs-sm);margin-top:6px">只顯示前 20 筆，請再輸入詳細一點</div>';
   box.innerHTML = h;
 }
 
@@ -992,6 +1029,7 @@ function mbNewMember(){
     '<div class="fg"><label>手機 *</label><input id="mb-n-phone" inputmode="tel" placeholder="09xxxxxxxx"></div>' +
     '<div class="fg"><label>姓名 *</label><input id="mb-n-name" placeholder="客人的稱呼"></div>' +
     '<div class="fg"><label>備註</label><input id="mb-n-note" placeholder="選填，例：從 IG 來的"></div>' +
+    mbStoreSelect('mb-n-store', mbStoreFilter === 'guotu' ? 'guotu' : 'flagship') +
     '<div class="row" style="margin-top:14px;gap:8px">' +
     '<button class="btn" style="flex:1" onclick="mbClose()">取消</button>' +
     '<button class="btn btn-gold" style="flex:2" id="mb-n-ok" onclick="mbSaveMember()">建立會員</button></div>';
@@ -1003,6 +1041,7 @@ async function mbSaveMember(){
   var phone = mbNorm(document.getElementById('mb-n-phone').value);
   var name = document.getElementById('mb-n-name').value.trim();
   var note = document.getElementById('mb-n-note').value.trim();
+  var store = document.getElementById('mb-n-store').value;
   if (!phone || phone.length < 8) { alert('請填正確的手機號碼'); return; }
   if (!name) { alert('請填姓名'); return; }
   if (mbList.some(function(m){ return m.phone === phone })) {
@@ -1011,13 +1050,13 @@ async function mbSaveMember(){
   }
   var btn = document.getElementById('mb-n-ok');
   if (btn) { btn.disabled = true; btn.textContent = '建立中…'; }
-  var rec = { phone: phone, name: name, note: note, createdAt: mbNow(),
+  var rec = { phone: phone, name: name, note: note, store: store, createdAt: mbNow(),
               cache: { points: 0, sessions: 0, bonus: 0 } };
   try {
     await fetch(mbf('/members/' + phone + '.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(rec) });
   } catch(e) { alert('建立失敗：' + e.message); if (btn) { btn.disabled = false; btn.textContent = '建立會員' } return; }
-  mbList.push({ phone: phone, name: name, note: note, points: 0, sessions: 0, bonus: 0,
+  mbList.push({ phone: phone, name: name, note: note, store: store, points: 0, sessions: 0, bonus: 0,
                 ledger: {}, createdAt: rec.createdAt });
   mbClose();
   mbQuery = phone;
@@ -2323,6 +2362,7 @@ function mbEditInfo(phone){
        '<input id="mb-e-name" value="' + mbEsc(m.name || '') + '"></div>';
   h += '<div class="fg" style="margin-bottom:12px"><label>備註</label>' +
        '<input id="mb-e-note" value="' + mbEsc(m.note || '') + '"></div>';
+  h += mbStoreSelect('mb-e-store', mbStoreOf(m));
   /* 會員期限（2026-11-12）：匯入的老會員沒有期限，在這裡手動填 */
   var ee = mbExpEff(m);
   h += '<div class="fg" style="margin-bottom:12px"><label>會員期限（不填＝不設期限）</label>' +
@@ -2358,6 +2398,7 @@ async function mbSaveInfo(phone){
   var np   = mbNorm((document.getElementById('mb-e-phone') || {}).value || '');
   var isl  = !!(document.getElementById('mb-e-isl') || {}).checked;
   name = name.trim(); note = note.trim();
+  var store = (document.getElementById('mb-e-store') || {}).value || mbStoreOf(m);
   var expIn = (document.getElementById('mb-e-exp') || {}).value || '';
   var expOld = mbExpEff(m);
   var expChg = expIn !== (expOld.date || '');
@@ -2391,12 +2432,15 @@ async function mbSaveInfo(phone){
         await fetch(mbf('/members/' + phone + '/islandOk.json'), { method:'PUT',
           headers:{'Content-Type':'application/json'}, body: JSON.stringify(isl ? { by: mbWho(), at: mbNow() } : null) });
       if (expChg) await mbExpWrite(m, expIn, '手動設定');
-      m.name = name; m.note = note; m.islandOk = isl;
+      if (store !== mbStoreOf(m))
+        await fetch(mbf('/members/' + phone + '/store.json'), { method:'PUT',
+          headers:{'Content-Type':'application/json'}, body: JSON.stringify(store) });
+      m.name = name; m.note = note; m.islandOk = isl; m.store = store;
     } else {
       /* 整包搬家：先把原始資料抓下來，改掉 phone，寫到新 key */
       var full = await staffMember(phone);
       if (!full) throw new Error('讀不到原本的會員資料，先不搬家');
-      full.phone = np; full.name = name; full.note = note;
+      full.phone = np; full.name = name; full.note = note; full.store = store;
       if (isl) full.islandOk = full.islandOk || { by: mbWho(), at: mbNow() }; else delete full.islandOk;
       if (expChg){ full.expiry = expIn || null; full.expiryAt = mbNow(); full.expiryBy = mbWho(); }
       full.phoneHistory = (full.phoneHistory || []).concat([
@@ -2417,7 +2461,7 @@ async function mbSaveInfo(phone){
       } catch(e){}
 
       await fetch(mbf('/members/' + phone + '.json'), { method:'DELETE' });
-      m.phone = np; m.name = name; m.note = note;
+      m.phone = np; m.name = name; m.note = note; m.store = store;
       mbOpenPhone = np;
     }
   } catch(e){
