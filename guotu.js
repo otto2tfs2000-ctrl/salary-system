@@ -61,7 +61,7 @@ function draw(){
         return '<div style="' + stat + '"><b style="font-size:var(--fs-xl)">' + x[0] + '</b><div class="muted" style="font-size:var(--fs-sm)">' + x[1] + '</div></div>';
       }).join('') + '</div>';
     SLOTS.forEach(function(t, i){
-      var rows = all.filter(function(b){ return b.slot === i }), n = rows.reduce(function(a, b){ return a + (+b.people || 0) }, 0);
+      var rows = all.filter(function(b){ return b.slot === i || b.slot2 === i }), n = rows.reduce(function(a, b){ return a + (+b.people || 0) }, 0);
       var cap = capOf(i), manual = day.cap && day.cap['s' + i] != null;
       h += '<div class="card" style="margin-bottom:12px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">' +
         '<b>' + t + '</b><span style="display:flex;gap:8px;align-items:center">' +
@@ -109,7 +109,7 @@ window.gtAdd = async function(i){
   var x = { name: val('name'), phone: val('phone'), course: val('course'), people: Number(val('people')) };
   if (!x.name || !(x.people >= 1)) { alert('請填姓名和人數'); return }
   var cap = capOf(i);
-  var n = Object.values(day.list || {}).reduce(function(a, b){ return a + (!b.cancelledAt && b.slot === i ? +b.people : 0) }, 0);
+  var n = Object.values(day.list || {}).reduce(function(a, b){ return a + (!b.cancelledAt && (b.slot === i || b.slot2 === i) ? +b.people : 0) }, 0);
   if (n + x.people > cap && !confirm('這個時段名額 ' + cap + ' 位，加了會變 ' + (n + x.people) + ' 位。仍要加入嗎？')) return;
   busy = true; try { await call({ op: 'add', slot: i, booking: x }) } finally { busy = false }
 };
