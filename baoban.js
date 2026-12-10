@@ -211,6 +211,7 @@ function bbCardHtml(r){
     (locked.length ? '<div class="bb-sub">🔒 已擋線上預約：' + bbEsc(locked.join('、')) + '</div>'
       : bbWants(r) ? '<div class="bb-sub">🔓 線上預約還開著' + (bbCloseAsk(r) === 'no' ? '（選了先不關）' : '（還沒決定要不要關）') + '</div>' : '') +
     (bbFlags(r).length ? '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' + bbFlags(r).map(function(f){ return '<span class="badge ' + f[0] + '">' + bbEsc(f[1]) + '</span>' }).join('') + '</div>' : '') +
+    bbCkLine(r) +
     '</div>';
 }
 function bbListHtml(){
@@ -403,6 +404,7 @@ async function bbSave(){
     if (e._new){ e.by = bbBy(); e.createdAt = now } else { e.updatedBy = bbBy(); e.updatedAt = now }
     /* locked 以雲端為準，別的分頁可能剛改過 */
     try { var fr = await (await fetch(BB_URL + '/groupClasses/' + e.id + '/locked.json')).json(); e.locked = bbArr(fr) } catch (x) {}
+    try { var fc = await (await fetch(BB_URL + '/groupClasses/' + e.id + '/checkout.json')).json(); if (fc) e.checkout = fc; else delete e.checkout } catch (x) {}
     await bbPut(e);                       // 先存資料，擋名額失敗也不會丟掉填的東西
     var msgs = await bbSyncLock(e);
     await bbPut(e);
@@ -416,6 +418,7 @@ async function bbSave(){
 }
 async function bbDelete(){
   var e = bbEdit;
+  if ((bbData[e.id] || {}).checkout) return alert('這筆包班已經核銷了。要刪除的話，請先到「每日填寫」把那筆核銷紀錄刪掉。');
   if (!confirm('刪除「' + (e.org || '這筆包班') + '」？刪了就找不回來。\n只是沒成交的話，改成「取消」比較好，之後還查得到。')) return;
   bbBusy = true;
   try {
@@ -488,7 +491,7 @@ function bbDayHtml(dateStr, isToday, part){
         (r.status === 'talk' ? '・洽談中' : '') +
         '<div style="font-size:13px;color:#6b665e">' + [r.course, r.teacher ? '老師 ' + r.teacher : '', r.venue === 'out' ? (r.place || r.address) : '',
           r.siteContact ? '現場 ' + r.siteContact + ' ' + (r.sitePhone || '') : (r.contact ? '對接 ' + r.contact + ' ' + (r.phone || '') : ''),
-          r.prepMat ? '已備料' : '⚠️ 還沒備料'].filter(Boolean).map(bbEsc).join('・') + '</div>' + bbDayLockLine(r, dateStr) + '</div>';
+          r.prepMat ? '已備料' : '⚠️ 還沒備料'].filter(Boolean).map(bbEsc).join('・') + '</div>' + bbDayLockLine(r, dateStr) + bbCkLine(r) + '</div>';
     }).join('') : '') +
     (up.length ? '<div style="font-weight:700;color:#7A5A12;cursor:pointer;margin-top:' + (on.length ? 10 : 0) + 'px" onclick="bbToggleUp()">' +
       (bbUpOpen ? '▼' : '▶') + ' 🏫 接下來的包班：' + up.length + ' 筆</div>' +
@@ -502,6 +505,132 @@ function bbDayHtml(dateStr, isToday, part){
           (r.status === 'ok' && dt != null && dt <= 7 && !r.prepMat ? '・⚠️ 還沒備料' : '') + '</div></div>';
       }).join('')) : '') +
     '</div>';
+}
+
+/* ══ 包班核銷 ══
+   寫一筆 otto2-2026/deductions/{包班id}：固定用包班 id 當 key，重按或修正都是覆蓋同一筆，不會變兩筆。
+   拿講師費的老師不另算人次獎金（老闆定的），人次只平分給「沒領講師費」的老師。
+   實收金額以業績系統為準，這裡不寫收款紀錄，避免現金流算兩次。 */
+var BB_ROLE = { master:['主教', 2000], assist:['助教', 1500], junior:['小老師', 1000], none:['不領講師費（算人次）', 0] };
+var BB_WAYS = { cash:'現金', linepay:'LINE Pay', card:'刷卡', transfer:'匯款' };
+var bbCk = null;
+
+function bbCkLine(r){
+  var c = r.checkout;
+  if (!c && !((r.status === 'ok' || r.status === 'done') && r.date && r.date <= bbToday())) return '';
+  return '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px">' +
+    (c ? '<span class="badge b-green">已核銷</span><span style="font-size:13px">' + c.people + ' 位・' + bbMoney(c.total) + '</span>' : '') +
+    '<button type="button" class="btn btn-sm ' + (c ? 'btn-outline' : 'btn-gold') + '" onclick="event.stopPropagation();bbCheckout(\'' + bbEsc(r.id) + '\')">' + (c ? '修正核銷' : '核銷') + '</button></div>';
+}
+function bbCkTeachers(){ return getTeachers(bbPlace(bbCk.r) === 'guotu' ? 'guotu' : 'flagship') }
+function bbCkFee(name, role){
+  var t = bbCkTeachers().filter(function(x){ return x.name === name })[0];
+  var rate = t && t.lecRate !== undefined && t.lecRate !== '' ? parseFloat(t.lecRate) : 1;   // 跟薪資 calcSalary 同一套
+  return Math.round(BB_ROLE[role][1] * rate);
+}
+function bbCheckout(id){
+  var r = bbData && bbData[id]; if (!r) return;
+  var c = r.checkout || null;
+  var prevPaid = Math.max(0, bbNum(r.paid) - (c ? bbNum(c.received) : 0));
+  var total = c ? c.total : bbNum(r.total);
+  bbCk = { r:r, prevPaid:prevPaid, lecs: c ? bbArr(c.lecs).map(function(l){ return Object.assign({}, l) }) : [{ name:'', role:'master', fee:0, pay:'salary' }] };
+  var m = document.getElementById('bbMask');
+  if (!m){ m = document.createElement('div'); m.id = 'bbMask'; m.className = 'bk-mask'; document.body.appendChild(m) }
+  function f(id2, label, v){ return '<div class="bk-f"><label>' + label + '</label><input id="' + id2 + '" inputmode="numeric" value="' + bbEsc(v) + '"></div>' }
+  m.innerHTML = '<div class="bk-sheet"><h3>' + (c ? '修正' : '') + '包班核銷</h3>' +
+    '<div class="bk-sh2">' + bbEsc(bbMd(r.date) + ' ' + (r.org || '') + '・' + (r.course || '')) + '</div>' +
+    '<div class="bk-f2">' + f('bbk-a', '實到大人', c ? c.adults : bbNum(r.adults)) + f('bbk-k', '實到小孩', c ? c.kids : bbNum(r.kids)) + '</div>' +
+    f('bbk-total', '整場金額（算當天營收）', total) +
+    '<div class="bk-f2">' + f('bbk-recv', '今天收到', c ? c.received : Math.max(0, total - prevPaid)) +
+      '<div class="bk-f"><label>付款方式</label><select id="bbk-way">' + Object.keys(BB_WAYS).map(function(k){
+        return '<option value="' + k + '"' + (c && c.way === k ? ' selected' : '') + '>' + BB_WAYS[k] + '</option>' }).join('') + '</select></div></div>' +
+    '<div style="font-size:13px;color:#948e83;margin:-6px 0 12px">之前已收 ' + bbMoney(prevPaid) + (r.teacher ? '・預排老師：' + bbEsc(r.teacher) : '') + '</div>' +
+    '<div class="bk-f"><label>老師</label><div id="bbk-lecs"></div><button type="button" class="btn btn-outline btn-sm" id="bbk-add">＋ 加一位老師</button></div>' +
+    '<div style="display:flex;gap:10px;margin-top:16px"><button type="button" class="btn btn-outline" id="bbk-x">取消</button>' +
+    '<button type="button" class="btn btn-gold" id="bbk-ok" style="flex:1">' + (c ? '確認修正' : '確認核銷') + '</button></div></div>';
+  m.classList.add('on');
+  document.getElementById('bbk-x').onclick = function(){ m.classList.remove('on') };
+  document.getElementById('bbk-add').onclick = function(){ bbCk.lecs.push({ name:'', role:'assist', fee:0, pay:'salary' }); bbCkDraw() };
+  document.getElementById('bbk-ok').onclick = bbCkSave;
+  bbCkDraw();
+}
+function bbCkDraw(){
+  var box = document.getElementById('bbk-lecs'), known = bbCkTeachers().map(function(t){ return t.name });
+  box.innerHTML = bbCk.lecs.map(function(l, i){
+    var other = l.other || (l.name && known.indexOf(l.name) < 0);
+    if (other) l.pay = 'cash';                       // 外聘不在薪資名單，只能付現
+    if (l.role === 'none') l.fee = 0;
+    else if (l.pay === 'salary') l.fee = bbCkFee(l.name, l.role);   // 併薪水的金額由薪資算法決定，不給改
+    else if (!l.fee) l.fee = bbCkFee(l.name, l.role);
+    function opts(list, cur){ return list.map(function(o){ return '<option value="' + bbEsc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + bbEsc(o[1]) + '</option>' }).join('') }
+    return '<div data-i="' + i + '" style="border:1px solid #e2ddd2;border-radius:10px;padding:10px;margin-bottom:8px">' +
+      '<div class="bk-f2"><div class="bk-f" style="margin-bottom:8px"><select data-k="name">' +
+        opts([['', '選老師']].concat(known.map(function(n){ return [n, n] }), [['__o', '外聘（自己填）']]), other ? '__o' : l.name) + '</select></div>' +
+      '<div class="bk-f" style="margin-bottom:8px"><select data-k="role">' + opts(Object.keys(BB_ROLE).map(function(k){ return [k, BB_ROLE[k][0]] }), l.role) + '</select></div></div>' +
+      (other ? '<div class="bk-f" style="margin-bottom:8px"><input data-k="oname" placeholder="外聘老師姓名" value="' + bbEsc(l.name) + '"></div>' : '') +
+      (l.role === 'none' ? '' : '<div class="bk-f2"><div class="bk-f" style="margin-bottom:0"><select data-k="pay">' +
+        opts(other ? [['cash', '當場現金']] : [['salary', '併薪水'], ['cash', '當場現金']], l.pay) + '</select></div>' +
+        '<div class="bk-f" style="margin-bottom:0"><input data-k="fee" inputmode="numeric" value="' + l.fee + '"' + (l.pay === 'salary' ? ' disabled' : '') + '></div></div>') +
+      (bbCk.lecs.length > 1 ? '<button type="button" class="btn btn-del btn-sm" data-del style="margin-top:8px">移除</button>' : '') + '</div>';
+  }).join('');
+  [].forEach.call(box.children, function(row){
+    var i = +row.dataset.i, l = bbCk.lecs[i];
+    [].forEach.call(row.querySelectorAll('[data-k]'), function(x){
+      var k = x.dataset.k;
+      if (k === 'oname') x.oninput = function(){ l.name = x.value.trim() };
+      else if (k === 'fee') x.oninput = function(){ l.fee = bbNum(x.value) };
+      else x.onchange = function(){
+        if (k === 'name'){ l.other = x.value === '__o'; l.name = l.other ? '' : x.value; l.pay = l.other ? 'cash' : 'salary'; l.fee = 0 }
+        else { l[k] = x.value; l.fee = 0 }
+        bbCkDraw();
+      };
+    });
+    var d = row.querySelector('[data-del]'); if (d) d.onclick = function(){ bbCk.lecs.splice(i, 1); bbCkDraw() };
+  });
+}
+async function bbCkSave(){
+  if (bbBusy) return;
+  var r = bbCk.r, v = function(id){ return bbNum(document.getElementById(id).value) };
+  var adults = v('bbk-a'), kids = v('bbk-k'), total = v('bbk-total'), received = v('bbk-recv'), way = document.getElementById('bbk-way').value;
+  var lecs = bbCk.lecs.map(function(l){ return { name:l.name, role:l.role, fee:l.role === 'none' ? 0 : l.fee, pay:l.role === 'none' ? '' : l.pay } });
+  if (!(adults + kids > 0)) return alert('請填實到人數');
+  if (lecs.some(function(l){ return !l.name })) return alert('有老師還沒選（或外聘沒填姓名）');
+  if (lecs.some(function(l){ return lecs.filter(function(o){ return o.name === l.name }).length > 1 })) return alert('同一位老師填了兩次');
+  if (!total && !confirm('整場金額是 $0，當天不會記營收。確定？')) return;
+  var btn = document.getElementById('bbk-ok'); bbBusy = true; btn.disabled = true; btn.textContent = '處理中…';
+  try {
+    var now = new Date().toISOString(), date = bbSlash(r.date), people = adults + kids;
+    var known = bbCkTeachers().map(function(t){ return t.name });
+    var teachers = lecs.filter(function(l){ return l.role === 'none' && known.indexOf(l.name) >= 0 }).map(function(l){ return l.name });
+    var byWay = {}; if (received) byWay[way] = received;
+    var log = { source:'baoban', bbId:r.id, date:date, month:+r.date.slice(5, 7), day:+r.date.slice(8, 10),
+      dept:bbPlace(r) === 'guotu' ? '國圖' : '4F', out:r.venue === 'out',
+      customer:'🏫 ' + (r.org || '包班'), phone:r.phone || '', people:people, adults:adults, kids:kids,
+      teacher:lecs.map(function(l){ return l.name }).join('、'), teachers:teachers, lecs:lecs,
+      total:total, courseAmt:total, courseRev:total, coursePay:way, byWay:byWay,
+      depositAmt:bbCk.prevPaid, depositWay:r.payWay || '', addons:[],
+      items:r.course || '包班', courses:[{ name:r.course || '包班', spec:'包班', qty:people }],
+      by:bbBy(), at:now, voided:false };
+    var res = await fetch(BB_URL + '/deductions/' + r.id + '.json', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(log) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    var patch = { status:'done', paid:bbCk.prevPaid + received,
+      checkout:{ adults:adults, kids:kids, people:people, total:total, received:received, way:way, lecs:lecs, by:log.by, at:now } };
+    res = await fetch(BB_URL + '/groupClasses/' + r.id + '.json', { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(patch) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    Object.assign(r, patch);
+    document.getElementById('bbMask').classList.remove('on');
+    try {   // 資料已經寫好了，畫面重整出錯不能報成「核銷失敗」
+      Object.keys(dedCache).forEach(function(k){ delete dedCache[k] });
+      if (log.dept === '4F') await recalcDayRevenue(date);   // 那天營收存過的話跟著重算
+      if (window.bkBbApi) window.bkBbApi.render();
+      if (document.getElementById('tab-baoban').classList.contains('active')) renderBaoban();
+      if (document.getElementById('ded-box')) renderDayForm();
+    } catch (x) { console.error(x) }
+    alert('已核銷。\n併薪水的講師費和人次，到「每日填寫」按「新增本次紀錄」才會進薪資。' +
+      (received ? '\n今天收的 ' + bbMoney(received) + ' 記得登到業績系統。' : ''));
+  } catch (x) {
+    alert('核銷失敗：' + x.message + '\n請檢查網路後再按一次（重按不會變兩筆）。');
+  } finally { bbBusy = false; btn.disabled = false; btn.textContent = '確認核銷' }
 }
 
 /* 開頁先讀一次，今日排課才畫得出包班；之後每 5 分鐘更新 */

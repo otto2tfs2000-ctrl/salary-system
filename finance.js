@@ -103,7 +103,9 @@ async function fnLoad(force){
   try{
     var a=await (await fetch(fnf("/deductions.json"))).json();
     fnDed=[]; Object.keys(a||{}).forEach(function(k){
-      var v=a[k]; if(!v||v.voided)return; fnDed.push(v) });
+      var v=a[k]; if(!v||v.voided)return;
+      if(v.source==="baoban"&&v.dept==="國圖")return;   /* 這份報表只看旗艦 */
+      fnDed.push(v) });
   }catch(e){ fnDed=[]; fnErr+="核銷紀錄讀取失敗："+e.message+"　" }
   try{
     var b=await (await fetch(fnf("/deposits.json"))).json();
