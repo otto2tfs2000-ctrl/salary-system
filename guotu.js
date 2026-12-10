@@ -48,6 +48,18 @@ function draw(){
     if (wd === 0 || wd === 1) h += '<div class="muted" style="margin-bottom:10px">國圖店週二到週六上課，這天原則上公休。</div>';
     var all = Object.keys(day.list || {}).map(function(k){ return Object.assign({ id: k }, day.list[k]) })
       .filter(function(b){ return !b.cancelledAt }).sort(function(a, b){ return String(a.at).localeCompare(String(b.at)) });
+    var stat = 'background:var(--bg2,#fff);border:1px solid var(--border);border-radius:14px;padding:10px;text-align:center';
+    h += '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px">' +
+      [['am', '上午老師'], ['pm', '下午老師']].map(function(p){
+        var v = teachers(p[0]), set = day.teachers && day.teachers[p[0]] != null;
+        var btn = function(d, sign, word){ return '<button class="btn btn-outline" style="width:44px;min-height:44px;padding:0;flex:none" aria-label="' + p[1] + word + '一位" onclick="gtTeachers(\'' + p[0] + '\',' + d + ')">' + sign + '</button>' };
+        return '<div style="' + stat + '"><div style="display:flex;justify-content:center;align-items:center;gap:6px">' + btn(-1, '−', '減') +
+          '<b style="font-size:var(--fs-xl);min-width:1.5em">' + v + '</b>' + btn(1, '＋', '加') + '</div>' +
+          '<div class="muted" style="font-size:var(--fs-sm)">' + p[1] + (set ? '' : '・預設') + '</div></div>';
+      }).join('') +
+      [[all.length, '預約組數'], [all.reduce(function(a, b){ return a + (+b.people || 0) }, 0), '總人數']].map(function(x){
+        return '<div style="' + stat + '"><b style="font-size:var(--fs-xl)">' + x[0] + '</b><div class="muted" style="font-size:var(--fs-sm)">' + x[1] + '</div></div>';
+      }).join('') + '</div>';
     SLOTS.forEach(function(t, i){
       var rows = all.filter(function(b){ return b.slot === i }), n = rows.reduce(function(a, b){ return a + (+b.people || 0) }, 0);
       var cap = day.cap ? day.cap['s' + i] : undefined, set = cap !== undefined && cap !== null;
@@ -72,6 +84,15 @@ function draw(){
   }
   el.innerHTML = h;
 }
+
+/* 沒填過就當 1 位 */
+function teachers(half){ var v = day && day.teachers ? day.teachers[half] : null; return v == null ? 1 : +v }
+window.gtTeachers = async function(half, d){
+  if (busy || !day) return;
+  var n = Math.max(0, Math.min(10, teachers(half) + d));
+  if (n === teachers(half)) return;
+  busy = true; try { await call({ op: 'teachers', half: half, n: n }) } finally { busy = false }
+};
 
 window.gtReload = load;
 window.gtDate = function(v){ if (v) { date = v; load() } };
