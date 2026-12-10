@@ -3267,7 +3267,7 @@ function bkSeatSplitOpen(id,slk2){
   document.querySelectorAll(".bk-split-n").forEach(function(el){ el.oninput=sumNow });
   var xBtn=document.getElementById("bkSplitX"); if(xBtn)xBtn.onclick=bkClose;
   var clearBtn=document.getElementById("bkSplitClear");
-  if(clearBtn)clearBtn.onclick=async function(){ await bkSeatSplitClear(id); bkClose(); bkSeatRefresh(slk2) };
+  if(clearBtn)clearBtn.onclick=async function(){ bkSeatPin(slk2,id); await bkSeatSplitClear(id); bkClose(); bkSeatRefresh(slk2) };
   document.getElementById("bkSplitSave").onclick=async function(){
     var s=sumNow();
     if(s!==total){ alert("總和要等於 "+total+" 人，目前是 "+s+"，請調整後再存。"); return }
@@ -3275,6 +3275,7 @@ function bkSeatSplitOpen(id,slk2){
     document.querySelectorAll(".bk-split-n").forEach(function(el){
       var n=+el.value||0; if(n>0)split[el.dataset.area]=n;
     });
+    bkSeatPin(slk2,id);
     await bkSeatSplitSave(id,split);
     bkClose(); bkSeatRefresh(slk2);
   };
@@ -3287,6 +3288,7 @@ function bkSeatSplitOpen(id,slk2){
    都是同一套行為，沒有觸控手勢辨識、沒有 pointer capture，不會有
    「這台裝置不支援」的問題。 */
 var bkSeatPicked=null; // 目前選取、準備搬動的預約 id
+var bkSeatFrom=null;   // 是從哪一區點的（拆開坐的組，只搬點到的那一份）
 /* 座位表明細展開狀態，key 是 日期|時段。預設收合（false）：只看得到每區的
    人數（吧台 3/7 這種），不會被每張卡片的姓名、課程細節塞滿畫面。
    只是要掃一眼哪一區還有空位時很好用，需要看是誰、要不要拖位子的時候，
@@ -3317,7 +3319,7 @@ function bkSeatBoardHtml(dsNow,sl,g){
           var b=x.b, ppl=x.n;
           var totalPpl=bkSeatPpl(b);
           var isSplit=totalPpl!==ppl||b.seatSplit;
-          var picked=bkSeatPicked===b.id;
+          var picked=bkSeatPicked===b.id&&(!b.seatSplit||bkSeatFrom===a.k);
           return '<div class="bk-seat-chip'+(picked?" picked":"")+(isSplit?" split":"")+'" data-bid="'+esc(b.id)+'">'+
             '<span class="bk-seat-split" data-bid="'+esc(b.id)+'" title="拆分座位">✂️</span>'+
             esc(b.customer&&b.customer.name||"—")+
@@ -3330,7 +3332,7 @@ function bkSeatBoardHtml(dsNow,sl,g){
         '</div>';
     }).join("")+
     '<div class="bk-seat-note">'+(bkSeatPicked
-      ?'已選取，點要搬去的區塊完成搬移（會取消拆位），或點同一張卡片取消。'
+      ?'已選取，點要搬去的區塊完成搬移（拆開坐的只搬點到的那幾位），或點同一張卡片取消。'
       :'點一下卡片，再點要搬去的區塊，就能整組換位子；點卡片上的✂️可以把同一組人拆到不同區坐。')+'</div>'+
     '</div>';
 }
@@ -3346,18 +3348,45 @@ function bkSeatRefresh(slk2){
   var i=slk2.indexOf("|"), dsNow=slk2.slice(0,i), sl=slk2.slice(i+1);
   var board=document.querySelector('.bk-seat[data-slk2="'+CSS.escape(slk2)+'"]');
   if(!board)return bkRender();
-  var g=bkList.filter(function(b){
-    return sl==="其他"
-      ? (!bkBase(b.slot)&&SLOTS.indexOf(b.slot)<0&&b.slot!==EVE_SLOT)
-      : bkHitsSlot(b,sl) });
+  var g=bkSeatGroup(sl);
   var tmp=document.createElement("div"); tmp.innerHTML=bkSeatBoardHtml(dsNow,sl,g);
   var newBoard=tmp.firstChild;
   board.replaceWith(newBoard);
   bkSeatBind(newBoard);
 }
+function bkSeatGroup(sl){
+  return bkList.filter(function(b){
+    return sl==="其他"
+      ? (!bkBase(b.slot)&&SLOTS.indexOf(b.slot)<0&&b.slot!==EVE_SLOT)
+      : bkHitsSlot(b,sl) });
+}
+/* 手動動任何一組之前，先把同時段其他「自動排」的組釘在現在畫面上的位子。
+   不釘的話每次重畫都重新自動排，搬一個人、其他人跟著跳。（「重新自動排」可以解除） */
+function bkSeatPin(slk2,skipId){
+  if(!slk2)return;
+  var i=slk2.indexOf("|"), d=slk2.slice(0,i), sl=slk2.slice(i+1);
+  var g=bkSeatGroup(sl);
+  var r=bkSeatAssign(g,bkSeatAreasFrom(bkSeatCfg(d,sl)));
+  g.forEach(function(b){
+    var p=r.placements[b.id];
+    if(b.id===skipId||!p||p.length!==1||b.seatSplit||b.seatArea===p[0].area)return;
+    bkSeatSet(b.id,p[0].area);
+  });
+}
 function bkSeatMove(id,area,slk2){
+  var from=bkSeatFrom;
   bkSeatPicked=null;
-  bkSeatSet(id,area); /* 不等網路存檔完成，本地資料已經先改好了，畫面立刻更新 */
+  var b=bkList.filter(function(x){return x.id===id})[0];
+  var part=b&&b.seatSplit&&+b.seatSplit[from]||0;
+  if(!(part&&area===from)){
+    bkSeatPin(slk2,id);
+    /* 不等網路存檔完成，本地資料已經先改好了，畫面立刻更新 */
+    if(part){
+      var split=Object.assign({},b.seatSplit);
+      split[area]=(+split[area]||0)+part; delete split[from];
+      bkSeatSplitSave(id,split);
+    }else bkSeatSet(id,area);
+  }
   bkSeatRefresh(slk2);
 }
 function bkSeatManual(d,sl){
@@ -3419,8 +3448,9 @@ function bkSeatBind(root){
       e.stopPropagation();
       if(e.target.closest(".bk-seat-split"))return; /* ✂️ 自己的 onclick 已經處理過 */
       var id=chip.dataset.bid, slk2=bkSeatBoardKey(chip);
-      if(bkSeatPicked===id){ bkSeatPicked=null; bkSeatRefresh(slk2); return } /* 再點一次＝取消 */
-      if(!bkSeatPicked){ bkSeatPicked=id; bkSeatRefresh(slk2); return } /* 第一次點＝選取 */
+      var at=chip.closest(".bk-seat-col").dataset.area;
+      if(bkSeatPicked===id&&bkSeatFrom===at){ bkSeatPicked=null; bkSeatRefresh(slk2); return } /* 再點一次＝取消 */
+      if(!bkSeatPicked){ bkSeatPicked=id; bkSeatFrom=at; bkSeatRefresh(slk2); return } /* 第一次點＝選取 */
       /* 已經選好一張要搬的了，這次點到別張卡片＝搬去這張卡片所在的區 */
       var col=chip.closest(".bk-seat-col");
       if(col&&col.dataset.area)bkSeatMove(bkSeatPicked,col.dataset.area,slk2);
