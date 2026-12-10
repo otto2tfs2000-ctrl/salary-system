@@ -1511,7 +1511,7 @@ function bkTilesHtml(dsNow){
 }
 
 function bkMemoView(url){
-  bkSheet('<h3>作品照片</h3><img src="'+esc(url)+'" alt="作品照片" style="width:100%;border-radius:10px;display:block">'+
+  bkSheet('<h3>照片</h3><img src="'+esc(url)+'" alt="照片" style="width:100%;border-radius:10px;display:block">'+
     '<div class="bk-act"><button class="bk-cancel" id="mmVX">關閉</button></div>');
   document.getElementById("mmVX").onclick=bkClose;
 }
@@ -3561,6 +3561,9 @@ function bkCard(b){
     '<div class="bk-sub">'+esc(b.customer&&b.customer.phone||"")+(items?"　"+items:"")+
       (b.createdBy?'　<span class="bk-cap">'+esc(b.createdBy)+' 登記</span>':'')+'</div>'+
     (b.customer&&b.customer.note?'<div class="bk-note">備註：'+esc(b.customer.note)+'</div>':'')+
+    (b.refImages&&b.refImages.length?'<div class="bk-note" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">想畫的圖'+
+      b.refImages.map(function(u){ return '<img src="'+esc(bkMemoThumb(u))+'" data-mmv="'+esc(u)+'" alt="想畫的圖" loading="lazy" style="width:56px;height:56px;object-fit:cover;border-radius:8px;cursor:pointer">' }).join("")+
+      '</div>':'')+
     (b.fixed&&b.attend==="no"&&!c?'<div class="bk-warn">固定時段沒事先取消、未到：請按「核銷」扣 '+
       (+b.fixed.pts||FIXED_PTS)+' 點</div>':'')+
     bkMemoHtml(b)+
@@ -4988,6 +4991,9 @@ async function bkManual(editId,repeatId,holdId){
      '<div class="bk-left">選課程後自動帶入，不選也能直接手打</div></div>'+
    '<div class="bk-f"><label>備註</label><textarea id="mNote" rows="2" placeholder="例：想畫自己的貓">'+
        esc(tmpl&&tmpl.customer&&tmpl.customer.note||"")+'</textarea></div>'+
+   '<div class="bk-f"><label>🖼 客人想畫的圖（選填，最多 3 張）</label>'+
+     '<input type="file" id="mRefInput" accept="image/*" multiple style="font-size:13px">'+
+     '<div id="mRefList" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"></div></div>'+
    '<div class="bk-f" id="mNotifyBox"></div>'+
    '<div class="bk-act"><button class="bk-cancel" id="mX">取消</button>'+
      '<button class="bk-save" id="mOK">'+(eb?"儲存修改":"登記")+'</button>'+
@@ -4996,6 +5002,30 @@ async function bkManual(editId,repeatId,holdId){
      (eb||hd?"":'<button class="bk-save bk-save-gold" id="mOKDep">登記＋收訂金</button>')+
      '</div>');
   document.getElementById("mX").onclick=bkClose;
+  /* 參考圖：refKeep＝這筆原本就有的網址，refNew＝這次新選的；預約存好才上傳 */
+  var refKeep=(eb&&eb.refImages||[]).slice(), refNew=[], refDirty=false;
+  function refDraw(){
+    var box=document.getElementById("mRefList"); if(!box)return;
+    box.innerHTML=refKeep.concat(refNew).map(function(u,i){
+      return '<span style="position:relative;display:inline-block">'+
+        '<img src="'+esc(bkMemoThumb(u))+'" alt="參考圖" style="width:72px;height:72px;object-fit:cover;border-radius:8px;display:block">'+
+        '<button type="button" data-refx="'+i+'" aria-label="移除這張圖" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:0;background:#333;color:#fff">×</button></span>';
+    }).join("");
+    box.querySelectorAll("[data-refx]").forEach(function(el){ el.onclick=function(){
+      var i=+el.dataset.refx;
+      if(i<refKeep.length)refKeep.splice(i,1); else refNew.splice(i-refKeep.length,1);
+      refDirty=true; refDraw();
+    } });
+  }
+  refDraw();
+  document.getElementById("mRefInput").onchange=async function(){
+    var files=Array.prototype.slice.call(this.files); this.value="";
+    for(var i=0;i<files.length;i++){
+      if(refKeep.length+refNew.length>=3){ alert("最多 3 張"); break }
+      try{ refNew.push(await shipCompress(files[i])); refDirty=true }catch(e){ alert(e.message) }
+    }
+    refDraw();
+  };
   var picked=null, pickedUid=null;
 
   /* 時段：可複選。有人一畫就是一整天，三個時段都要佔。 */
@@ -5875,6 +5905,14 @@ async function bkManual(editId,repeatId,holdId){
                   "補完再把上面「待約訂金」那筆按「修改」→「作廢」，不然現金流會重複算。");
           }
         }
+      }
+      var refId=eb?editId:newId;
+      if(refDirty&&refId){
+        btn.textContent="圖片上傳中…";
+        try{
+          var rj=await staffApi("/staff/refimg",{bookingId:refId,keep:refKeep,images:refNew});
+          if(!rj||!rj.ok)throw new Error((rj&&rj.error)||"沒有存成功");
+        }catch(refErr){ alert("預約已經存好，但圖片沒有傳上去（"+refErr.message+"）。\n請在這筆預約按「修改」再放一次。") }
       }
       /* 固定時段後面幾週。第一筆已經存好了，後面失敗只警告，不當成整筆失敗 */
       var fxFail=[];
