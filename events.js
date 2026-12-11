@@ -208,6 +208,7 @@ function evTripHtml(t, L){
     evRow('完整地址', evInp('ev-t-addr', t.addr, 'text', 360, '例：408臺中市南屯區三厝里永春東七路758號'), '會自動變成「開啟導航」按鈕') +
     evRow('Dress Code', evInp('ev-t-dress', t.dress, 'text', 220, '例：花漾穿搭') + '<div style="margin-top:6px">' + evTa('ev-t-dressnote', t.dressNote, 3, '例：以「花」為主題搭配服裝…下身請搭配深色服裝') + '</div>') +
     evRow('當晚活動', '<div id="ev-items">' + items.map(evItemRow).join('') + '</div><button type="button" class="btn btn-outline btn-sm" onclick="evItemAdd()">＋ 再加一項</button>', '左邊標題、右邊一句說明；↑ 調順序') +
+    evRow('主餐截止日', evInp('ev-t-mealby', t.mealBy, 'date', 170), '家長可以在行前資訊裡自己點主餐（選項用座位表那邊設定的主餐），這天晚上 12 點後就不能改，要改請私訊小編。空白＝一直可以改') +
     evRow('溫馨提醒', evTa('ev-t-note', t.note, 3, '例：請於18:00起入場報到，預留時間拍照、交流')) +
     evRow('結語', evTa('ev-t-outro', t.outro, 3, '例：這一晚，沒有畫布的限制…五年了，再坐到一起。')) +
     '<button type="button" class="btn btn-outline btn-sm" onclick="evTripPreview()">👀 預覽家長看到的樣子</button>' +
@@ -215,7 +216,7 @@ function evTripHtml(t, L){
 function evTripRead(){
   var v = function(id){ var el = document.getElementById(id); return el ? el.value.trim() : '' };
   var items = [].map.call(document.querySelectorAll('#ev-items .ev-ti'), function(r){ return { t: r.querySelector('.ev-ti-t').value.trim(), d: r.querySelector('.ev-ti-d').value.trim() } }).filter(function(i){ return i.t });
-  return { checkin: v('ev-t-checkin'), seated: v('ev-t-seated'), addr: v('ev-t-addr'), dress: v('ev-t-dress'), dressNote: v('ev-t-dressnote'), items: items, note: v('ev-t-note'), outro: v('ev-t-outro') };
+  return { checkin: v('ev-t-checkin'), seated: v('ev-t-seated'), addr: v('ev-t-addr'), dress: v('ev-t-dress'), dressNote: v('ev-t-dressnote'), items: items, note: v('ev-t-note'), outro: v('ev-t-outro'), mealBy: v('ev-t-mealby') };
 }
 /* 預覽：手機寬度，假資料「王小明・2 位・第 3 桌」只是示意；家長端正式頁（第二步）照這個樣子做 */
 function evTripPreview(){
