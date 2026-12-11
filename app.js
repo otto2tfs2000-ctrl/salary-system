@@ -495,15 +495,22 @@ function migratePlanDedupReset() {
   save();
 }
 
-// ── 2026-12-11 新方案：6800 七堂（選圖繪畫／無限創作），不送金幣（低於黃金扭蛋最低一級）、不送紅利
+// ── 2026-12-11 新方案：6800 兩種，都不送金幣（低於黃金扭蛋最低一級）、不送紅利
+//    選圖繪畫 7 堂、創作課程 5 堂。第一版誤合成一個「選圖／創作 7 堂」，這裡改名並補上 5 堂那個
 // 只補一次；之後在「方案設定」改或停用都不會被加回來
 function addPlan7Sessions() {
-  if (S.__plan7SesVer) return;
+  if (S.__plan7SesVer >= 2) return;
   S.plans = S.plans || [];
-  var p = { name:'選圖／創作 7 堂', price:6800, points:0, bonusPoints:0, sessions:7, months:5, newBonus:0, renewBonus:0, voucher:0, gift:'', active:true, createdAt:new Date().toISOString() };
-  if (typeof mbEnsurePlanId === 'function') mbEnsurePlanId(p);
-  if (!S.plans.some(function(x){ return x && x.name === p.name })) S.plans.push(p);
-  S.__plan7SesVer = 1;
+  var has = function(nm){ return S.plans.some(function(x){ return x && x.name === nm }) };
+  var old = S.plans.filter(function(x){ return x && x.name === '選圖／創作 7 堂' })[0];
+  if (old && !has('選圖繪畫 7 堂')) old.name = '選圖繪畫 7 堂';   /* id 不變，雲端合併時不會變成兩筆 */
+  [['選圖繪畫 7 堂', 7], ['創作課程 5 堂', 5]].forEach(function(x){
+    if (has(x[0])) return;
+    var p = { name:x[0], price:6800, points:0, bonusPoints:0, sessions:x[1], months:5, newBonus:0, renewBonus:0, voucher:0, gift:'', active:true, createdAt:new Date().toISOString() };
+    if (typeof mbEnsurePlanId === 'function') mbEnsurePlanId(p);
+    S.plans.push(p);
+  });
+  S.__plan7SesVer = 2;
   save();
 }
 
