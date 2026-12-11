@@ -175,6 +175,17 @@ function bkDepPaid(b){
 }
 var salf = function(p){ return SAL_URL.replace(/\/$/,"")+p };
 var bonusOf = function(a){ return Math.floor((+a||0)/500) };
+/* 2026-12-11：3 萬、6 萬堂數方案每上 2 堂送 1 點紅利（其他堂數方案照舊不送）。
+   用明細算這位付款人累計扣過幾堂，單數那堂留到下一次湊；redo＝修正核銷時要先扣掉的舊堂數 */
+var BK_SE_BONUS_PRICES=[30000,60000];
+function bkSeBonus(m,su,useSe,redo){
+  if(!useSe||!su||su.fromTicket||BK_SE_BONUS_PRICES.indexOf(+su.price)<0)return 0;
+  var used=-(+redo||0),l=(m&&m.ledger)||{};
+  Object.keys(l).forEach(function(k){ var r=l[k];
+    if(r&&r.type==="sessions"&&/^(扣課|核銷修正沖銷|核銷作廢)/.test(r.reason||""))used-=(+r.delta||0) });
+  used=Math.max(0,used);
+  return Math.floor((used+useSe)/2)-Math.floor(used/2);
+}
 /* 權限判斷。auth.js 還沒載入時一律放行，避免整個畫面壞掉 */
 function bkCan(k){ return (typeof can === "function") ? can(k) : true }
 /* ── 加購項目可選的材料 ──
@@ -4521,9 +4532,11 @@ async function bkCheckout(id){
       /* 堂數扣抵是用會員自己的堂數卡上課，不是這次花新的錢，不算紅利。
          紅利只在真的收到錢（現金／點數／LINE Pay 等）時才給。 */
       if(course.way==="sessions"){
-        bonus=p2?bonusOf(p2.amt-gs.p2):0;
-        h+=p2?("堂數那部分不累積紅利，另一部分紅利 <b>+"+bonus+"</b> 點（"+p2.amt.toLocaleString()+" ÷ 500）")
-             :"堂數扣抵不累積紅利";
+        var seB=bkSeBonus(payer,su,useSe,refundSe);
+        bonus=(p2?bonusOf(p2.amt-gs.p2):0)+seB;
+        h+=seB?("堂數方案每 2 堂送 1 點，這次紅利 <b>+"+seB+"</b> 點"+(p2?"；":""))
+              :(su&&BK_SE_BONUS_PRICES.indexOf(+su.price)>=0?"這堂湊滿 2 堂才送 1 點紅利"+(p2?"；":""):(p2?"堂數那部分不累積紅利，":"堂數扣抵不累積紅利"));
+        if(p2)h+="另一部分紅利 <b>+"+bonusOf(p2.amt-gs.p2)+"</b> 點（"+p2.amt.toLocaleString()+" ÷ 500）";
       }else{
         bonus=bonusOf(course.amt-gs.course);
         h+="紅利回饋 <b>+"+bonus+"</b> 點（課程 "+(course.amt-gs.course).toLocaleString()+" ÷ 500，加價"+(gs.course?"和贈送金折抵":"")+"不計）";
@@ -4713,7 +4726,7 @@ async function bkCheckout(id){
         :course.amt;
       /* 堂數扣抵不算紅利（用堂數卡上課，沒有新收錢），跟畫面預覽算法要一致，
          不然客人看到的跟實際入帳的會不一樣 */
-      var bonus=useSe?(p2?bonusOf(p2.amt-gs.p2):0):bonusOf(course.amt-gs.course);
+      var bonus=useSe?(p2?bonusOf(p2.amt-gs.p2):0)+bkSeBonus(payer,sUnit,useSe,old&&payer&&old.payerPhone===payer.phone?old.useSessions:0):bonusOf(course.amt-gs.course);
       if(payer){
         if(usePt){ await bkLedger(payer.phone,{type:"points",delta:-usePt,
           reason:"扣課"+tail,bookingId:id,by:(typeof ME!=="undefined"&&ME&&ME.displayName)||"admin",at:now}); await bkCache(payer.phone,"points",-usePt); }

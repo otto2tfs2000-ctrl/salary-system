@@ -259,6 +259,7 @@ async function loadData() {
     migratePlanSalesDateKeys();
     migratePlanDedupReset();
     migrateTombstoneKeys();
+    addPlan7Sessions();
     if (stripPaintPhotos()) save();
   } catch(e) {
     console.error('loadData error:', e);
@@ -491,6 +492,18 @@ function migratePlanDedupReset() {
   });
   S.__planDedupVer = PLAN_DEDUP_VER;
   console.log('[Otto2] 方案設定重置回正確的 9 筆（清掉隨機 id bug 洗出的重複資料）');
+  save();
+}
+
+// ── 2026-12-11 新方案：6800 七堂（選圖繪畫／無限創作），不送金幣（低於黃金扭蛋最低一級）、不送紅利
+// 只補一次；之後在「方案設定」改或停用都不會被加回來
+function addPlan7Sessions() {
+  if (S.__plan7SesVer) return;
+  S.plans = S.plans || [];
+  var p = { name:'選圖／創作 7 堂', price:6800, points:0, bonusPoints:0, sessions:7, months:5, newBonus:0, renewBonus:0, voucher:0, gift:'', active:true, createdAt:new Date().toISOString() };
+  if (typeof mbEnsurePlanId === 'function') mbEnsurePlanId(p);
+  if (!S.plans.some(function(x){ return x && x.name === p.name })) S.plans.push(p);
+  S.__plan7SesVer = 1;
   save();
 }
 
