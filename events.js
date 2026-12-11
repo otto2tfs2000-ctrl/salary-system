@@ -226,7 +226,7 @@ function evTripPreview(){
   var row = function(k, v){ return v ? '<div style="display:flex;gap:10px;padding:6px 0;border-top:1px dashed #f1dde0"><b style="width:56px;flex:none;color:#8a6f6f;font-weight:600">' + k + '</b><span>' + v + '</span></div>' : '' };
   var d = g('ev-date'), wd = d ? '（' + '日一二三四五六'[new Date(d + 'T00:00:00').getDay()] + '）' : '';
   var h = '<div style="text-align:center;padding:14px 4px 6px"><div style="color:#d9688a;font-weight:800;font-size:13px;letter-spacing:.06em">' + E(g('ev-sub')) + '</div><div style="font-size:24px;font-weight:800;margin:4px 0">' + E(g('ev-title')) + '</div><div style="color:#8a6f6f;font-size:13px">行前提醒</div></div>' +
-    card('🎫 您的報名', '<div>王小明（示意）</div><div>餐敘 <b>2 位</b>・第 <b>3</b> 桌・主餐：…</div>') +
+    card('🎫 您的報名', '<div>王小明（示意）</div><div>餐敘 <b>2 位</b>・<b>Q3</b> 桌・主餐：…</div>') +
     card('📅 時間地點', row('日期', E(d.replace(/-/g, '/')) + wd) + row('報到', E(t.checkin)) + row('入席', E(t.seated)) + row('地點', '<b>' + E(g('ev-place')) + '</b>' + (t.addr ? '<br>' + E(t.addr) : '')) +
       (t.addr ? '<div style="margin-top:8px;text-align:center;background:#d9688a;color:#fff;border-radius:20px;padding:9px;font-weight:800">📍 開啟導航</div>' : '')) +
     card('🌸 Dress Code' + (t.dress ? '｜' + E(t.dress) : ''), br(t.dressNote)) +
@@ -521,13 +521,30 @@ async function seatOpen(){
   catch(e) { alert('讀不到座位表：' + e.message); regView = 'list' }
   renderEvents();
 }
-function seatN(){ return Math.max(1, Math.min(20, +(seatData && seatData.n) || 10)) }
+/* 2026-12-11 改成鹽與胡椒餐酒館的實際擺法（Ethan 給的平面圖）：Q3～Q7 直的一排靠上、Q2／Q1 橫的靠窗、中間中島 buffet、右邊投影布幕／音響／廁所／入口。
+   一桌 6 位（直桌：上 1、左 2、右 2、下 1；橫桌：上 2、左 1、右 1、下 2），沒放椅子的位子可以「關掉」（events/seat/{id}.off），自動排、人數上限都不算它。
+   桌號 t＝0～6 對應 Q1～Q7（家長行前資訊顯示「Q3 桌」，跟現場桌牌一樣）。 */
+var SEAT_PER = 6, SEAT_V = [2, 3, 4, 5, 6], SEAT_H = [1, 0], seatOffMode = false;
+function seatN(){ return 7 }
+function seatOff(){ return (seatData && seatData.off) || {} }
+function seatIsOff(k){ return !!seatOff()[k] }
+function seatTName(t){ return 'Q' + (+t + 1) }
+function seatCap(){ var c = 0; for (var t = 0; t < 7; t++) for (var i = 0; i < SEAT_PER; i++) if (!seatIsOff(t + '-' + i)) c++; return c }
+/* 平面圖：cell(t,i) 給座位格內容，tb(t) 給桌面字；後台（px）跟座位海報（mm）共用同一個結構，各自的樣式表決定大小 */
+function seatRoom(cell, tb){
+  var V = function(t){ return '<div class="sv">' + cell(t,0,'a') + cell(t,1,'l1') + cell(t,2,'l2') + '<div class="tbb">' + tb(t) + '</div>' + cell(t,3,'r1') + cell(t,4,'r2') + cell(t,5,'b') + '</div>' };
+  var H = function(t){ return '<div class="sh">' + cell(t,0,'a1') + cell(t,1,'a2') + cell(t,2,'l') + '<div class="tbb">' + tb(t) + '</div>' + cell(t,3,'r') + cell(t,4,'b1') + cell(t,5,'b2') + '</div>' };
+  return '<div class="rm"><div class="rm-win">靠窗</div><div class="rm-main">' +
+    '<div class="rm-top">' + SEAT_V.map(V).join('') + '<div class="rm-scr">投影布幕</div></div>' +
+    '<div class="rm-bot"><div class="rm-hs">' + SEAT_H.map(H).join('') + '</div><div class="rm-bf">中島（buffet 餐檯）</div></div>' +
+    '</div><div class="rm-side"><div class="rm-x">音響</div><div class="rm-x">廁所</div><div class="rm-x rm-in">入口 🚪</div></div></div>';
+}
 function seatAt(){ return (seatData && seatData.at) || {} }
 function seatNames(){ return (seatData && seatData.names) || {} }
 /* 位子上坐的是誰（報名被刪、攜伴變少的話，那格就當空的） */
 function seatWho(k){ var v = seatAt()[k]; return v && seatMap ? seatMap[v] || null : null }
 function seatWhere(){ var w = {}, n = seatN(); Object.keys(seatAt()).forEach(function(k){ if (+k.split('-')[0] < n && seatWho(k)) w[seatAt()[k]] = k }); return w }
-function seatLbl(k){ var a = k.split('-'), nm = seatNames()[a[0]]; return '第 ' + (+a[0] + 1) + ' 桌' + (nm ? '（' + gcEsc(nm) + '）' : '') + '第 ' + (+a[1] + 1) + ' 位' }
+function seatLbl(k){ var a = k.split('-'), nm = seatNames()[a[0]]; return seatTName(a[0]) + ' 桌' + (nm ? '（' + gcEsc(nm) + '）' : '') + '第 ' + (+a[1] + 1) + ' 位' }
 function seatHtml(){
   var e = regEv, h = '<div class="card"><div class="card-title" style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">' +
     '<button class="btn btn-outline btn-sm" onclick="regView=\'list\';renderEvents()">← 報名名單</button><span>🍽️ 餐敘座位表・' + gcEsc(e.title) + '</span>' +
@@ -536,38 +553,37 @@ function seatHtml(){
   if (!seatData || !regList) return h + '<div class="empty">載入座位表中…</div></div>';
   seatMap = {}; var all = [];
   regRows().forEach(function(r){ regDiners(r).forEach(function(d){ seatMap[d.key] = d; all.push(d) }) });
-  var where = seatWhere(), n = seatN(), L = Math.ceil(n / 2), sat = all.filter(function(d){ return where[d.key] }).length;
-  h += '<div class="muted" style="font-size:var(--fs-xs);line-height:1.8;margin-bottom:8px">點<b>空位子</b>安排人（整組一起坐）；點<b>有人的位子</b>看他的主餐、換位子。點桌名可以改成「主桌」「親友桌」這類名字。' +
-    '　桌數 <select onchange="seatSave({},null,this.value)" style="padding:2px 4px;border:1px solid var(--border);border-radius:5px">' +
-    [6,7,8,9,10,11,12,13,14,15,16].map(function(i){ return '<option' + (i === n ? ' selected' : '') + '>' + i + '</option>' }).join('') + '</select> 桌（一桌 4 位，共 ' + n * 4 + ' 位）</div>';
-  /* 場地：上投影、左取餐、兩排桌子、下入口 */
-  var room = '<div style="border:2px solid #4a4a6a;border-radius:6px;padding:8px 8px 4px;background:#fbfaf6">' +
-    '<div style="width:50%;margin:0 auto 10px;text-align:center;font-size:12px;letter-spacing:4px;background:#4a4a6a;color:#fff;border-radius:3px;padding:3px 0">投影</div>' +
-    '<div style="display:grid;grid-template-columns:24px 1fr 1fr;gap:8px">' +
-    '<div style="grid-row:1/' + (L + 1) + ';background:#efe6d2;border:1px solid #cdbb94;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#7a6440;writing-mode:vertical-rl;letter-spacing:6px;margin:30px 0">取餐</div>';
-  for (var row = 0; row < L; row++){
-    room += '<div style="grid-column:2">' + seatTableHtml(row) + '</div><div style="grid-column:3">' + (row + L < n ? seatTableHtml(row + L) : '') + '</div>';
-  }
-  room += '</div><div style="text-align:center;margin-top:6px;font-size:12px;color:#7a7a7a">🚪 入口</div></div>';
-  h += '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start"><div style="flex:1 1 330px;max-width:560px;min-width:0">' + room + '</div>' +
+  var where = seatWhere(), sat = all.filter(function(d){ return where[d.key] }).length;
+  h += '<div class="muted" style="font-size:var(--fs-xs);line-height:1.8;margin-bottom:8px">點<b>空位子</b>→ 右邊（手機在下面）點要坐這裡的人；點<b>有人的位子</b>看主餐、換位子。點桌號可以加桌名（例：主桌）。' +
+    '　<button class="btn btn-sm ' + (seatOffMode ? 'btn-gold' : 'btn-outline') + '" onclick="seatOffMode=!seatOffMode;seatSel=null;renderEvents()">' + (seatOffMode ? '✓ 關座位中：點空位子關掉／打開，好了按這裡' : '🚫 關掉沒放椅子的座位') + '</button></div>';
+  var room = seatRoom(seatCellHtml, seatTbHtml);
+  h += '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start"><div class="seat-scroll" style="flex:1 1 560px;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch">' + SEAT_CSS + room + '</div>' +
     '<div id="seat-side" style="flex:1 1 250px;min-width:0">' + seatSideHtml(all, where, sat) + '</div></div>';
   return h + '</div>';
 }
-function seatTableHtml(t){
-  var nm = seatNames()[t] || '', cnt = {}, cell = function(si, col, row){
-    var k = t + '-' + si, d = seatWho(k), on = seatSel && (seatSel.k === k || seatSel.from === k), mv = seatSel && seatSel.mode === 'move';
-    return '<div onclick="seatClick(\'' + k + '\')" style="grid-column:' + col + ';grid-row:' + row + ';cursor:pointer;min-width:0;min-height:38px;border-radius:7px;padding:3px 4px;font-size:12px;line-height:1.3;' +
-      (on ? 'outline:2px solid #c9a24a;outline-offset:1px;' : '') +
-      (d ? 'background:#fff;border:1px solid ' + regMealCol(d.meal) + '"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + gcEsc(d.short) + '</div>' +
-        '<div style="font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:' + (d.meal ? regMealCol(d.meal) : '#c0392b') + '">' + (d.meal ? gcEsc(d.meal) : (regMeals().length ? '未選主餐' : '')) + '</div>'
-        : 'border:1px dashed ' + (mv ? '#c9a24a;background:#fff8e6' : '#c8c8c8') + ';color:#b0b0b0;display:flex;align-items:center;justify-content:center">＋') + '</div>';
-  };
-  for (var i = 0; i < 4; i++){ var d = seatWho(t + '-' + i); if (d && d.meal) cnt[d.meal] = (cnt[d.meal] || 0) + 1 }
-  return '<div style="border:1px solid #ddd6c4;border-radius:10px;padding:4px;background:#fff;margin-bottom:2px">' +
-    '<div onclick="seatRename(' + t + ')" title="點我改桌名" style="text-align:center;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:3px">' +
-    (t + 1) + '・' + (nm ? gcEsc(nm) : '<span style="color:#b0b0b0;font-weight:400">取桌名 ✏️</span>') + '</div>' +
-    '<div style="display:grid;grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr);gap:3px">' + cell(0, 1, 1) + '<div style="grid-column:2;grid-row:1/3;background:#d9c9a3;border-radius:3px"></div>' + cell(1, 3, 1) + cell(2, 1, 2) + cell(3, 3, 2) + '</div>' +
-    (Object.keys(cnt).length ? '<div style="text-align:center;font-size:10px;margin-top:2px">' + regMeals().filter(function(m){ return cnt[m] }).map(function(m){ return '<span style="color:' + regMealCol(m) + '">●' + cnt[m] + '</span>' }).join(' ') + '</div>' : '') + '</div>';
+/* 後台平面圖樣式：故意排寬一點（座位格 64px、桌距 26px），手機上左右滑，不要擠成一團 */
+var SEAT_CSS = '<style>' +
+  '.rm{display:flex;gap:10px;width:max-content;border:2px solid #4a4a6a;border-radius:8px;padding:14px 10px;background:#fbfaf6}' +
+  '.rm-win{writing-mode:vertical-rl;letter-spacing:8px;font-size:12px;color:#7a7a7a;border-right:3px double #9ab;padding-right:4px;text-align:center}' +
+  '.rm-main{flex:1;display:flex;flex-direction:column;gap:30px}.rm-top{display:flex;gap:26px;align-items:center}' +
+  '.rm-scr{writing-mode:vertical-rl;background:#222;color:#fff;font-size:12px;letter-spacing:4px;padding:10px 4px;border-radius:3px;margin-left:auto}' +
+  '.rm-bot{display:flex;gap:40px;align-items:center}.rm-hs{display:flex;flex-direction:column;gap:22px}' +
+  '.rm-bf{flex:1;border:2px solid #555;border-radius:6px;padding:30px 10px;text-align:center;color:#555;font-size:13px;background:#fff}' +
+  '.rm-side{display:flex;flex-direction:column;gap:10px;justify-content:flex-start;width:52px}.rm-x{border:1px solid #888;border-radius:4px;font-size:11px;text-align:center;padding:6px 2px;color:#666;background:#fff}.rm-in{margin-top:auto}' +
+  '.sv{display:grid;grid-template-columns:64px 34px 64px;grid-template-rows:auto auto auto auto;gap:5px;grid-template-areas:"a a a" "l1 t r1" "l2 t r2" "b b b"}.sv>.sc:first-child,.sv>.sc:last-child{justify-self:center;width:64px}' +
+  '.sh{display:grid;grid-template-columns:64px 64px 64px 64px;gap:5px;grid-template-areas:". a1 a2 ." "l t t r" ". b1 b2 ."}' +
+  '.tbb{grid-area:t;background:#e9dcc0;border:1px solid #c9b48a;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#6b5428;cursor:pointer;min-height:34px;text-align:center;line-height:1.2}' +
+  '.sv .tbb{writing-mode:vertical-rl}' +
+  '.sc{min-height:42px;border-radius:9px;padding:3px 4px;font-size:12px;line-height:1.3;cursor:pointer;min-width:0;box-sizing:border-box}' +
+  '</style>';
+function seatTbHtml(t){ var nm = seatNames()[t] || ''; return '<span onclick="seatRename(' + t + ')" title="點我加桌名">' + seatTName(t) + (nm ? '・' + gcEsc(nm) : '') + '</span>' }
+function seatCellHtml(t, si, area){
+  var k = t + '-' + si, d = seatWho(k), on = seatSel && (seatSel.k === k || seatSel.from === k), mv = seatSel && seatSel.mode === 'move', off = seatIsOff(k) && !d;
+  var st = 'grid-area:' + area + ';' + (on ? 'outline:2px solid #c9a24a;outline-offset:1px;' : '');
+  if (d) return '<div class="sc" onclick="seatClick(\'' + k + '\')" style="' + st + 'background:#fff;border:1.5px solid ' + regMealCol(d.meal) + '"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + gcEsc(d.short) + '</div>' +
+    '<div style="font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:' + (d.meal ? regMealCol(d.meal) : '#c0392b') + '">' + (d.meal ? gcEsc(d.meal) : (regMeals().length ? '未選主餐' : '')) + '</div></div>';
+  if (off) return '<div class="sc" onclick="seatClick(\'' + k + '\')" style="' + st + 'background:#eee;border:1px solid #ddd;color:#bbb;display:flex;align-items:center;justify-content:center;font-size:11px">' + (seatOffMode ? '已關・點開' : '—') + '</div>';
+  return '<div class="sc" onclick="seatClick(\'' + k + '\')" style="' + st + 'border:1.5px dashed ' + (mv ? '#c9a24a;background:#fff8e6' : seatOffMode ? '#c0392b' : '#c8c8c8') + ';color:' + (seatOffMode ? '#c0392b' : '#b0b0b0') + ';display:flex;align-items:center;justify-content:center;font-size:' + (seatOffMode ? '11px' : '16px') + '">' + (seatOffMode ? '點我關掉' : '＋') + '</div>';
 }
 function seatSideHtml(all, where, sat){
   var box = 'border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:var(--fs-sm);line-height:1.8';
@@ -591,7 +607,7 @@ function seatSideHtml(all, where, sat){
       (r.phone ? '<div class="muted">' + gcEsc(r.phone) + '</div>' : '') +
       (regMeals().length ? '<div style="margin:6px 0 2px;font-size:16px">主餐：' + regMealTag(d.meal) + '</div>' + seatMealBtns(d.key, d.meal, 'seatSetMeal') : '') +
       (grp.length > 1 ? '<div style="margin-top:8px;border-top:1px dashed var(--border);padding-top:6px"><b>同一組 ' + grp.length + ' 位</b>' + (regMeals().length ? '<span class="muted" style="font-size:var(--fs-xs)">（直接點每個人要的主餐）</span>' : '') + grp.filter(function(g){ return g.key !== d.key }).map(function(g){
-        return '<div style="margin-top:6px"><b>' + gcEsc(g.name) + '</b> <span class="muted">' + (where[g.key] ? '第 ' + (+where[g.key].split('-')[0] + 1) + ' 桌' : '還沒排') + '</span>' +
+        return '<div style="margin-top:6px"><b>' + gcEsc(g.name) + '</b> <span class="muted">' + (where[g.key] ? seatTName(where[g.key].split('-')[0]) + ' 桌' : '還沒排') + '</span>' +
           (regMeals().length ? seatMealBtns(g.key, g.meal, 'seatSetMeal') : '') + '</div>' }).join('') + '</div>' : '') +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-gold btn-sm" onclick="seatSel={mode:\'move\',from:\'' + sel.k + '\'};renderEvents()">換位子</button>' +
       '<button class="btn btn-outline btn-sm" onclick="seatClear([\'' + d.key + '\'])">移出座位</button>' +
@@ -611,7 +627,7 @@ function seatSideHtml(all, where, sat){
         : '<div class="muted">報名用餐的人都排好了。</div>') + '</div>';
   }
   var left = all.filter(function(x){ return !where[x.key] });
-  h += '<div style="' + box + '"><div>已入座 <b>' + sat + '</b> / 用餐 <b>' + all.length + '</b> 位' + (all.length > seatN() * 4 ? '　<span style="color:#c0392b">位子不夠，要加桌</span>' : '') + '</div>' +
+  h += '<div style="' + box + '"><div>已入座 <b>' + sat + '</b> / 用餐 <b>' + all.length + '</b> 位' + '　<span class="muted">開放座位 ' + seatCap() + ' 位</span>' + (all.length > seatCap() ? '　<span style="color:#c0392b">位子不夠，請打開一些關掉的座位</span>' : '') + '</div>' +
     (regMeals().length ? '<div>' + regMeals().map(function(m){ return regMealTag(m) + ' <b>' + all.filter(function(x){ return x.meal === m }).length + '</b>' }).join('　') +
       (all.some(function(x){ return !x.meal }) ? '　<span style="color:#c0392b">未選 ' + all.filter(function(x){ return !x.meal }).length + '</span>' : '') + '</div>' : '') +
     (left.length ? '<div style="margin-top:4px"><b>還沒排位子（' + left.length + '）</b><br><span class="muted">' + left.map(function(x){ return gcEsc(x.short) }).join('、') + '</span></div>' +
@@ -620,6 +636,11 @@ function seatSideHtml(all, where, sat){
 }
 function seatClick(k){
   seatMsg = '';
+  if (seatOffMode) {
+    if (seatWho(k)) { seatMsg = '這個位子有人坐，要先把他移出或換位子才能關掉。'; return renderEvents() }
+    var o = {}; o[k] = !seatIsOff(k); return seatSave({}, null, null, o);
+  }
+  if (seatIsOff(k) && !seatWho(k)) { seatMsg = '這個位子關掉了（沒放椅子）。要用的話，先按上面「🚫 關掉沒放椅子的座位」再點它打開。'; seatSel = null; return renderEvents() }
   if (seatSel && seatSel.mode === 'move') {
     var from = seatSel.from; seatSel = null;
     if (from === k) return renderEvents();
@@ -636,7 +657,7 @@ function seatClick(k){
 /* 從點的位子開始、同一桌的空位依序坐；這桌不夠就提醒，剩下的人留在「還沒排」 */
 function seatPlace(k, keys){
   var a = k.split('-'), t = +a[0], s0 = +a[1], free = [];
-  for (var i = 0; i < 4; i++){ var kk = t + '-' + ((s0 + i) % 4); if (!seatWho(kk)) free.push(kk) }
+  for (var i = 0; i < SEAT_PER; i++){ var kk = t + '-' + ((s0 + i) % SEAT_PER); if (!seatWho(kk) && !seatIsOff(kk)) free.push(kk) }
   var p = {}; keys.slice(0, free.length).forEach(function(x, i){ p[free[i]] = x });
   seatMsg = keys.length > free.length ? '⚠️ 這桌只剩 ' + free.length + ' 個空位，還有 ' + (keys.length - free.length) + ' 位沒排到，請點別桌的空位子繼續排。' : '';
   seatSel = null; seatSave(p);
@@ -649,7 +670,7 @@ function seatClear(keys){
 /* 還沒排的人照報名順序自動排：整組優先找坐得下的那一桌，都坐不下才拆開 */
 function seatAuto(){
   var where = seatWhere(), n = seatN(), free = {}, p = {}, miss = 0;
-  for (var t = 0; t < n; t++){ free[t] = []; for (var i = 0; i < 4; i++) if (!seatWho(t + '-' + i)) free[t].push(t + '-' + i) }
+  for (var t = 0; t < n; t++){ free[t] = []; for (var i = 0; i < SEAT_PER; i++) if (!seatWho(t + '-' + i) && !seatIsOff(t + '-' + i)) free[t].push(t + '-' + i) }
   var groups = regRows().map(function(r){ return regDiners(r).filter(function(x){ return !where[x.key] }).map(function(x){ return x.key }) }).filter(function(g){ return g.length });
   if (!groups.length) return;
   if (!confirm('把還沒排位子的 ' + groups.reduce(function(s, g){ return s + g.length }, 0) + ' 位照報名順序自動排進空位？（已經排好的人不會動）')) return;
@@ -662,21 +683,22 @@ function seatAuto(){
       p[free[tt].shift()] = x;
     });
   });
-  seatMsg = miss ? '⚠️ 位子不夠，還有 ' + miss + ' 位沒排到，請加桌數。' : '';
+  seatMsg = miss ? '⚠️ 位子不夠，還有 ' + miss + ' 位沒排到，請打開一些關掉的座位。' : '';
   seatSel = null; seatSave(p);
 }
 function seatRename(t){
-  var v = prompt('第 ' + (t + 1) + ' 桌的桌名（例：主桌、親友桌、老師桌；空白＝不取名）', seatNames()[t] || '');
+  var v = prompt(seatTName(t) + ' 桌的桌名（例：主桌、親友桌、老師桌；空白＝不取名，就只顯示 ' + seatTName(t) + '）', seatNames()[t] || '');
   if (v == null) return;
   var nm = {}; nm[t] = v.trim(); seatSave({}, nm);
 }
-async function seatSave(at, names, n){
+async function seatSave(at, names, n, off){
   /* 先畫上去，存失敗再重讀 */
   seatData.at = seatData.at || {}; Object.keys(at || {}).forEach(function(k){ if (at[k]) seatData.at[k] = at[k]; else delete seatData.at[k] });
   if (names) { seatData.names = seatData.names || {}; Object.keys(names).forEach(function(k){ seatData.names[k] = names[k] }) }
   if (n != null) seatData.n = +n;
+  if (off) { seatData.off = seatData.off || {}; Object.keys(off).forEach(function(k){ if (off[k]) seatData.off[k] = true; else delete seatData.off[k] }) }
   renderEvents();
-  try { seatData = (await staffApi('/staff/events/seat/save', { id: regEv.id, at: at || {}, names: names || {}, n: n == null ? null : +n })).seat || {}; renderEvents() }
+  try { seatData = (await staffApi('/staff/events/seat/save', { id: regEv.id, at: at || {}, names: names || {}, n: n == null ? null : +n, off: off || {} })).seat || {}; renderEvents() }
   catch(e) { alert('座位存檔失敗：' + e.message + '\n會重新讀一次座位表'); seatOpen() }
 }
 /* 座位表上直接改主餐：重抓這筆最新的再存，免得蓋掉別人剛改的繳費 */
@@ -687,18 +709,16 @@ var seatMenuEdit = false, seatMealQ = Promise.resolve();
 function seatPoster(withMeal){
   if (!seatData || !regList) return;
   seatMap = {}; regRows().forEach(function(r){ regDiners(r).forEach(function(d){ seatMap[d.key] = d }) });
-  var e = regEv, n = seatN(), L = Math.ceil(n / 2), BLUE = '#2bc4fd', img = e.poster || '';
+  var e = regEv, BLUE = '#2bc4fd', img = e.poster || '';
   var dt = String(e.date || '').replace(/-/g, '.');
-  var seat = function(t, i){
-    var d = seatWho(t + '-' + i);
-    return '<div class="st">' + (d ? '<div class="nm">' + gcEsc(d.short) + '</div>' + (withMeal && d.meal ? '<div class="ml" style="color:' + regMealCol(d.meal) + '">' + gcEsc(d.meal) + '</div>' : '') : '') + '</div>';
+  /* 2026-12-11 換成鹽與胡椒的平面圖（seatRoom 共用），關掉的座位印出來是空的（不畫格子），跟現場一樣 */
+  var cell = function(t, i, area){
+    var k = t + '-' + i, d = seatWho(k);
+    if (!d && seatIsOff(k)) return '<div class="sc" style="grid-area:' + area + ';visibility:hidden"></div>';
+    return '<div class="sc" style="grid-area:' + area + '">' + (d ? '<div class="nm">' + gcEsc(d.short) + '</div>' + (withMeal && d.meal ? '<div class="ml" style="color:' + regMealCol(d.meal) + '">' + gcEsc(d.meal) + '</div>' : '') : '') + '</div>';
   };
-  var table = function(t){
-    var nm = seatNames()[t] || '';
-    return '<div class="tb"><div class="th"><span class="no">' + (t + 1) + '</span>' + (nm ? '<span class="tn">' + gcEsc(nm) + '</span>' : '') + '</div>' +
-      '<div class="tg">' + seat(t, 0) + '<div class="tt"></div>' + seat(t, 1) + seat(t, 2) + seat(t, 3) + '</div></div>';
-  };
-  var rows = ''; for (var r = 0; r < L; r++) rows += '<div class="c2">' + table(r) + '</div><div class="c3">' + (r + L < n ? table(r + L) : '') + '</div>';
+  var tb = function(t){ var nm = seatNames()[t] || ''; return seatTName(t) + (nm ? '・' + gcEsc(nm) : '') };
+  var rows = seatRoom(cell, tb);
   var legend = withMeal ? '<div class="lg">' + regMeals().map(function(m){ return '<span style="color:' + regMealCol(m) + '">● ' + gcEsc(m) + '</span>' }).join('') + '</div>' : '';
   var html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + gcEsc(e.title) + '・座位表</title>' +
     '<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">' +
@@ -712,10 +732,19 @@ function seatPoster(withMeal){
     '.ttl{text-align:center;margin-top:-2mm;position:relative;z-index:2}' +
     '.ttl .t1{font-family:"Noto Serif TC",serif;font-weight:900;font-size:' + (img ? '16mm' : '30mm') + ';letter-spacing:3mm;text-shadow:0 .6mm 2mm rgba(0,60,110,.35)}' +
     '.ttl .t2{font-size:6.5mm;font-weight:700;letter-spacing:1mm;margin-top:1mm}' +
-    '.fl{margin:4mm 13mm 0;border:.8mm solid rgba(255,255,255,.9);border-radius:4mm;padding:4mm 5mm 3mm;position:relative}' +
+    '.rm{display:flex;gap:2mm;color:#14425c}.rm-win{writing-mode:vertical-rl;font-size:3.4mm;color:#fff;letter-spacing:2mm;border-right:.8mm double #fff;padding-right:1mm;width:5mm;text-align:center;font-weight:700}' +
+    '.rm-main{flex:1;display:flex;flex-direction:column;gap:9mm;min-width:0}.rm-top{display:flex;gap:4mm;align-items:center}' +
+    '.rm-scr{writing-mode:vertical-rl;background:#14425c;color:#fff;font-size:3.4mm;letter-spacing:1mm;padding:3mm 1mm;border-radius:1mm;margin-left:auto}' +
+    '.rm-bot{display:flex;gap:10mm;align-items:center}.rm-hs{display:flex;flex-direction:column;gap:7mm}' +
+    '.rm-bf{flex:1;border:.6mm dashed #fff;border-radius:2mm;padding:12mm 2mm;text-align:center;color:#fff;font-size:5mm;font-weight:900;background:rgba(255,255,255,.18)}' +
+    '.rm-side{display:flex;flex-direction:column;gap:2mm;width:11mm}.rm-x{background:rgba(255,255,255,.92);border-radius:1mm;font-size:3mm;text-align:center;padding:1.5mm .5mm;color:#14425c;font-weight:700}.rm-in{margin-top:auto}' +
+    '.sv{display:grid;grid-template-columns:18.5mm 6mm 18.5mm;gap:1mm;grid-template-areas:"a a a" "l1 t r1" "l2 t r2" "b b b"}.sv>.sc:first-child,.sv>.sc:last-child{justify-self:center;width:18.5mm}' +
+    '.sh{display:grid;grid-template-columns:18.5mm 18.5mm 18.5mm 18.5mm;gap:1mm;grid-template-areas:". a1 a2 ." "l t t r" ". b1 b2 ."}' +
+    '.tbb{grid-area:t;background:#bfe9fb;border-radius:1mm;display:flex;align-items:center;justify-content:center;font-weight:900;color:#e2553a;font-size:4mm;min-height:8mm;white-space:nowrap}.sv .tbb{writing-mode:vertical-rl}' +
+    '.sc{background:#fff;border-radius:2mm;min-height:' + (withMeal ? '12mm' : '10mm') + ';display:flex;flex-direction:column;justify-content:center;text-align:center;min-width:0;padding:.5mm;box-shadow:0 .5mm 1.5mm rgba(0,60,110,.18)}' +
+    '.fl{margin:4mm 8mm 0;border:.8mm solid rgba(255,255,255,.9);border-radius:4mm;padding:4mm 5mm 3mm;position:relative}' +
     '.pj{width:46%;margin:0 auto 4mm;text-align:center;background:#fff;color:#1f7fb0;font-weight:900;font-size:5mm;letter-spacing:3mm;border-radius:1.5mm;padding:1mm 0}' +
     '.gr{display:grid;grid-template-columns:11mm 1fr 1fr;gap:3.2mm 5mm}' +
-    '.bf{grid-column:1;grid-row:1/' + (L + 1) + ';background:rgba(255,255,255,.22);border:.5mm dashed #fff;border-radius:2mm;display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;font-size:5.5mm;font-weight:900;letter-spacing:4mm;margin:10mm 0}' +
     '.c2{grid-column:2}.c3{grid-column:3}' +
     '.tb{background:rgba(255,255,255,.96);color:#14425c;border-radius:3mm;padding:2mm 2.4mm 2.4mm;box-shadow:0 .8mm 2mm rgba(0,60,110,.18)}' +
     '.th{display:flex;align-items:center;gap:2mm;margin-bottom:1.6mm;min-height:7mm}' +
@@ -733,7 +762,7 @@ function seatPoster(withMeal){
     '<div class="bar"><button onclick="print()">🖨️ 列印／存成 PDF</button><span>紙張選 <b>A3 直式</b>、邊界選「無」、勾「背景圖形」。要印 A2 就把這個 PDF 給印刷店說「等比放大到 A2」（同比例，字和線條都會很清楚）。</span></div>' +
     '<div class="wrap"><div class="sheet"><div class="hd"' + (img ? '' : ' style="height:40mm"') + '></div><div class="ttl">' + (img ? '' : '<div class="t1">' + gcEsc(e.title) + '</div>') +
     '<div class="t1" style="font-size:12mm">' + (withMeal ? '座位表・主餐' : '餐敘座位表') + '</div><div class="t2">' + gcEsc(dt) + (e.time ? '　' + gcEsc(e.time) : '') + '　找到你的名字，就坐下吧</div></div>' +
-    '<div class="fl"><div class="pj">投影</div><div class="gr"><div class="bf">取餐區</div>' + rows + '</div><div class="dr">▼ 入口 ▼</div></div>' + legend +
+    '<div class="fl">' + rows + '</div>' + legend +
     '<div class="ft"><span>Otto2 ARTCLUB 藝術工作室</span><span>' + gcEsc(e.sub || '') + '</span></div></div></div>' +
     '<script>function fit(){var w=document.querySelector(".wrap"),s=document.querySelector(".sheet"),k=Math.min(1,(innerWidth-24)/s.offsetWidth);s.style.transform="scale("+k+")";w.style.width=s.offsetWidth*k+"px";w.style.height=s.offsetHeight*k+"px"}addEventListener("resize",fit);fit();<\/script></body></html>';
   var w = window.open('', '_blank');
