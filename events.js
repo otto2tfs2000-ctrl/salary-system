@@ -138,6 +138,7 @@ function evFormHtml(){
     evRow('開花天數', evInp('ev-bloom', e.bloomDays, 'number', 80) + ' 天', '沒填開花開始日時才用：活動前幾天開始開花（最多 60）；0＝不開花') +
     evRow('開關', '<label style="font-size:var(--fs-sm)"><input type="checkbox" id="ev-on" ' + (e.on !== false ? 'checked' : '') + '> 在島上顯示</label>') +
     '</div>' +
+    evTripHtml(e.trip || {}, L) +
     '<input type="hidden" id="ev-poster" value="' + gcEsc(e.poster) + '">' +
     '<input type="hidden" id="ev-poster2" value="' + gcEsc(e.poster2 || '') + '">' +
     '<div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button class="btn btn-gold" onclick="evSave()">儲存</button><button class="btn btn-outline" onclick="evEdit=null;renderEvents()">取消</button>' +
@@ -178,13 +179,65 @@ async function evSave(){
   var v = function(id){ return document.getElementById(id).value.trim() };
   var ev = { id: evEdit.id, title: v('ev-title'), sub: v('ev-sub'), date: v('ev-date'), time: v('ev-time'), showFrom: v('ev-from'),
     bloomDays: +v('ev-bloom') || 0, bloomFrom: v('ev-bloomfrom'), fee: v('ev-fee'), place: v('ev-place'), detail: v('ev-detail'), poster: v('ev-poster'), poster2: v('ev-poster2'), on: document.getElementById('ev-on').checked,
-    meals: [0,1,2,3,4,5].map(function(i){ return v('ev-meal' + i) }).filter(Boolean) };
+    meals: [0,1,2,3,4,5].map(function(i){ return v('ev-meal' + i) }).filter(Boolean), trip: evTripRead() };
   if (!ev.title) return alert('請填活動名稱');
   if (!ev.date) return alert('請填活動日期');
   if (ev.bloomFrom && ev.bloomFrom > ev.date) return alert('開花開始日不能比活動日晚');
   if (!ev.poster && !confirm('還沒上傳海報，島上就只會顯示文字。確定先存嗎？')) return;
   try { await staffApi('/staff/events/save', { ev: ev }); evEdit = null; evData = null; await renderEvents() }
   catch(e) { alert('儲存失敗：' + e.message) }
+}
+/* ══ 🌷 行前資訊（2026-12-11，「坐下，聊花」起用）：只給報名的家長在預約頁看（家長端是第二步）。
+   存在 events/list/{id}.trip，島上（evPublic）不會帶出去。當晚活動一項一項加，↑ 調順序；加列、移動都直接動畫面，不重畫，才不會把還沒存的字洗掉 */
+function evTa(id, v, rows, ph){ return '<textarea id="' + id + '" rows="' + rows + '" placeholder="' + gcEsc(ph || '') + '" style="width:100%;max-width:460px;box-sizing:border-box;padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);line-height:1.6;font-family:inherit">' + gcEsc(v || '') + '</textarea>' }
+function evItemRow(it){
+  return '<div class="ev-ti" style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap;align-items:center">' +
+    '<input class="ev-ti-t" value="' + gcEsc(it.t || '') + '" placeholder="例：🌷 花語相遇" maxlength="30" style="width:170px;padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm)">' +
+    '<input class="ev-ti-d" value="' + gcEsc(it.d || '') + '" placeholder="例：簽名留念、拍照交流" maxlength="120" style="flex:1 1 200px;max-width:300px;padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm)">' +
+    '<button type="button" class="btn btn-outline btn-sm" title="往上移" onclick="evItemUp(this)">↑</button>' +
+    '<button type="button" class="btn btn-outline btn-sm" title="刪掉這項" onclick="this.parentNode.remove()">✕</button></div>' }
+function evItemAdd(){ document.getElementById('ev-items').insertAdjacentHTML('beforeend', evItemRow({})) }
+function evItemUp(b){ var r = b.parentNode, p = r.previousElementSibling; if (p) r.parentNode.insertBefore(r, p) }
+function evTripHtml(t, L){
+  var items = (t.items && t.items.length) ? t.items : [{}, {}, {}];
+  return '<div' + L + '><div style="border-top:1px dashed var(--border);margin:8px 0 12px;padding-top:12px">' +
+    '<div style="font-weight:700;margin-bottom:4px">🌷 行前資訊（只有報名的家長看得到）</div>' +
+    '<div class="muted" style="font-size:var(--fs-xs);margin-bottom:10px">活動名稱、日期、地點沿用上面填的。家長在預約頁打開，會一格一格看到這些，最上面還會顯示他自己的餐敘位數、桌號、主餐。</div>' +
+    evRow('報到時間', evInp('ev-t-checkin', t.checkin, 'text', 170, '例：18:00 開始入場')) +
+    evRow('入席時間', evInp('ev-t-seated', t.seated, 'text', 170, '例：18:30 正式入席')) +
+    evRow('完整地址', evInp('ev-t-addr', t.addr, 'text', 360, '例：408臺中市南屯區三厝里永春東七路758號'), '會自動變成「開啟導航」按鈕') +
+    evRow('Dress Code', evInp('ev-t-dress', t.dress, 'text', 220, '例：花漾穿搭') + '<div style="margin-top:6px">' + evTa('ev-t-dressnote', t.dressNote, 3, '例：以「花」為主題搭配服裝…下身請搭配深色服裝') + '</div>') +
+    evRow('當晚活動', '<div id="ev-items">' + items.map(evItemRow).join('') + '</div><button type="button" class="btn btn-outline btn-sm" onclick="evItemAdd()">＋ 再加一項</button>', '左邊標題、右邊一句說明；↑ 調順序') +
+    evRow('溫馨提醒', evTa('ev-t-note', t.note, 3, '例：請於18:00起入場報到，預留時間拍照、交流')) +
+    evRow('結語', evTa('ev-t-outro', t.outro, 3, '例：這一晚，沒有畫布的限制…五年了，再坐到一起。')) +
+    '<button type="button" class="btn btn-outline btn-sm" onclick="evTripPreview()">👀 預覽家長看到的樣子</button>' +
+    '</div></div>' }
+function evTripRead(){
+  var v = function(id){ var el = document.getElementById(id); return el ? el.value.trim() : '' };
+  var items = [].map.call(document.querySelectorAll('#ev-items .ev-ti'), function(r){ return { t: r.querySelector('.ev-ti-t').value.trim(), d: r.querySelector('.ev-ti-d').value.trim() } }).filter(function(i){ return i.t });
+  return { checkin: v('ev-t-checkin'), seated: v('ev-t-seated'), addr: v('ev-t-addr'), dress: v('ev-t-dress'), dressNote: v('ev-t-dressnote'), items: items, note: v('ev-t-note'), outro: v('ev-t-outro') };
+}
+/* 預覽：手機寬度，假資料「王小明・2 位・第 3 桌」只是示意；家長端正式頁（第二步）照這個樣子做 */
+function evTripPreview(){
+  var t = evTripRead(), g = function(id){ return document.getElementById(id).value.trim() }, E = gcEsc;
+  var br = function(s){ return E(s).replace(/\n/g, '<br>') };
+  var card = function(title, body){ return body ? '<div style="background:#fff;border:1px solid #f1dde0;border-radius:16px;padding:14px 16px;margin:12px 0"><div style="color:#d9688a;font-weight:800;font-size:16px;margin-bottom:6px">' + title + '</div>' + body + '</div>' : '' };
+  var row = function(k, v){ return v ? '<div style="display:flex;gap:10px;padding:6px 0;border-top:1px dashed #f1dde0"><b style="width:56px;flex:none;color:#8a6f6f;font-weight:600">' + k + '</b><span>' + v + '</span></div>' : '' };
+  var d = g('ev-date'), wd = d ? '（' + '日一二三四五六'[new Date(d + 'T00:00:00').getDay()] + '）' : '';
+  var h = '<div style="text-align:center;padding:14px 4px 6px"><div style="color:#d9688a;font-weight:800;font-size:13px;letter-spacing:.06em">' + E(g('ev-sub')) + '</div><div style="font-size:24px;font-weight:800;margin:4px 0">' + E(g('ev-title')) + '</div><div style="color:#8a6f6f;font-size:13px">行前提醒</div></div>' +
+    card('🎫 您的報名', '<div>王小明（示意）</div><div>餐敘 <b>2 位</b>・第 <b>3</b> 桌・主餐：…</div>') +
+    card('📅 時間地點', row('日期', E(d.replace(/-/g, '/')) + wd) + row('報到', E(t.checkin)) + row('入席', E(t.seated)) + row('地點', '<b>' + E(g('ev-place')) + '</b>' + (t.addr ? '<br>' + E(t.addr) : '')) +
+      (t.addr ? '<div style="margin-top:8px;text-align:center;background:#d9688a;color:#fff;border-radius:20px;padding:9px;font-weight:800">📍 開啟導航</div>' : '')) +
+    card('🌸 Dress Code' + (t.dress ? '｜' + E(t.dress) : ''), br(t.dressNote)) +
+    card('✨ 當晚活動', t.items.map(function(i){ return '<div style="padding:7px 0;border-top:1px dashed #f1dde0"><b>' + E(i.t) + '</b>' + (i.d ? '<div style="color:#8a6f6f;font-size:14px">' + E(i.d) + '</div>' : '') + '</div>' }).join('')) +
+    card('溫馨提醒', br(t.note)) +
+    (t.outro ? '<div style="text-align:center;padding:10px 6px;color:#3b2a2a">' + br(t.outro) + '</div>' : '');
+  var m = document.createElement('div');
+  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:400;display:flex;align-items:center;justify-content:center;padding:20px';
+  m.onclick = function(ev){ if (ev.target === m) m.remove() };
+  m.innerHTML = '<div style="width:375px;max-width:100%;max-height:88vh;overflow:auto;background:#fdf6f2;color:#3b2a2a;border-radius:20px;padding:12px 16px 18px;font-size:15px;line-height:1.7;font-family:\'PingFang TC\',\'Noto Sans TC\',sans-serif;position:relative">' +
+    '<button type="button" onclick="this.closest(\'div[style*=inset]\').remove()" style="position:sticky;top:0;float:right;border:0;background:#fff;border-radius:14px;padding:4px 12px;font-size:14px;cursor:pointer">關閉</button>' + h + '</div>';
+  document.body.appendChild(m);
 }
 async function evDel(){
   if (!confirm('確定刪除這個活動？島上會馬上拿掉，「我想去」的名單也會一起刪掉。（📝 報名登記的名單會留著，不會刪）')) return;
