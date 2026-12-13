@@ -594,27 +594,28 @@ function seatHtml(){
   seatMap = {}; var all = [];
   regRows().forEach(function(r){ regDiners(r).forEach(function(d){ seatMap[d.key] = d; all.push(d) }) });
   var where = seatWhere(), sat = all.filter(function(d){ return where[d.key] }).length;
-  h += '<div class="muted" style="font-size:var(--fs-xs);line-height:1.8;margin-bottom:8px">點<b>空位子</b>→ 右邊（手機在下面）點要坐這裡的人；點<b>有人的位子</b>看主餐、換位子。點桌號可以加桌名（例：主桌）。' +
+  h += '<div class="muted" style="font-size:var(--fs-xs);line-height:1.8;margin-bottom:8px">點<b>空位子</b>→ 在下面點要坐這裡的人；點<b>有人的位子</b>看主餐、換位子。點桌號可以加桌名（例：主桌）。' +
     '　<button class="btn btn-sm ' + (seatOffMode ? 'btn-gold' : 'btn-outline') + '" onclick="seatOffMode=!seatOffMode;seatSel=null;renderEvents()">' + (seatOffMode ? '✓ 關座位中：點空位子關掉／打開，好了按這裡' : '🚫 關掉沒放椅子的座位') + '</button></div>';
   var room = seatRoom(seatCellHtml, seatTbHtml);
-  h += '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start"><div class="seat-scroll" style="flex:1 1 560px;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch">' + SEAT_CSS + room + '</div>' +
-    '<div id="seat-side" style="flex:1 1 250px;min-width:0">' + seatSideHtml(all, where, sat) + '</div></div>';
+  h += SEAT_CSS + '<div class="seat-box">' + room + '</div><div id="seat-side">' + seatSideHtml(all, where, sat) + '</div>';
   return h + '</div>';
 }
-/* 後台平面圖樣式：故意排寬一點（座位格 64px、桌距 26px），手機上左右滑，不要擠成一團 */
+/* 後台平面圖樣式（2026-12-13 大熊：不要左右滑）：寬的螢幕整張平面圖縮放到剛好；窄的（手機、直的平板）桌子自動換行往下排，格子維持好點的大小 */
 var SEAT_CSS = '<style>' +
-  '.rm{display:flex;gap:10px;width:max-content;border:2px solid #4a4a6a;border-radius:8px;padding:14px 10px;background:#fbfaf6}' +
+  '.seat-box{container-type:inline-size;margin-bottom:12px}#seat-side{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 12px;align-items:start}' +
+  '.rm{display:flex;gap:10px;box-sizing:border-box;border:2px solid #4a4a6a;border-radius:8px;padding:14px 10px;background:#fbfaf6}' +
   '.rm-win{writing-mode:vertical-rl;letter-spacing:8px;font-size:12px;color:#7a7a7a;border-right:3px double #9ab;padding-right:4px;text-align:center}' +
-  '.rm-main{flex:1;display:flex;flex-direction:column;gap:30px}.rm-top{display:flex;gap:26px;align-items:center}' +
+  '.rm-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:22px}.rm-top{display:flex;gap:16px;align-items:center}' +
   '.rm-scr{writing-mode:vertical-rl;background:#222;color:#fff;font-size:12px;letter-spacing:4px;padding:10px 4px;border-radius:3px;margin-left:auto}' +
-  '.rm-bot{display:flex;gap:40px;align-items:center}.rm-hs{display:flex;flex-direction:column;gap:22px}' +
+  '.rm-bot{display:flex;gap:24px;align-items:center}.rm-hs{display:flex;flex-direction:column;gap:22px}' +
   '.rm-bf{flex:1;border:2px solid #555;border-radius:6px;padding:30px 10px;text-align:center;color:#555;font-size:13px;background:#fff}' +
   '.rm-side{display:flex;flex-direction:column;gap:10px;justify-content:flex-start;width:52px}.rm-x{border:1px solid #888;border-radius:4px;font-size:11px;text-align:center;padding:6px 2px;color:#666;background:#fff}.rm-in{margin-top:auto}' +
-  '.sv{display:grid;grid-template-columns:64px 34px 64px;grid-template-rows:auto auto auto auto;gap:5px;grid-template-areas:"a a a" "l1 t r1" "l2 t r2" "b b b"}.sv>.sc:first-child,.sv>.sc:last-child{justify-self:center;width:64px}' +
+  '.sv{flex:1 1 0;min-width:0;max-width:210px;display:grid;grid-template-columns:minmax(0,1fr) 30px minmax(0,1fr);grid-template-rows:auto auto auto auto;gap:5px;grid-template-areas:"a a a" "l1 t r1" "l2 t r2" "b b b"}.sv>.sc:first-child,.sv>.sc:last-child{justify-self:center;width:calc(50% - 10px)}' +
   '.sh{display:grid;grid-template-columns:64px 64px 64px 64px;gap:5px;grid-template-areas:". a1 a2 ." "l t t r" ". b1 b2 ."}' +
   '.tbb{grid-area:t;background:#e9dcc0;border:1px solid #c9b48a;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#6b5428;cursor:pointer;min-height:34px;text-align:center;line-height:1.2}' +
   '.sv .tbb{writing-mode:vertical-rl}' +
   '.sc{min-height:42px;border-radius:9px;padding:3px 4px;font-size:12px;line-height:1.3;cursor:pointer;min-width:0;box-sizing:border-box}' +
+  '@container (max-width:819px){.rm{padding:12px 6px}.rm-win,.rm-side,.rm-scr,.rm-bf{display:none}.rm-top{flex-wrap:wrap;justify-content:center;gap:20px 12px}.sv{flex:0 0 calc(50% - 6px);max-width:190px}.rm-bot,.rm-hs{width:100%}.rm-hs{align-items:center}.sh{width:100%;max-width:340px;grid-template-columns:repeat(4,minmax(0,1fr))}}' +
   '</style>';
 function seatTbHtml(t){ var nm = seatNames()[t] || ''; return '<span onclick="seatRename(' + t + ')" title="點我加桌名">' + seatTName(t) + (nm ? '・' + gcEsc(nm) : '') + '</span>' }
 function seatCellHtml(t, si, area){
@@ -634,11 +635,11 @@ function seatSideHtml(all, where, sat){
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0">' + [0,1,2,3,4,5].map(function(i){
         return '<input id="seat-meal' + i + '" value="' + gcEsc(ms[i] || '') + '" placeholder="' + (i < 4 ? '主餐 ' + (i + 1) : '（選填）') + '" style="min-width:0;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm)">' }).join('') + '</div>' +
       '<button class="btn btn-gold btn-sm" onclick="seatSaveMenu()">存主餐選項</button>' + (ms.length ? ' <button class="btn btn-outline btn-sm" onclick="seatMenuEdit=false;renderEvents()">取消</button>' : '') + '</div>';
-  } else h += '<div style="text-align:right;margin:-4px 0 6px"><button class="btn btn-outline btn-sm" onclick="seatMenuEdit=true;renderEvents()">✏️ 改主餐選項</button></div>';
+  } else h += '<div style="text-align:right;margin:-4px 0 6px;grid-column:1/-1"><button class="btn btn-outline btn-sm" onclick="seatMenuEdit=true;renderEvents()">✏️ 改主餐選項</button></div>';
   var sel = seatSel, d = sel && sel.k ? seatWho(sel.k) : null;
   if (sel && sel.mode === 'move') {
     var md = seatWho(sel.from);
-    h += '<div style="' + box + '"><b>換位子：' + gcEsc(md ? md.name : '') + '</b><br>點另一個位子換過去（手機請往上滑回座位圖）；那個位子有人的話，兩個人會互換。<br>' +
+    h += '<div style="' + box + '"><b>換位子：' + gcEsc(md ? md.name : '') + '</b><br>往上點另一個位子換過去；那個位子有人的話，兩個人會互換。<br>' +
       '<button class="btn btn-outline btn-sm" onclick="seatSel=null;renderEvents()">取消</button></div>';
   } else if (sel && d) {
     var r = regList[d.rid] || {}, grp = regDiners(r);
@@ -691,9 +692,9 @@ function seatClick(k){
   }
   seatSel = seatWho(k) ? { mode: 'info', k: k } : { mode: 'pick', k: k };
   renderEvents();
-  /* 手機上右邊那欄掉到座位圖下面，點了位子自動捲過去 */
+  /* 選人那塊在座位圖下面，點了位子看不全才捲，捲到剛好看得到就停 */
   var sd = document.getElementById('seat-side');
-  if (sd && sd.getBoundingClientRect().top > innerHeight - 80) sd.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (sd && sd.getBoundingClientRect().bottom > innerHeight) sd.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 /* 從點的位子開始、同一桌的空位依序坐；這桌不夠就提醒，剩下的人留在「還沒排」 */
 function seatPlace(k, keys){
