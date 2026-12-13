@@ -271,12 +271,13 @@ function regComp(r){ return r.companion != null ? +r.companion || 0 : Math.max(0
 function regDiy(r){ return Math.min(regComp(r), +r.diy || 0) }
 /* ⭐ 館內邀約貴賓（2026-12-13）：不用姓名電話，點主餐就新增；用 rid 開頭 vip 認（伺服器不用改），不收費、不算作品 */
 function regVip(r){ return /^vip/.test(r.rid || '') }
+function regVipRec(rid, no, meal){ return { rid: rid, name:'貴賓' + no, phone:'', workDone:false, workTitle:'', workImg:'', dinner:1, companion:0, diy:0, paid:true, payAmt:0, payWay:'其他', note:'館內邀約貴賓', meal: meal, comps:[] } }
 var regVipBusy = false;
 async function regVipAdd(i){
   if (regVipBusy) return;
   regVipBusy = true;
   var no = regRows().filter(regVip).reduce(function(m, r){ return Math.max(m, +String(r.name).replace(/\D/g, '') || 0) }, 0) + 1, evId = regEv.id;
-  var r = { rid:'vip' + Date.now().toString(36), name:'貴賓' + no, phone:'', workDone:false, workTitle:'', workImg:'', dinner:1, companion:0, diy:0, paid:true, payAmt:0, payWay:'其他', note:'館內邀約貴賓', meal: regMeals()[i] || '', comps:[] };
+  var r = regVipRec('vip' + Date.now().toString(36), no, regMeals()[i] || '');
   try { var j = await staffApi('/staff/events/reg/save', { id: evId, r: r }); if (regEv && regEv.id === evId) { regList[j.r.rid] = j.r; renderEvents() } }
   catch(e) { alert('新增貴賓失敗：' + e.message) }
   regVipBusy = false;
@@ -639,7 +640,7 @@ function seatSideHtml(all, where, sat){
   } else if (sel && d) {
     var r = regList[d.rid] || {}, grp = regDiners(r);
     h += '<div style="' + box + '"><div class="muted" style="font-size:var(--fs-xs)">' + seatLbl(sel.k) + '</div>' +
-      '<div style="font-size:18px;font-weight:600">' + gcEsc(d.name) + ' <span class="muted" style="font-size:var(--fs-sm);font-weight:400">' + gcEsc(d.who === '本人' ? '會員本人' : d.who + '・' + r.name + '帶來的') + '</span></div>' +
+      '<div style="font-size:18px;font-weight:600">' + gcEsc(d.name) + ' <span class="muted" style="font-size:var(--fs-sm);font-weight:400">' + gcEsc(regVip(r) ? '館內貴賓' : d.who === '本人' ? '會員本人' : d.who + '・' + r.name + '帶來的') + '</span></div>' +
       (r.phone ? '<div class="muted">' + gcEsc(r.phone) + '</div>' : '') +
       (regMeals().length ? '<div style="margin:6px 0 2px;font-size:16px">主餐：' + regMealTag(d.meal) + '</div>' + seatMealBtns(d.key, d.meal, 'seatSetMeal') : '') +
       (grp.length > 1 ? '<div style="margin-top:8px;border-top:1px dashed var(--border);padding-top:6px"><b>同一組 ' + grp.length + ' 位</b>' + (regMeals().length ? '<span class="muted" style="font-size:var(--fs-xs)">（直接點每個人要的主餐）</span>' : '') + grp.filter(function(g){ return g.key !== d.key }).map(function(g){
@@ -647,11 +648,12 @@ function seatSideHtml(all, where, sat){
           (regMeals().length ? seatMealBtns(g.key, g.meal, 'seatSetMeal') : '') + '</div>' }).join('') + '</div>' : '') +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-gold btn-sm" onclick="seatSel={mode:\'move\',from:\'' + sel.k + '\'};renderEvents()">換位子</button>' +
       '<button class="btn btn-outline btn-sm" onclick="seatClear([\'' + d.key + '\'])">移出座位</button>' +
+      (regVip(r) ? '<button class="btn btn-outline btn-sm" onclick="seatVipDel(\'' + d.rid + '\')">這位貴賓不來了</button>' : '') +
       (grp.length > 1 ? '<button class="btn btn-outline btn-sm" onclick="seatClear(' + gcEsc(JSON.stringify(grp.map(function(g){ return g.key }))).replace(/"/g, "'") + ')">整組移出</button>' : '') +
       '<button class="btn btn-outline btn-sm" onclick="seatSel=null;renderEvents()">關閉</button></div></div>';
   } else if (sel && sel.mode === 'pick') {
-    var groups = regRows().map(function(r){ return regDiners(r).filter(function(x){ return !where[x.key] }) }).filter(function(g){ return g.length });
-    h += '<div style="' + box + '"><b>' + seatLbl(sel.k) + '要坐誰？</b>　<button class="btn btn-outline btn-sm" onclick="seatSel=null;renderEvents()">取消</button>' +
+    var vips = [1, 2, 3, 4, 5].map(seatVip), groups = regRows().filter(function(r){ return vips.indexOf(r) < 0 }).map(function(r){ return regDiners(r).filter(function(x){ return !where[x.key] }) }).filter(function(g){ return g.length });
+    h += '<div style="' + box + '"><b>' + seatLbl(sel.k) + '要坐誰？</b>　<button class="btn btn-outline btn-sm" onclick="seatSel=null;renderEvents()">取消</button>' + seatVipHtml(where) +
       (groups.length ? '<div class="muted" style="font-size:var(--fs-xs)">' + (regMeals().length ? '在名字旁邊<b>直接點主餐</b>，就坐進這個位子、主餐也一起記好。' : '') + '整組一起來的按「整組入座」，坐好後再點每個人的主餐。</div>' + groups.map(function(g){
         var keys = g.map(function(x){ return x.key });
         return '<div style="border-top:1px dashed var(--border);padding-top:6px;margin-top:6px"><b>' + gcEsc(regList[g[0].rid].name) + '</b> <span class="muted">' + g.length + ' 位還沒排</span>' +
@@ -697,6 +699,32 @@ function seatPlace(k, keys){
   var p = {}; keys.slice(0, free.length).forEach(function(x, i){ p[free[i]] = x });
   seatMsg = keys.length > free.length ? '⚠️ 這桌只剩 ' + free.length + ' 個空位，還有 ' + (keys.length - free.length) + ' 位沒排到，請點別桌的空位子繼續排。' : '';
   seatSel = null; seatSave(p);
+}
+/* ⭐ 座位表直接排貴賓 1～5（2026-12-13）：點空位 → 點貴賓幾號就坐下，名單上還沒有這位就順手建好；主餐在坐好後的畫面點 */
+function seatVip(n){ return regRows().filter(function(r){ return r.rid === 'vip' + n || (regVip(r) && r.name === '貴賓' + n) })[0] }
+function seatVipHtml(where){
+  var b = '';
+  for (var n = 1; n <= 5; n++){ var r = seatVip(n), k = r && where[r.rid + '.s'];
+    b += k ? '<span class="muted">' + gcEsc(r.name) + '（' + seatTName(k.split('-')[0]) + '）</span>' : '<button class="btn btn-gold btn-sm" onclick="seatVipPlace(' + n + ')">' + gcEsc(r ? r.name : '貴賓' + n) + '</button>' }
+  return '<div style="border-top:1px dashed var(--border);padding-top:6px;margin-top:6px"><b>⭐ 館內貴賓</b> <span class="muted" style="font-size:var(--fs-xs)">點一下就坐這裡，接著點主餐</span><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px">' + b + '</div></div>';
+}
+async function seatVipPlace(n){
+  var k = seatSel && seatSel.k, evId = regEv.id, r = seatVip(n);
+  if (!k || regVipBusy) return;
+  if (!r) {
+    regVipBusy = true;
+    try { r = (await staffApi('/staff/events/reg/save', { id: evId, r: regVipRec('vip' + n, n, '') })).r } catch(e) { alert('新增貴賓失敗：' + e.message) }
+    regVipBusy = false;
+    if (!r || !regEv || regEv.id !== evId || !regList || !seatData) return;
+    regList[r.rid] = r;
+  }
+  if (seatWho(k)) return renderEvents();
+  seatPlace(k, [r.rid + '.s']); seatSel = { mode: 'info', k: k }; renderEvents();
+}
+async function seatVipDel(rid){
+  if (!confirm('「' + regList[rid].name + '」不來了？會空出位子，也不算進主餐份數。')) return;
+  try { await staffApi('/staff/events/reg/delete', { id: regEv.id, rid: rid }) } catch(e) { return alert('取消失敗：' + e.message) }
+  delete regList[rid]; seatClear([rid + '.s']);
 }
 function seatClear(keys){
   var p = {}, at = seatAt();
