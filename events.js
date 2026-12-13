@@ -201,8 +201,8 @@ function evItemUp(b){ var r = b.parentNode, p = r.previousElementSibling; if (p)
 function evTripHtml(t, L){
   var items = (t.items && t.items.length) ? t.items : [{}, {}, {}];
   return '<div' + L + '><div style="border-top:1px dashed var(--border);margin:8px 0 12px;padding-top:12px">' +
-    '<div style="font-weight:700;margin-bottom:4px">🌷 行前資訊（只有報名的家長看得到）</div>' +
-    '<div class="muted" style="font-size:var(--fs-xs);margin-bottom:10px">活動名稱、日期、地點沿用上面填的。家長在預約頁打開，會一格一格看到這些，最上面還會顯示他自己的餐敘位數、桌號、主餐。</div>' +
+    '<div style="font-weight:700;margin-bottom:4px">🌷 行前資訊（拿到餐敘連結的人都看得到）</div>' +
+    '<div class="muted" style="font-size:var(--fs-xs);margin-bottom:10px">活動名稱、日期、地點沿用上面填的。家長在預約頁打開，會一格一格看到這些，最上面還會顯示他自己的餐敘位數、桌號、主餐（這部分只有本人看得到）。<br>發給家長的連結：<b>https://liff.line.me/2010906803-FMDYktUN?trip=1</b></div>' +
     evRow('報到時間', evInp('ev-t-checkin', t.checkin, 'text', 170, '例：18:00 開始入場')) +
     evRow('入席時間', evInp('ev-t-seated', t.seated, 'text', 170, '例：18:30 正式入席')) +
     evRow('完整地址', evInp('ev-t-addr', t.addr, 'text', 360, '例：408臺中市南屯區三厝里永春東七路758號'), '會自動變成「開啟導航」按鈕') +
@@ -380,7 +380,11 @@ function regListHtml(){
   }).join('');
 }
 function regNew(){ regEdit = { rid:'r' + Date.now().toString(36), name:'', phone:'', workDone:false, workTitle:'', workImg:'', dinner:1, companion:0, diy:0, paid:false, payAmt:regFeeNum(), payWay:'現金', note:'', _new:true }; renderEvents() }
-function regOpenOne(rid){ regEdit = JSON.parse(JSON.stringify(regList[rid])); if (!regEdit.paid && !regEdit.payAmt) regEdit.payAmt = regDue(regEdit); renderEvents() }
+/* 打開前先重讀：家長會自己點主餐，拿舊名單來存會把他剛選的蓋掉 */
+async function regOpenOne(rid){
+  try { regList = (await staffApi('/staff/events/reg', { id: regEv.id })).reg || {} } catch(e) { return alert('讀取失敗：' + e.message) }
+  if (!regList[rid]) return renderEvents();
+  regEdit = JSON.parse(JSON.stringify(regList[rid])); if (!regEdit.paid && !regEdit.payAmt) regEdit.payAmt = regDue(regEdit); renderEvents() }
 /* 改攜伴／DIY 時，應收跟著算，金額也帶成應收（櫃檯有折扣再手動改金額） */
 function regDueText(r){ var c = regComp(r), d = regDiy(r);
   return '應收 $' + regDue(r).toLocaleString() + '（會員本人 $' + regFeeNum().toLocaleString() + ' 已含 DIY' + (c ? '＋攜伴 $' + REG_COMP_FEE.toLocaleString() + '×' + c : '') + (d ? '＋攜伴 DIY $' + REG_DIY_FEE + '×' + d : '') + '）' }
@@ -429,8 +433,8 @@ function regFormHtml(){
     '<div id="reg-st" class="muted" style="font-size:var(--fs-xs);margin-top:4px;max-width:200px"></div></div>' +
     '<div style="flex:1 1 320px">' +
     '<div style="' + box + '"><div style="' + boxT + '">① 會員本人　<span class="muted" style="font-weight:400;font-size:var(--fs-sm)">$' + regFeeNum().toLocaleString() + '，已含晚餐和 DIY，不用再加錢</span></div>' +
-    evRow('姓名', evInp('reg-name', r.name, 'text', 220, '例：王小明'), '空白的話會用電話找會員名字') +
-    evRow('電話', evInp('reg-phone', r.phone, 'tel', 220, '09xxxxxxxx'), '同一支電話重複報名會先提醒') +
+    evRow('姓名', '<span onchange="regNameFill()">' + evInp('reg-name', r.name, 'text', 220, '例：王小明') + '</span>', '填好姓名會自動帶出會員電話；空白的話會用電話找會員名字') +
+    evRow('電話', evInp('reg-phone', r.phone, 'tel', 220, '09xxxxxxxx') + '<div id="reg-ph-hint" style="font-size:var(--fs-xs);margin-top:4px"></div>', '同一支電話重複報名會先提醒') +
     evRow('作品', '<label style="' + chk + '"><input type="checkbox" id="reg-work" ' + (r.workDone ? 'checked' : '') + '> 作品已繳交</label>') +
     evRow('作品名稱', evInp('reg-wtitle', r.workTitle, 'text', 260, '例：盛開的向日葵')) +
     evRow('餐敘', '<label style="' + chk + '"><input type="checkbox" id="reg-din" ' + (self ? 'checked' : '') + '> 本人參加餐敘</label>', '只交作品不吃飯才取消打勾') +
@@ -451,6 +455,20 @@ function regFormHtml(){
     (r._new ? '' : '<button class="btn btn-del" style="margin-left:auto" onclick="regDel()">刪除這筆報名</button>') + '</div>' +
     '</div></div></div>';
 }
+/* 打姓名自動帶會員電話（2026-12-13）：剛好一位就直接填，同名的列出來點；已經自己填電話的不動 */
+var regMem = null, regAutoPh = '';
+async function regNameFill(){
+  var g = function(id){ return document.getElementById(id) }, k = function(s){ return String(s || '').replace(/\s/g, '') }, nm = k(g('reg-name').value);
+  if (g('reg-phone').value && g('reg-phone').value !== regAutoPh) return;
+  g('reg-phone').value = regAutoPh = ''; g('reg-ph-hint').textContent = '';
+  if (!nm) return;
+  try { regMem = regMem || await staffMembers() } catch(e) { return }   /* 查不到會員就照舊自己填 */
+  if (!g('reg-name') || k(g('reg-name').value) !== nm || g('reg-phone').value) return;
+  var hit = Object.keys(regMem).filter(function(p){ var m = regMem[p]; return /^09\d{8}$/.test(p) && m && !m.archived && k(m.name) === nm });
+  if (hit.length === 1) { regPhPick(hit[0]); return }
+  g('reg-ph-hint').innerHTML = hit.length ? '有 ' + hit.length + ' 位同名會員，請選：' + hit.map(function(p){ return ' <button type="button" class="btn btn-outline btn-sm" onclick="regPhPick(\'' + p + '\')">' + p + '</button>' }).join('') : '會員裡沒有這個名字，電話請自己填（沒有也可以先存）';
+}
+function regPhPick(p){ document.getElementById('reg-phone').value = regAutoPh = p; document.getElementById('reg-ph-hint').textContent = '✓ 從會員資料帶入，請看一眼對不對' }
 /* 作品照片：最長邊 1600px（看得清楚細節）、轉 JPEG 再傳 Cloudinary */
 function regPickImg(inp){
   var f = inp.files && inp.files[0]; if (!f) return;
