@@ -269,7 +269,24 @@ var REG_COMP_FEE = 1200, REG_DIY_FEE = 300;
 function regComp(r){ return r.companion != null ? +r.companion || 0 : Math.max(0, (+r.dinner || 0) - 1) }
 /* 2026-11-11：會員本人的費用已含 DIY，DIY $300 只收攜伴的，所以 DIY 人數不會超過攜伴人數 */
 function regDiy(r){ return Math.min(regComp(r), +r.diy || 0) }
-function regDue(r){ return regFeeNum() + regComp(r) * REG_COMP_FEE + regDiy(r) * REG_DIY_FEE }
+/* ⭐ 館內邀約貴賓（2026-12-13）：不用姓名電話，點主餐就新增；用 rid 開頭 vip 認（伺服器不用改），不收費、不算作品 */
+function regVip(r){ return /^vip/.test(r.rid || '') }
+var regVipBusy = false;
+async function regVipAdd(i){
+  if (regVipBusy) return;
+  regVipBusy = true;
+  var no = regRows().filter(regVip).reduce(function(m, r){ return Math.max(m, +String(r.name).replace(/\D/g, '') || 0) }, 0) + 1, evId = regEv.id;
+  var r = { rid:'vip' + Date.now().toString(36), name:'貴賓' + no, phone:'', workDone:false, workTitle:'', workImg:'', dinner:1, companion:0, diy:0, paid:true, payAmt:0, payWay:'其他', note:'館內邀約貴賓', meal: regMeals()[i] || '', comps:[] };
+  try { var j = await staffApi('/staff/events/reg/save', { id: evId, r: r }); if (regEv && regEv.id === evId) { regList[j.r.rid] = j.r; renderEvents() } }
+  catch(e) { alert('新增貴賓失敗：' + e.message) }
+  regVipBusy = false;
+}
+function regVipBar(){
+  var b = function(i, lb, c){ return '<button class="btn btn-outline btn-sm" style="border-color:' + c + '" onclick="regVipAdd(' + i + ')">' + lb + '</button>' };
+  return '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;border:1px dashed var(--border);border-radius:10px;padding:8px 12px;margin-bottom:10px"><b style="font-size:var(--fs-sm)">⭐ 新增館內貴賓</b><span class="muted" style="font-size:var(--fs-xs)">點他要吃的主餐</span>' +
+    regMeals().map(function(m, i){ return b(i, '● ' + gcEsc(m), regMealCol(m)) }).join('') + b(-1, regMeals().length ? '還不知道' : '＋ 加一位', 'var(--border)') + '</div>';
+}
+function regDue(r){ if (regVip(r)) return 0; return regFeeNum() + regComp(r) * REG_COMP_FEE + regDiy(r) * REG_DIY_FEE }
 /* 🍽️ 主餐（2026-11-16）：活動設定的 meals 是選項；報名 meal＝會員本人、comps[i]＝第 i+1 位攜伴 { n 名字, m 主餐 } */
 function regMeals(){ return (regEv && Array.isArray(regEv.meals)) ? regEv.meals.filter(Boolean) : [] }
 var REG_MEAL_COL = ['#d9534f', '#3d8fd0', '#e0952e', '#4f9a3c', '#9b6fd0', '#7a7a7a'];
@@ -293,12 +310,13 @@ function regHtml(){
     '<button class="btn btn-outline btn-sm" onclick="evRegBack()">← 活動公告</button>' +
     '<span>📝 報名登記・' + gcEsc(e.title) + '</span>' +
     '<button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="regReload()">↻ 重新讀取</button>' +
-    (regList ? '<button class="btn btn-outline btn-sm" onclick="seatOpen()">🍽️ 餐敘座位表</button><button class="btn btn-outline btn-sm" onclick="regCsv()">⬇ 下載名單</button><button class="btn btn-gold btn-sm" onclick="regNew()">＋ 新增報名</button>' : '') + '</div>' +
+    (regList ? '<button class="btn btn-outline btn-sm" onclick="seatOpen()">🍽️ 餐敘座位表</button><button class="btn btn-outline btn-sm" onclick="regPrint()">🖨️ 列印名單</button><button class="btn btn-outline btn-sm" onclick="regCsv()">⬇ 下載名單</button><button class="btn btn-gold btn-sm" onclick="regNew()">＋ 新增報名</button>' : '') + '</div>' +
     '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:10px">' + gcEsc(e.date.replace(/-/g, '/')) + (e.time ? '　' + gcEsc(e.time) : '') + (e.fee ? '　費用：' + gcEsc(e.fee) : '') + '</div>';
   if (!regList) return h + '<div class="empty">載入報名名單中…</div></div>';
   var all = regRows(), n = all.length,
-    nWork = all.filter(function(r){ return r.workDone }).length,
-    nPaid = all.filter(function(r){ return r.paid }).length,
+    nVip = all.filter(regVip).length, m = n - nVip,
+    nWork = all.filter(function(r){ return r.workDone && !regVip(r) }).length,
+    nPaid = all.filter(function(r){ return r.paid && !regVip(r) }).length,
     sum = all.reduce(function(t, r){ return t + (r.paid ? +r.payAmt || 0 : 0) }, 0),
     din = all.reduce(function(t, r){ return t + (+r.dinner || 0) }, 0),
     comp = all.reduce(function(t, r){ return t + regComp(r) }, 0),
@@ -309,16 +327,16 @@ function regHtml(){
     '<div class="muted" style="font-size:var(--fs-xs)">' + lb + '</div><div style="font-size:20px;font-weight:600' + (warn ? ';color:var(--red,#c0392b)' : '') + '">' + v + '</div>' +
     (sub ? '<div class="muted" style="font-size:var(--fs-xs)">' + sub + '</div>' : '') + '</div>' };
   h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">' +
-    tile('報名人數', n + ' 人') +
-    tile('作品已交', nWork + ' / ' + n, n - nWork ? '還有 ' + (n - nWork) + ' 人沒交' : (n ? '全部交齊' : ''), n - nWork > 0) +
+    tile('報名人數', n + ' 人', nVip ? '含貴賓 ' + nVip + ' 位' : '') +
+    tile('作品已交', nWork + ' / ' + m, m - nWork ? '還有 ' + (m - nWork) + ' 人沒交' : (m ? '全部交齊' : ''), m - nWork > 0) +
     tile('餐敘人數', din + ' 位', '含攜伴 ' + comp + ' 位' + (noDin ? '・' + noDin + ' 人不參加' : '')) +
     tile('攜伴 DIY', diy + ' 位', '會員本人已含，不另計') +
     (regMeals().length ? regMealTile(all) : '') +
-    tile('已繳費', nPaid + ' / ' + n, '已收 $' + sum.toLocaleString() + '／應收 $' + due.toLocaleString() + (n - nPaid ? '・' + (n - nPaid) + ' 人未繳' : ''), n - nPaid > 0) + '</div>';
+    tile('已繳費', nPaid + ' / ' + m, '已收 $' + sum.toLocaleString() + '／應收 $' + due.toLocaleString() + (m - nPaid ? '・' + (m - nPaid) + ' 人未繳' : ''), m - nPaid > 0) + '</div>';
   var chip = function(k, lb){ return '<button class="btn btn-sm ' + (regFilter === k ? 'btn-gold' : 'btn-outline') + '" onclick="regFilter=\'' + k + '\';renderEvents()">' + lb + '</button>' };
   h += '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">' + chip('all', '全部') + chip('nowork', '作品未交') + chip('nopay', '未繳費') + chip('nodin', '不參加餐敘') + chip('comp', '有攜伴') + chip('diy', '攜伴DIY') + (regMeals().length ? chip('nomeal', '主餐未選') : '') +
     '<input id="reg-q" value="' + gcEsc(regQ) + '" placeholder="搜尋姓名／電話／作品" oninput="regQ=this.value;regListOnly()" style="margin-left:auto;width:180px;max-width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm)"></div>';
-  return h + '<div id="reg-list">' + regListHtml() + '</div></div>';
+  return h + regVipBar() + '<div id="reg-list">' + regListHtml() + '</div></div>';
 }
 function regMealTile(all){
   var ds = [].concat.apply([], all.map(regDiners)), none = ds.filter(function(d){ return !d.meal }).length;
@@ -330,7 +348,7 @@ function regListOnly(){ var el = document.getElementById('reg-list'); if (el) el
 function regListHtml(){
   var q = regQ.trim().toLowerCase();
   var rows = regRows().filter(function(r){
-    if (regFilter === 'nowork' && r.workDone) return false;
+    if (regFilter === 'nowork' && (r.workDone || regVip(r))) return false;
     if (regFilter === 'nopay' && r.paid) return false;
     if (regFilter === 'nodin' && +r.dinner) return false;
     if (regFilter === 'comp' && !regComp(r)) return false;
@@ -351,11 +369,11 @@ function regListHtml(){
       '<div class="muted" style="font-size:var(--fs-sm)">' + gcEsc(r.phone || '（沒填電話）') + '</div>' +
       (r.note ? '<div class="muted" style="font-size:var(--fs-xs)">📌 ' + gcEsc(r.note) + '</div>' : '') + '</div>' +
       '<div style="flex:1 1 260px;font-size:var(--fs-sm);line-height:1.8">' +
-      '<div>作品：' + (r.workDone ? ok('已交' + (r.workTitle ? '《' + gcEsc(r.workTitle) + '》' : '')) : no('未交' + (r.workTitle ? '（' + gcEsc(r.workTitle) + '）' : ''))) + '</div>' +
+      (regVip(r) ? '<div>⭐ <b>館內邀約貴賓</b>（不收費）</div>' + (regMeals().length ? seatMealBtns(r.rid + '.s', r.meal || '', 'seatSetMeal') : '') : '<div>作品：' + (r.workDone ? ok('已交' + (r.workTitle ? '《' + gcEsc(r.workTitle) + '》' : '')) : no('未交' + (r.workTitle ? '（' + gcEsc(r.workTitle) + '）' : ''))) + '</div>') +
       '<div>餐敘：' + (+r.dinner ? '<b>' + r.dinner + ' 位</b>' + (c ? '（攜伴 ' + c + ' 位）' : '') : '<span class="muted">不參加</span>') + '</div>' +
-      (regMeals().length && +r.dinner ? '<div>主餐：' + regDiners(r).map(function(d){ return (regDiners(r).length > 1 ? gcEsc(d.who) + ' ' : '') + regMealTag(d.meal) }).join('・') + '</div>' : '') +
+      (regMeals().length && +r.dinner && !regVip(r) ? '<div>主餐：' + regDiners(r).map(function(d){ return (regDiners(r).length > 1 ? gcEsc(d.who) + ' ' : '') + regMealTag(d.meal) }).join('・') + '</div>' : '') +
       (c ? '<div>攜伴 DIY：' + (regDiy(r) ? '<b>' + regDiy(r) + ' 位</b>' : '<span class="muted">不參加</span>') + '</div>' : '') +
-      '<div>繳費：' + (r.paid ? ok('$' + (+r.payAmt || 0).toLocaleString() + (r.payWay ? '・' + gcEsc(r.payWay) : '') + (r.paidAt ? '・' + evMd(r.paidAt.slice(0, 10)) : '') + (r.paidBy ? ' ' + gcEsc(r.paidBy) : '')) + (short > 0 ? ' ' + no('還差 $' + short.toLocaleString()) : '') : no('未繳・應收 $' + due.toLocaleString())) + '</div></div>' +
+      (regVip(r) ? '' : '<div>繳費：' + (r.paid ? ok('$' + (+r.payAmt || 0).toLocaleString() + (r.payWay ? '・' + gcEsc(r.payWay) : '') + (r.paidAt ? '・' + evMd(r.paidAt.slice(0, 10)) : '') + (r.paidBy ? ' ' + gcEsc(r.paidBy) : '')) + (short > 0 ? ' ' + no('還差 $' + short.toLocaleString()) : '') : no('未繳・應收 $' + due.toLocaleString())) + '</div>') + '</div>' +
       '<div style="display:flex;flex-direction:column;gap:6px;align-items:stretch"><label class="btn btn-outline btn-sm" style="cursor:pointer;text-align:center">' + (r.workImg ? '換照片' : '📷 上傳照片') + pick + '</label>' +
       '<button class="btn btn-outline btn-sm" onclick="regOpenOne(\'' + r.rid + '\')">編輯</button>' +
       '<div id="reg-qs-' + r.rid + '" class="muted" style="font-size:var(--fs-xs);max-width:110px;text-align:center">' + gcEsc(regQuickSt[r.rid] || '') + '</div></div></div>';
@@ -495,7 +513,7 @@ async function regSave(){
   if (regMeals().length) { var noM = regDiners(r).filter(function(d){ return !d.meal }).length;
     if (noM && !confirm('還有 ' + noM + ' 位沒選主餐，確定先存？')) return }
   if (r.phone && !/^09\d{8}$/.test(r.phone)) return alert('電話要 09 開頭 10 碼');
-  if (r.paid && !r.payAmt && !confirm('勾了已繳費但金額是 0，確定嗎？')) return;
+  if (r.paid && !r.payAmt && !regVip(r) && !confirm('勾了已繳費但金額是 0，確定嗎？')) return;
   var dup = r.phone && regRows().filter(function(x){ return x.phone === r.phone && x.rid !== r.rid })[0];
   if (dup && !confirm('這支電話已經報名過了（' + dup.name + '），確定要再登記一筆？')) return;
   try {
@@ -800,6 +818,48 @@ async function seatSetMealNow(key, m){
     var j = await staffApi('/staff/events/reg/save', { id: evId, r: cur });
     if (regEv && regEv.id === evId) { regList[rid] = j.r; renderEvents() }
   } catch(e) { alert('主餐存檔失敗：' + e.message + '\n會重新讀一次名單'); regReload() }
+}
+
+/* 🖨️ 報到名單（2026-12-13）：A4 直式一張表，照桌號排，現場打勾用。紙本只印電話末 4 碼 */
+async function regPrint(){
+  if (!regList) return;
+  var w = window.open('', '_blank');   /* 要在按下去的當下開，等資料回來才開會被瀏覽器擋 */
+  if (!w) return alert('瀏覽器擋住了新視窗，請允許彈出視窗後再按一次');
+  w.document.write('<meta charset="utf-8">名單準備中…');
+  var e = regEv, seat;
+  try { seat = (await staffApi('/staff/events/seat', { id: e.id })).seat || {} }
+  catch(err) { w.close(); return alert('讀不到座位表：' + err.message) }
+  var where = {}, names = seat.names || {};
+  Object.keys(seat.at || {}).forEach(function(k){ where[seat.at[k]] = k });
+  var list = [];
+  regRows().forEach(function(r){ regDiners(r).forEach(function(d){
+    var k = where[d.key], a = k ? k.split('-') : null;
+    list.push({ d: d, r: r, t: a ? +a[0] : 99, i: a ? +a[1] : 0, ord: list.length });
+  }) });
+  list.sort(function(a, b){ return a.t - b.t || a.i - b.i || a.ord - b.ord });
+  var cnt = regMeals().map(function(m){ return gcEsc(m) + ' <b>' + list.filter(function(x){ return x.d.meal === m }).length + '</b>' });
+  var none = list.filter(function(x){ return regMeals().length && !x.d.meal }).length;
+  var rows = list.map(function(x){
+    var d = x.d, nm = names[x.t];
+    return '<tr><td class="c"><span class="box"></span></td><td class="c">' + (x.t === 99 ? '未排' : seatTName(x.t) + (nm ? '<br><small>' + gcEsc(nm) + '</small>' : '')) + '</td>' +
+      '<td><b>' + gcEsc(d.name) + '</b>' + (d.who !== '本人' ? ' <small>' + gcEsc(d.who) + '／' + gcEsc(x.r.name) + '</small>' : '') + '</td>' +
+      '<td class="c">' + gcEsc(String(x.r.phone || '').slice(-4)) + '</td>' +
+      '<td>' + (d.meal ? gcEsc(d.meal) : (regMeals().length ? '<b>未選</b>' : '')) + '</td>' +
+      '<td class="c">' + (regVip(x.r) ? '貴賓' : x.r.paid ? '已繳' : '<b>未繳</b>') + '</td><td></td></tr>';
+  }).join('');
+  var html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + gcEsc(e.title) + '・報到名單</title><style>' +
+    '@page{size:A4 portrait;margin:12mm}*{box-sizing:border-box}body{margin:0;padding:12px;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;color:#000;font-size:11pt}' +
+    'h1{font-size:16pt;margin:0 0 2mm}.sum{margin-bottom:3mm;font-size:10.5pt;line-height:1.7}' +
+    'table{width:100%;border-collapse:collapse}th,td{border:1px solid #777;padding:1.6mm 2mm;text-align:left;vertical-align:middle}th{font-size:10pt}' +
+    'thead{display:table-header-group}tr{break-inside:avoid}.c{text-align:center;white-space:nowrap}small{color:#444;font-size:8.5pt}' +
+    '.box{display:inline-block;width:4.5mm;height:4.5mm;border:1.2px solid #000}.bar{margin-bottom:10px}.bar button{font-size:15px;padding:8px 14px}' +
+    '@media print{body{padding:0}.bar{display:none}}</style></head><body>' +
+    '<div class="bar"><button onclick="print()">🖨️ 列印／存成 PDF</button></div>' +
+    '<h1>' + gcEsc(e.title) + '・報到名單</h1>' +
+    '<div class="sum">' + gcEsc(String(e.date || '').replace(/-/g, '/')) + (e.time ? '　' + gcEsc(e.time) : '') + '　共 <b>' + list.length + '</b> 位' +
+    (cnt.length ? '<br>主餐：' + cnt.join('　') + (none ? '　未選 <b>' + none + '</b>' : '') : '') + '</div>' +
+    '<table><thead><tr><th class="c">到</th><th class="c">桌號</th><th>姓名</th><th class="c">末4碼</th><th>主餐</th><th class="c">繳費</th><th style="width:28mm">備註</th></tr></thead><tbody>' + rows + '</tbody></table></body></html>';
+  w.document.open(); w.document.write(html); w.document.close();
 }
 
 /* 下載名單（Excel 打得開的 CSV，前面加 BOM 中文才不會亂碼） */
