@@ -1293,8 +1293,66 @@ async function bkLoadMemos(force){
   if(!force&&bkMemoAt&&Date.now()-bkMemoAt<60000)return;
   try{
     var j=await staffApi("/staff/memos",{});
-    if(j&&j.ok){ bkMemos=j.memos||{}; bkMemoCld=j.cloudinary!==false; bkMemoAt=Date.now() }
+    if(j&&j.ok){ bkMemos=j.memos||{}; bkMarks=j.marks||{}; bkMemoCld=j.cloudinary!==false; bkMemoAt=Date.now() }
   }catch(e){}
+}
+/* ══ 客戶標記（2026-12-14）══
+   標記跟著電話走（伺服器 custMarks/{電話}），下次再約自動出現；沒留電話的只能存在那一筆預約的 mark。
+   座位表只放顏色和圖案，原因只在卡片上——客人坐吧台看得到螢幕。 */
+var bkMarks={};
+var MARK_KINDS=[
+  {k:"star", n:"留意",  ic:"⭐",ph:"例如：怕吵，排教室"},
+  {k:"warn", n:"警告",  ic:"❗",ph:"例如：對松節油過敏"},
+  {k:"heart",n:"好客人",ic:"💙",ph:"例如：常介紹朋友來（可以不寫）"}
+];
+function bkMarkKind(m){ return m&&MARK_KINDS.filter(function(v){ return v.k===m.k })[0] }
+function bkMarkOf(b){ var p=bkNorm(bkResolvedPhone(b)); return (p&&bkMarks[p])||b.mark||null }
+function bkMarkTag(b){
+  var m=bkMarkOf(b), x=bkMarkKind(m);
+  return '<button type="button" class="bk-tag bk-mark'+(x?" mk-"+x.k:"")+'" data-mark="'+esc(b.id)+'">'+
+    (x?x.ic+" "+esc(m.why||x.n):"＋標記")+'</button>';
+}
+function bkMarkSheet(id){
+  var b=bkList.filter(function(x){ return x.id===id })[0]; if(!b)return;
+  var p=bkNorm(bkResolvedPhone(b)), m=bkMarkOf(b), kind=m?m.k:"";
+  bkSheet('<h3>客戶標記</h3><div class="bk-sh2">'+esc(b.customer&&b.customer.name||"")+'　'+
+      (p?"標一次，以後這支電話的預約都會出現，客人看不到":"這筆沒有電話，標記只會留在這一次預約")+
+      (m?"<br>"+esc(m.by||"")+" "+esc(isoDay(m.at))+" 標的":"")+'</div>'+
+    '<div class="bk-mk">'+MARK_KINDS.map(function(v){
+      return '<button type="button" data-mkk="'+v.k+'">'+v.ic+'<br>'+v.n+'</button>' }).join("")+'</div>'+
+    '<textarea id="mkWhy" class="bk-memo-ta" rows="2" maxlength="60" aria-label="原因" placeholder="先選上面的標記">'+esc(m&&m.why||"")+'</textarea>'+
+    '<div class="bk-act"><button class="bk-cancel" id="mkX">取消</button>'+
+      (m?'<button class="bk-cancel" id="mkDel">拿掉標記</button>':'')+
+      '<button class="bk-save" id="mkOK">儲存</button></div>');
+  var why=document.getElementById("mkWhy"), bs=document.querySelectorAll("#bkSheet [data-mkk]");
+  function draw(){
+    bs.forEach(function(x){ x.className=x.dataset.mkk===kind?"on mk-"+kind:"" });
+    var v=bkMarkKind({k:kind}); if(v)why.placeholder=v.ph;
+  }
+  bs.forEach(function(x){ x.onclick=function(){ kind=x.dataset.mkk; draw() } });
+  draw();
+  async function save(btn,k){
+    var w=why.value.trim();
+    if(k&&!w&&k!=="heart"){ alert("請寫一句原因，老師才知道要注意什麼"); why.focus(); return }
+    btn.disabled=true;
+    try{
+      if(p){
+        var j=await staffApi("/staff/marks/set",{phone:p,k:k,why:w});
+        if(j.mark)bkMarks[p]=j.mark; else delete bkMarks[p];
+      }
+      /* 沒電話時標的、後來補了電話：那筆預約上的舊標記要清掉，不然拿不掉 */
+      if(!p||b.mark){
+        var nm=k&&!p?{k:k,why:w,by:(typeof ME!=="undefined"&&ME&&ME.displayName)||"",at:new Date().toISOString()}:null;
+        var r=await bkPatch("/bookings/"+id+".json",{mark:nm});
+        if(!r.ok)throw new Error("HTTP "+r.status);
+        b.mark=nm;
+      }
+      bkClose(); bkRender(true);
+    }catch(e){ alert("標記沒有存成功："+e.message); btn.disabled=false }
+  }
+  document.getElementById("mkX").onclick=bkClose;
+  document.getElementById("mkOK").onclick=function(){ if(!kind){ alert("請先選一種標記"); return } save(this,kind) };
+  if(m)document.getElementById("mkDel").onclick=function(){ if(confirm("確定要拿掉這位客人的標記嗎？"))save(this,"") };
 }
 function bkMemoPhone(b){ return String(bkResolvedPhone(b)||"").replace(/\D/g,"") }
 function bkMemoRec(phone,k,m){
@@ -1545,6 +1603,7 @@ function bkMemoBind(root){
   root.querySelectorAll("[data-mmu]").forEach(function(el){ el.onclick=function(){ bkMemoUpdate(el) } });
   root.querySelectorAll("[data-mmh]").forEach(function(el){ el.onclick=function(){ bkMemoHist(el.dataset.mmh) } });
   root.querySelectorAll("[data-pkopen]").forEach(function(el){ el.onclick=function(){ bkPickOpen=!bkPickOpen; bkRender(true) } });
+  root.querySelectorAll("[data-mark]").forEach(function(el){ el.onclick=function(){ bkMarkSheet(el.dataset.mark) } });
   root.querySelectorAll("[data-mmo]").forEach(function(el){ el.onclick=function(e){ e.stopPropagation(); bkMemoOpenSheet(el.dataset.mmo) } });
   root.querySelectorAll("[data-tile]").forEach(function(el){ el.onclick=function(){ bkTile=bkTile===el.dataset.tile?"":el.dataset.tile; bkRender(true) } });
 }
@@ -3331,8 +3390,10 @@ function bkSeatBoardHtml(dsNow,sl,g){
           var totalPpl=bkSeatPpl(b);
           var isSplit=totalPpl!==ppl||b.seatSplit;
           var picked=bkSeatPicked===b.id&&(!b.seatSplit||bkSeatFrom===a.k);
-          return '<div class="bk-seat-chip'+(picked?" picked":"")+(isSplit?" split":"")+'" data-bid="'+esc(b.id)+'">'+
+          var mk=bkMarkKind(bkMarkOf(b));
+          return '<div class="bk-seat-chip'+(picked?" picked":"")+(isSplit?" split":"")+(mk?" mk-"+mk.k:"")+'" data-bid="'+esc(b.id)+'">'+
             '<span class="bk-seat-split" data-bid="'+esc(b.id)+'" title="拆分座位">✂️</span>'+
+            (mk?'<span role="img" aria-label="'+mk.n+'">'+mk.ic+'</span> ':'')+
             esc(b.customer&&b.customer.name||"—")+
             (b.customer&&b.customer.childName?'（'+esc(b.customer.childName)+'）':'')+
             '　<b class="bk-seat-ppl">'+ppl+(isSplit?'/'+totalPpl:'')+'位</b>'+
@@ -3568,7 +3629,7 @@ function bkCard(b){
           :'<span class="bk-tag sp">⏰ 特殊時間 '+esc(b.slot)+'</span>'):'')+
       (b.source==="manual"?'<span class="bk-tag s">現場登記</span>':'')+
       (b.source==="ai-chat"?'<span class="bk-tag ai">AI待確認</span>':'')+
-      bkMemoChips(b)+'</div>'+
+      bkMarkTag(b)+bkMemoChips(b)+'</div>'+
     '<div class="bk-sub">'+esc(b.customer&&b.customer.phone||"")+(items?"　"+items:"")+
       (b.createdBy?'　<span class="bk-cap">'+esc(b.createdBy)+' 登記</span>':'')+'</div>'+
     (b.customer&&b.customer.note?'<div class="bk-note">備註：'+esc(b.customer.note)+'</div>':'')+
@@ -4978,7 +5039,7 @@ async function bkManual(editId,repeatId,holdId){
      '<div class="bk-f"><label>電話</label><input id="mPhone" inputmode="tel" value="'+
        esc(tmpl&&tmpl.customer&&tmpl.customer.phone||"")+'"></div></div>'+
    '<div id="mNameHits"></div>'+
-   '<div id="mPick"></div>'+
+   '<div id="mPick"></div><div id="mMark"></div>'+
    '<div class="bk-f2"><div class="bk-f"><label>大人 *</label>'+
        '<input id="mAdult" inputmode="numeric" value="'+(tmpl?(+tmpl.adults||0):1)+'"></div>'+
      '<div class="bk-f"><label>小孩</label>'+
@@ -5664,6 +5725,7 @@ async function bkManual(editId,repeatId,holdId){
       picked=null; renderPickCard();
     }
     tryPhoneMatch();
+    drawMark();
     mReprice();
   });
   /* ══ 姓名欄直接搜會員（2026-09-22，取代原本另外收合的「找會員」）══
@@ -5702,7 +5764,15 @@ async function bkManual(editId,repeatId,holdId){
      要行政再手動打一個字才會出現。貼上事件另外接一次，
      用 setTimeout 等瀏覽器真的把值塞進欄位後再查一次，兜底。 */
   nameEl.addEventListener("paste",function(){ setTimeout(runNameSearch,0) });
+  /* 有標記的客人，登記當下就提醒，才來得及安排位子和老師 */
+  function drawMark(){
+    var m=bkMarks[bkNorm(picked?picked.phone:document.getElementById("mPhone").value||(eb&&eb.memberPhone))]||(eb&&eb.mark);
+    var x=bkMarkKind(m);
+    document.getElementById("mMark").innerHTML=x?'<div class="bk-markbar mk-'+x.k+'">'+x.ic+' <b>'+x.n+'</b>　'+esc(m.why||"")+'</div>':"";
+  }
+  drawMark();
   async function showNotify(){
+    drawMark();
     var box=document.getElementById("mNotifyBox");
     /* 沒透過「找會員」點選、直接手動打電話的情況，以前完全不會查 LINE 綁定，
        這裡補上：沒有 picked 也沒有 eb 的話，就拿手動填的電話去查。 */
@@ -6728,6 +6798,15 @@ css.textContent=
 "#bkRoot .bk-card.dep{box-shadow:inset 4px 0 0 #3D6BB3,0 1px 2px rgba(12,26,51,.05)}"+
 "#bkRoot .bk-who b{font-size:19px;color:var(--navy)}"+
 "#bkRoot .bk-tag{border-radius:99px;padding:2px 10px}"+
+/* 客戶標記：星星黃、驚嘆號紅、愛心粉藍 */
+"#bkRoot .bk-mark{border:1px dashed #b3ada3;background:#fff;color:#6b665e;font-family:inherit;cursor:pointer;text-align:left}"+
+"#bkRoot .bk-mark[class*=mk-]{border-style:solid;font-weight:700}"+
+"#bkRoot .mk-star,.bk-mk button.mk-star,.bk-markbar.mk-star{background:#FFE98A;border-color:#D9A900;color:#5C4400}"+
+"#bkRoot .mk-warn,.bk-mk button.mk-warn,.bk-markbar.mk-warn{background:#FFC9C2;border-color:#C9453B;color:#7D1C14}"+
+"#bkRoot .mk-heart,.bk-mk button.mk-heart,.bk-markbar.mk-heart{background:#CFE8FB;border-color:#6FB1E0;color:#1D4E75}"+
+"#bkRoot .bk-seat-chip[class*=mk-] small{color:inherit}"+
+"#bkRoot .bk-seat-chip[class*=mk-].picked{box-shadow:0 0 0 3px #0C1A33}"+
+".bk-markbar{border:1.5px solid;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:15px}"+
 "#bkRoot .bk-b{border-radius:99px;border-color:#E2D5C8;color:var(--navy)}"+
 "#bkRoot .bk-b:hover{border-color:var(--gold);color:var(--navy)}"+
 "#bkRoot .bk-b.ck{background:var(--navy);border-color:var(--navy);color:#fff}"+

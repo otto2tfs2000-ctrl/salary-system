@@ -2461,6 +2461,9 @@ async function mbSaveInfo(phone){
       } catch(e){}
 
       await fetch(mbf('/members/' + phone + '.json'), { method:'DELETE' });
+      /* 客戶標記（過敏、要留意）跟著新電話走 */
+      try { await staffApi('/staff/marks/set', { phone: phone, to: np }) }
+      catch(e){ alert('會員資料已經搬好，但客戶標記沒跟著搬：' + e.message + '\n請到今日排課重新標一次。') }
       m.phone = np; m.name = name; m.note = note; m.store = store;
       mbOpenPhone = np;
     }
