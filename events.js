@@ -467,7 +467,10 @@ async function regNameFill(){
   if (!g('reg-name') || k(g('reg-name').value) !== nm || g('reg-phone').value) return;
   var hit = Object.keys(regMem).filter(function(p){ var m = regMem[p]; return /^09\d{8}$/.test(p) && m && !m.archived && k(m.name) === nm });
   if (hit.length === 1) { regPhPick(hit[0]); return }
-  g('reg-ph-hint').innerHTML = hit.length ? '有 ' + hit.length + ' 位同名會員，請選：' + hit.map(function(p){ return ' <button type="button" class="btn btn-outline btn-sm" onclick="regPhPick(\'' + p + '\')">' + p + '</button>' }).join('') : '會員裡沒有這個名字，電話請自己填（沒有也可以先存）';
+  /* 會員常只登記名字沒有姓（曾宏燁＝「宏燁」）：沒有一字不差的，就列出名字相近的讓人選，不自動帶 */
+  var near = !hit.length;
+  if (near) hit = Object.keys(regMem).filter(function(p){ var m = regMem[p], x = m && k(m.name); return /^09\d{8}$/.test(p) && m && !m.archived && x.length > 1 && nm.length > 1 && (nm.indexOf(x) >= 0 || x.indexOf(nm) >= 0) }).slice(0, 6);
+  g('reg-ph-hint').innerHTML = hit.length ? (near ? '名字相近的會員，是的話請點：' : '有 ' + hit.length + ' 位同名會員，請選：') + hit.map(function(p){ return ' <button type="button" class="btn btn-outline btn-sm" onclick="regPhPick(\'' + p + '\')">' + gcEsc(regMem[p].name) + ' ' + p + '</button>' }).join('') : '會員裡沒有這個名字，電話請自己填（沒有也可以先存）';
 }
 function regPhPick(p){ document.getElementById('reg-phone').value = regAutoPh = p; document.getElementById('reg-ph-hint').textContent = '✓ 從會員資料帶入，請看一眼對不對' }
 /* 作品照片：最長邊 1600px（看得清楚細節）、轉 JPEG 再傳 Cloudinary */
