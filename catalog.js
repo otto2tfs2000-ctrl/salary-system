@@ -263,7 +263,8 @@ function catListHtml(){
     '<select id="cat-cat" style="max-width:200px;padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm)"><option value="">全部分類</option>' + cats.map(function(c){
       return '<option value="' + catEsc(c) + '"' + (catCatFilter === c ? ' selected' : '') + '>' + catEsc(c || '（沒分類）') + '</option>' }).join('') + '</select>' +
     '<select id="cat-on" style="max-width:130px;padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm)"><option value="">上架＋下架</option><option value="1"' + (catOnFilter === '1' ? ' selected' : '') + '>只看上架</option>' +
-    '<option value="0"' + (catOnFilter === '0' ? ' selected' : '') + '>只看下架</option></select>' +
+    '<option value="0"' + (catOnFilter === '0' ? ' selected' : '') + '>只看下架</option>' +
+    '<option value="ad"' + (catOnFilter === 'ad' ? ' selected' : '') + '>只看簡易版</option></select>' +
     '<button class="btn btn-outline btn-sm" style="white-space:nowrap" onclick="catFoldAll(true)">全部收起</button>' +
     '<button class="btn btn-outline btn-sm" style="white-space:nowrap" onclick="catFoldAll(false)">全部展開</button>' +
     '<button class="btn btn-outline btn-sm" style="white-space:nowrap" title="把還沒填的價格先帶入試算表原本的價格（只填空格，已經填過的不會動）" onclick="catFillAllOrig()">價格先帶入試算表</button></div>';
@@ -274,6 +275,7 @@ function catListHtml(){
     if (catCatFilter && r.cat !== catCatFilter) return false;
     if (catOnFilter === '1' && r.on === false) return false;
     if (catOnFilter === '0' && r.on !== false) return false;
+    if (catOnFilter === 'ad' && (r.on === false || !catHasStore(r, 'flagship') || !catInAd(r))) return false;
     if (catFilter && (r.name + r.spec + r.cat).indexOf(catFilter) < 0) return false;
     if (catIsLegacy(r)) return false;      /* 舊的價格別列只是為了對應用料，不在清單上顯示 */
     return true;
@@ -281,9 +283,9 @@ function catListHtml(){
   var canDrag = !catFilter && !catCatFilter && !catOnFilter && !catStoreFilter;
   h += '<style>#cat-tblbox th{position:sticky;top:0;z-index:3}#cat-tblbox tr.cat-ins-before td{box-shadow:inset 0 3px 0 var(--gold)}#cat-tblbox tr.cat-ins-after td{box-shadow:inset 0 -3px 0 var(--gold)}' +
     '#cat-tblbox .cat-h{cursor:grab;color:var(--text3);font-size:17px;user-select:none;padding:0 4px}#cat-tblbox .cat-h:hover{color:var(--gold2)}</style>';
-  h += '<div class="muted" style="font-size:var(--fs-xs);margin-bottom:6px">' + (canDrag ? '按住左邊 ⠿ 拖移換順序　✎ 改分類名稱　點「上架／下架」立刻生效' : '要拖移排序，請先清掉搜尋和篩選') + '</div>';
+  h += '<div class="muted" style="font-size:var(--fs-xs);margin-bottom:6px">' + (canDrag ? '按住左邊 ⠿ 拖移換順序　✎ 改分類名稱　點「上架／下架」「簡易版」立刻生效（簡易版＝廣告用的預約頁）' : '要拖移排序，請先清掉搜尋和篩選') + '</div>';
   h += '<div id="cat-tblbox" style="overflow:auto;max-height:calc(100vh - 150px)"><table><thead><tr><th style="width:30px"></th><th style="min-width:150px">課程</th><th style="width:80px">原價</th><th style="width:96px">會員價<br><span style="font-weight:400;font-size:var(--fs-xs)">（優惠價）</span></th><th style="width:84px">初次體驗價</th>' +
-    '<th style="width:96px">早鳥價</th><th style="width:56px">上架</th><th style="width:66px">加購</th><th style="width:76px">用料</th><th style="width:76px"></th></tr></thead><tbody>';
+    '<th style="width:96px">早鳥價</th><th style="width:56px">上架</th><th style="width:64px">簡易版</th><th style="width:66px">加購</th><th style="width:76px">用料</th><th style="width:76px"></th></tr></thead><tbody>';
   var last = null, cnt = {}, lastCat2 = null, lastName2 = null;
   list.forEach(function(r){ cnt[r.cat || ''] = (cnt[r.cat || ''] || 0) + 1 });
   list.forEach(function(r){
@@ -291,7 +293,7 @@ function catListHtml(){
     var closed = !!catClosed[r.cat || ''] && !catFilter;
     if (r.cat !== last) {
       last = r.cat;
-      h += '<tr data-k="cat" data-cat="' + encodeURIComponent(r.cat || '') + '" style="cursor:pointer" onclick="catToggleCat(\'' + encodeURIComponent(r.cat || '') + '\')"><td colspan="10" style="background:var(--gold-soft);color:var(--gold3);font-weight:600;font-size:var(--fs-md);user-select:none">' +
+      h += '<tr data-k="cat" data-cat="' + encodeURIComponent(r.cat || '') + '" style="cursor:pointer" onclick="catToggleCat(\'' + encodeURIComponent(r.cat || '') + '\')"><td colspan="11" style="background:var(--gold-soft);color:var(--gold3);font-weight:600;font-size:var(--fs-md);user-select:none">' +
         '<span title="重新命名這個分類" onclick="event.stopPropagation();catRenameCat(\'' + encodeURIComponent(r.cat || '') + '\')" style="cursor:pointer;color:var(--text3);margin-right:4px">✎</span>' +
         (canDrag ? '<span class="cat-h" draggable="true" title="拖移整個分類" onclick="event.stopPropagation()" ondragstart="catDragStart(event,\'cat\',\'' + encodeURIComponent(r.cat || '') + '\',\'\')" ondragend="catDragEnd()">⠿</span> ' : '') +
         '<span style="display:inline-block;width:18px;color:var(--gold2)">' + (closed ? '▶' : '▼') + '</span>' + catEsc(r.cat || '（沒分類）') +
@@ -314,6 +316,9 @@ function catListHtml(){
       '<td style="text-align:right">' + (r.pFirst ? r.pFirst.toLocaleString() : '<span class="muted">—</span>') + '</td>' +
       '<td style="text-align:right;font-size:var(--fs-sm)">' + catEarlyState(r) + '</td>') +
       '<td style="text-align:center"><button type="button" class="btn-sm" style="white-space:nowrap;' + (off ? 'background:var(--bg3);color:var(--text3);border-color:var(--border)' : 'background:var(--green-soft);color:var(--green2);border-color:var(--green-line)') + '" title="點一下切換上架／下架" onclick="catToggleOn(\'' + r.id + '\')">' + (off ? '下架中' : '上架中') + '</button></td>' +
+      '<td style="text-align:center">' + (!firstOfCourse ? '' : !catRows.some(function(x){ return x.name === r.name && catHasStore(x, 'flagship') }) ? '<span class="muted" title="簡易版只有旗艦店">—</span>' :
+        (function(){ var y = catRows.some(function(x){ return x.name === r.name && catInAd(x) });
+          return '<button type="button" class="btn-sm" aria-pressed="' + y + '" style="white-space:nowrap;' + (y ? 'background:var(--green-soft);color:var(--green2);border-color:var(--green-line)' : 'background:var(--bg3);color:var(--text3);border-color:var(--border)') + '" title="廣告用的簡易版預約頁要不要列這門課（整門課一起）" onclick="catToggleAd(\'' + r.id + '\')">' + (y ? '✓ 有' : '沒有') + '</button>' })()) + '</td>' +
       '<td>' + (catAddonsFor(r).length ? '<button class="btn-sm" style="white-space:nowrap" title="打開編輯視窗看加購項目" onclick="catOpen(\'' + r.id + '\')">' + catAddonsFor(r).length + ' 項</button>' : '<span class="muted">—</span>') + '</td>' +
       '<td>' + (n ? '<button class="btn-sm" style="white-space:nowrap" onclick="catGoRecipe(\'' + r.id + '\')">' + n + ' 項</button>' : '<span class="muted">—</span>') + '</td>' +
       '<td><button class="btn-sm" style="white-space:nowrap" onclick="catOpen(\'' + r.id + '\')">編輯</button></td></tr>';
@@ -344,6 +349,23 @@ async function catToggleOn(id){
     await catLog('toggle', { id: r.id, name: r.name, spec: r.spec }, { on: !to }, { on: to, rows: targets.length });
     renderCatalog();
     catToast((to ? '已上架「' : '已下架「') + r.name + (catIsTier(r) ? '' : (r.spec ? '（' + r.spec + '）' : '')) + '」　' + (catIsLive() ? '客人約 1 分鐘內' + (to ? '看得到' : '看不到') : '（客人還看不到：預約頁還沒切換到這裡）'));
+  } catch (err) { alert('切換失敗：' + err.message) } finally { catBusy = false }
+}
+/* 簡易版（廣告用預約頁 ?go=ad，2026-12-14）：rows/{id}/ad，整門課一起開關，只影響簡易版，不動正式預約頁和價格。
+   還沒點過的課照預設：本月主打＋選圖繪畫。伺服器 catalogNormalize 的 ad 是同一條，改這裡要一起改。 */
+function catInAd(r){ return typeof r.ad === 'boolean' ? r.ad : (r.feat === true || r.cat === '每月主打' || /選圖/.test(r.name || '')) }
+async function catToggleAd(id){
+  if (catBusy) return;
+  var r = catRows.find(function(x){ return x.id === id }); if (!r) return;
+  var targets = catRows.filter(function(x){ return x.name === r.name }), from = targets.some(catInAd), to = !from;
+  catBusy = true;
+  try {
+    var now = new Date().toISOString(), by = catBy();
+    await Promise.all(targets.map(function(x){ return catFb('PATCH', '/courseCatalog/rows/' + x.id, { ad: to, updatedAt: now, updatedBy: by }) }));
+    targets.forEach(function(x){ x.ad = to; x.updatedAt = now; x.updatedBy = by });
+    await catLog('ad', { id: r.id, name: r.name }, { ad: from }, { ad: to, rows: targets.length });
+    renderCatalog();
+    catToast('「' + r.name + '」' + (to ? '已放進' : '已從') + '簡易版' + (to ? '' : '拿掉') + '　' + (to && !targets.some(function(x){ return x.on !== false }) ? '（但這門課是下架中，要先上架客人才看得到）' : '客人約 1 分鐘內更新'));
   } catch (err) { alert('切換失敗：' + err.message) } finally { catBusy = false }
 }
 /* 分類改名：這個分類底下所有列一起改（預約頁的分頁名稱就是分類） */
@@ -687,6 +709,7 @@ async function catSave(){
       row.src = 'new'; row.ord = e.ord;
       var twin = catRows.find(function(r){ return r.name === row.name });
       row.store = twin ? (twin.store || 'flagship') : (catStoreFilter || 'flagship');
+      if (twin && typeof twin.ad === 'boolean') row.ad = twin.ad;
       /* 新增的課排在分類最後；同名課的新規格就跟那門課排一起 */
       var sameC = catRows.find(function(r){ return r.name === row.name && (r.cat || '') === row.cat });
       row.sort = sameC ? sameC.sort : (catRows.filter(function(r){ return (r.cat || '') === row.cat }).reduce(function(m, r){ return Math.max(m, +r.sort || 0) }, 0) + 1);
