@@ -5101,6 +5101,9 @@ async function bkManual(editId,repeatId,holdId){
     refDraw();
   };
   var picked=null, pickedUid=null;
+  /* 這張表單已經確認過「要幫他預約」的電話。改既有預約時，原本那位不再問 */
+  var markOk={};
+  if(eb)[eb.memberPhone,eb.customer&&eb.customer.phone].forEach(function(p){ if(p)markOk[bkNorm(p)]=1 });
 
   /* 時段：可複選。有人一畫就是一整天，三個時段都要佔。 */
   var mSlots=tmpl?bkSlotsOf(tmpl):[];
@@ -5765,10 +5768,39 @@ async function bkManual(editId,repeatId,holdId){
      用 setTimeout 等瀏覽器真的把值塞進欄位後再查一次，兜底。 */
   nameEl.addEventListener("paste",function(){ setTimeout(runNameSearch,0) });
   /* 有標記的客人，登記當下就提醒，才來得及安排位子和老師 */
+  function markKey(){ return bkNorm(picked?picked.phone:document.getElementById("mPhone").value||(eb&&eb.memberPhone)) }
+  /* 留意／警告的客人要按過「確定預約」才算數：認出人的當下問一次，同一位不重複問；
+     用 Esc 關掉或標記晚到沒問到的，送出時會再問。回傳可不可以繼續。 */
+  function markAsk(){
+    var key=markKey(), m=bkMarks[key], x=bkMarkKind(m);
+    if(!x||x.k==="heart"||markOk[key])return Promise.resolve(true);
+    if(document.querySelector(".bk-markask"))return Promise.resolve(false);
+    return new Promise(function(done){
+      var dl=document.createElement("dialog"); dl.className="bk-markask";
+      dl.setAttribute("aria-labelledby","mkAskT");
+      dl.innerHTML='<h3 id="mkAskT">這位客人比較特殊</h3>'+
+        '<div class="bk-sh2">'+esc((picked&&picked.name)||document.getElementById("mName").value.trim()||"這位客人")+'　'+esc(key)+'</div>'+
+        '<div class="bk-markbar mk-'+x.k+'">'+x.ic+' <b>'+x.n+'</b><div>'+esc(m.why||"")+'</div></div>'+
+        '<p>確定要幫這位客人預約嗎？</p>'+
+        '<div class="bk-act"><button type="button" class="bk-cancel" value="no">先不預約</button>'+
+        '<button type="button" class="bk-save" value="ok">確定預約</button></div>';
+      dl.querySelectorAll("button").forEach(function(bt){ bt.onclick=function(){ end(bt.value) } });
+      /* 瀏覽器的 close 事件會晚到，可能關到下一張表單，所以按下去當場處理 */
+      dl.oncancel=function(e){ e.preventDefault(); end("") };
+      function end(v){
+        dl.close(); dl.remove();
+        if(v==="ok")markOk[key]=1;
+        if(v==="no")bkClose();
+        done(v==="ok");
+      }
+      document.body.appendChild(dl); dl.showModal();
+    });
+  }
   function drawMark(){
-    var m=bkMarks[bkNorm(picked?picked.phone:document.getElementById("mPhone").value||(eb&&eb.memberPhone))]||(eb&&eb.mark);
+    var m=bkMarks[markKey()]||(eb&&eb.mark);
     var x=bkMarkKind(m);
     document.getElementById("mMark").innerHTML=x?'<div class="bk-markbar mk-'+x.k+'">'+x.ic+' <b>'+x.n+'</b>　'+esc(m.why||"")+'</div>':"";
+    markAsk();
   }
   drawMark();
   async function showNotify(){
@@ -5808,6 +5840,7 @@ async function bkManual(editId,repeatId,holdId){
     var nA=+g("mAdult")||0, nK=+g("mKid")||0;
     document.getElementById("mPeople").value=nA+nK;
     if(!g("mName")||!(nA+nK)){ alert("姓名和人數必填"); return }
+    if(!(await markAsk()))return;
     var ppl=nA+nK;
     var amt=+g("mAmt")||0;
     var outItems=mItemsOut();
@@ -6807,6 +6840,10 @@ css.textContent=
 "#bkRoot .bk-seat-chip[class*=mk-] small{color:inherit}"+
 "#bkRoot .bk-seat-chip[class*=mk-].picked{box-shadow:0 0 0 3px #0C1A33}"+
 ".bk-markbar{border:1.5px solid;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:15px}"+
+".bk-markask{box-sizing:border-box;margin:auto;width:min(400px,calc(100vw - 32px));border:0;border-radius:14px;padding:20px;font-family:inherit;color:#333}"+
+".bk-markask::backdrop{background:rgba(20,20,20,.6)}"+
+".bk-markask h3{margin:0 0 4px;font-size:20px}.bk-markask p{margin:14px 0 0;font-size:17px;font-weight:700}"+
+".bk-markask .bk-markbar{font-size:18px;line-height:1.5;overflow-wrap:anywhere;margin:12px 0 0}"+
 "#bkRoot .bk-b{border-radius:99px;border-color:#E2D5C8;color:var(--navy)}"+
 "#bkRoot .bk-b:hover{border-color:var(--gold);color:var(--navy)}"+
 "#bkRoot .bk-b.ck{background:var(--navy);border-color:var(--navy);color:#fff}"+
