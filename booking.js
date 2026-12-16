@@ -1480,11 +1480,23 @@ function bkWipList(){
 }
 /* 待取：可以拿了卻還沒通知、或放太久，就算要處理 */
 function memoPickWarn(m){
+  if(memoShipOf(m))return false;
   var today=ds(new Date());
   if(!m.readyDate||m.readyDate>today)return false;
   return !m.notifiedAt||shipDayDiff(m.readyDate,today)>=MEMO_LATE_DAYS;
 }
+/* 這件寄放作品有沒有登記寄送（還沒作廢的） */
+function memoShipOf(m){
+  return bkShips.filter(function(s){ return !s.voided&&Array.isArray(s.works)&&
+    s.works.some(function(w){ return w.phone===m.phone&&w.id===m.id }) })[0]||null;
+}
 function memoPickRow(m){
+  var sh=memoShipOf(m);
+  if(sh)return '<div class="bk-pkrow">'+memoImg(m)+
+    '<span><b>'+esc(m.name||"學生")+'</b>　<b class="bk-shtdy">📦 '+(sh.status==="pending"?"待寄送":"已寄出")+'</b>'+
+    '<small>'+esc(memoMD(memoDay(m)))+' 做的'+(m.course?'・'+esc(m.course):'')+(m.text?'・'+esc(m.text):'')+memoCountTxt(m)+
+      '・'+esc(m.phone)+'</small></span>'+
+    '<button class="bk-shedit" data-shed="'+esc(sh.id)+'">看寄送</button></div>';
   return '<div class="bk-pkrow">'+memoImg(m)+
     '<span><b>'+esc(m.name||"學生")+'</b>　'+memoReadyText(m)+
     '<small>'+esc(memoMD(memoDay(m)))+' 做的'+(m.course?'・'+esc(m.course):'')+(m.text?'・'+esc(m.text):'')+memoCountTxt(m)+
@@ -1492,6 +1504,7 @@ function memoPickRow(m){
       (m.notifiedAt?'・已通知 '+esc(memoMD(isoDay(m.notifiedAt)))+(m.notifiedBy?' '+esc(m.notifiedBy):''):'・<b class="bk-shred">還沒通知</b>')+
     '</small></span>'+
     (m.notifiedAt?'':'<button class="bk-shedit" data-mmu="'+esc(m.phone)+'|'+esc(m.id)+'|notified">已通知</button>')+
+    '<button class="bk-shedit" data-mmship="'+esc(m.phone)+'|'+esc(m.id)+'">寄送</button>'+
     '<button class="bk-shgo" data-mmu="'+esc(m.phone)+'|'+esc(m.id)+'|pickup">已取走</button></div>';
 }
 function memoWipRow(m){
@@ -1602,6 +1615,7 @@ function bkMemoBind(root){
   root.querySelectorAll("[data-mmv]").forEach(function(el){ el.onclick=function(e){ e.stopPropagation(); bkMemoView(el.dataset.mmv) } });
   root.querySelectorAll("[data-mmu]").forEach(function(el){ el.onclick=function(){ bkMemoUpdate(el) } });
   root.querySelectorAll("[data-mmh]").forEach(function(el){ el.onclick=function(){ bkMemoHist(el.dataset.mmh) } });
+  root.querySelectorAll("[data-mmship]").forEach(function(el){ el.onclick=function(){ bkShipSheet(null,null,el.dataset.mmship) } });
   root.querySelectorAll("[data-pkopen]").forEach(function(el){ el.onclick=function(){ bkPickOpen=!bkPickOpen; bkRender(true) } });
   root.querySelectorAll("[data-mark]").forEach(function(el){ el.onclick=function(){ bkMarkSheet(el.dataset.mark) } });
   root.querySelectorAll("[data-mmo]").forEach(function(el){ el.onclick=function(e){ e.stopPropagation(); bkMemoOpenSheet(el.dataset.mmo) } });
@@ -1802,14 +1816,15 @@ async function shipSyncFee(id,rec,old){
 /* 新增或查看／修改一筆寄送。
    shipId 有帶＝打開既有的；沒帶、帶 bookingId＝從預約卡片開新的（姓名電話自動帶入）；
    兩個都沒帶＝沒有預約的寄送（網路訂單、補寄）。 */
-async function bkShipSheet(shipId,bookingId){
+async function bkShipSheet(shipId,bookingId,memoRef){
   var s=shipId?bkShips.filter(function(x){ return x.id===shipId })[0]:null;
   if(shipId&&!s)return;
   var bid=s?s.bookingId:(bookingId||"");
   var b=bid?bkList.filter(function(x){ return x.id===bid })[0]:null;
   var cust=(b&&b.customer)||{};
   var way=(s&&s.way)||"home", fee=(s&&s.feeStatus)||"unpaid", feeWay=(s&&s.feeWay)||"cash";
-  var photos=[]; /* {key,kind,data,isNew,del} */
+  var photos=[]; /* {key,kind,data,isNew,del}；data 是壓縮過的照片，或寄放作品的照片網址 */
+  var works=(s&&Array.isArray(s.works))?s.works.slice():[]; /* 帶入的寄放作品 [{phone,id}] */
   var sent=s&&(s.status==="shipped"||s.status==="done");
   var stTxt=!s?"":(s.voided?"已作廢":(s.status==="done"?"✅ 完成（客人收到了）":
     (s.status==="shipped"?"🚚 已寄出":"📦 待寄送")));
@@ -1826,6 +1841,7 @@ async function bkShipSheet(shipId,bookingId){
        esc(s?s.recipient:(cust.name||""))+'"></div>'+
      '<div class="bk-f"><label>收件人電話 *</label><input id="shPhone" inputmode="tel" value="'+
        esc(s?s.phone:(cust.phone||""))+'"></div></div>'+
+   (s?'':'<div id="shWorks" class="bk-shworks"></div>')+
    '<div class="bk-f"><label>寄送方式</label><div class="bk-ways" id="shWays"></div></div>'+
    '<div class="bk-f"><label id="shDestL">地址</label><input id="shDest" value="'+esc(s&&s.dest||"")+'"></div>'+
    '<div class="bk-f"><label>寄什麼</label><input id="shItems" placeholder="例：油畫 30×40 一幅、黏土公仔 2 個" value="'+
@@ -1880,7 +1896,7 @@ async function bkShipSheet(shipId,bookingId){
     var box=document.getElementById("shPhotos"); if(!box)return;
     var vis=photos.filter(function(p){ return !p.del });
     box.innerHTML=vis.length?vis.map(function(p){
-      return '<div class="bk-shph"><img src="'+p.data+'" data-big="'+p.key+'" alt="">'+
+      return '<div class="bk-shph"><img src="'+esc(p.data)+'" data-big="'+p.key+'" alt="">'+
         '<span>'+shipKindName(p.kind)+'</span><b data-rm="'+p.key+'">×</b></div>' }).join("")
       :'<div class="bk-shmsg">還沒有照片。建議至少拍一張作品照，寄的時候對照才不會寄錯人。</div>';
     box.querySelectorAll("[data-big]").forEach(function(el){ el.onclick=function(){
@@ -1896,6 +1912,70 @@ async function bkShipSheet(shipId,bookingId){
   }
   drawWays(); drawFees();
   if(!s||!s.photos)drawPhotos();
+
+  /* 寄放作品（2026-12-16）：打姓名或電話，跳出留在教室的作品，點一下把
+     姓名、電話、寄什麼、作品照片都帶進來。同一位學生好幾件可以一件一件加。 */
+  function workKey(m){ return m.phone+"|"+m.id }
+  function workAdded(m){ return works.some(function(w){ return w.phone===m.phone&&w.id===m.id }) }
+  function findWorks(){
+    var nm=String(document.getElementById("shName").value||"").replace(/\s+/g,"").toLowerCase();
+    var dg=String(document.getElementById("shPhone").value||"").replace(/\D/g,"");
+    if(!nm&&dg.length<3)return [];
+    var keep=[], other=[], since=shipAddDays(-120);
+    Object.keys(bkMemos||{}).forEach(function(ph){
+      bkMemoList(ph).forEach(function(m){
+        var n=String(m.name||"").replace(/\s+/g,"").toLowerCase();
+        var hit=(nm&&n&&(n.indexOf(nm)>=0||nm.indexOf(n)>=0))||(dg.length>=3&&String(ph).replace(/\D/g,"").indexOf(dg)>=0);
+        if(!hit)return;
+        if(m.kind==="keep"&&!m.pickedAt)keep.push(m);
+        else if(memoDay(m)>=since)other.push(m);
+      });
+    });
+    return keep.concat(other).slice(0,6);
+  }
+  function drawWorks(){
+    var box=document.getElementById("shWorks"); if(!box)return;
+    var list=findWorks();
+    if(!list.length){ box.innerHTML=""; return }
+    box.innerHTML='<div class="bk-shwh">🎁 寄放的作品，點一下帶入姓名、電話、照片</div>'+list.map(function(m){
+      var on=workAdded(m), keep=m.kind==="keep"&&!m.pickedAt;
+      return '<div class="bk-shwk'+(on?" on":"")+'" data-wk="'+esc(workKey(m))+'">'+
+        (m.url?'<img src="'+esc(bkMemoThumb(m.url))+'" alt="">':'<i>'+memoKindIc(m.kind)+'</i>')+
+        '<span><b>'+esc(m.name||"學生")+'</b>'+(keep?'':'　<em>'+esc(memoKindName(m.kind))+'</em>')+
+        '<small>'+esc(memoMD(memoDay(m)))+(m.course?'・'+esc(m.course):'')+(m.text?'・'+esc(m.text):'')+'・'+esc(m.phone)+
+          ((m.urls||[]).length?'・📷 '+m.urls.length+' 張':'')+'</small></span>'+
+        '<b class="bk-shwkb">'+(on?"✓ 已帶入":"帶入")+'</b></div>';
+    }).join("");
+    box.querySelectorAll("[data-wk]").forEach(function(el){ el.onclick=function(){
+      var a=el.dataset.wk.split("|"), o=bkMemos[a[0]]&&bkMemos[a[0]][a[1]]; if(!o)return;
+      var m=bkMemoRec(a[0],a[1],o);
+      if(workAdded(m))return;
+      useWork(m); drawWorks();
+    } });
+  }
+  function useWork(m){
+    works.push({phone:m.phone,id:m.id});
+    var nmEl=document.getElementById("shName"), phEl=document.getElementById("shPhone"), itEl=document.getElementById("shItems");
+    if(m.name&&(!nmEl.value.trim()||works.length===1))nmEl.value=m.name;
+    if(m.phone&&!phEl.value.replace(/\D/g,""))phEl.value=m.phone;
+    else if(m.phone&&works.length===1)phEl.value=m.phone;
+    var it=[m.course,m.text].filter(Boolean).join(" ").trim()||"作品";
+    if(itEl.value.indexOf(it)<0)itEl.value=itEl.value.trim()?itEl.value.trim()+"、"+it:it;
+    (m.urls||[]).forEach(function(u){
+      if(photos.some(function(p){ return !p.del&&p.data===u }))return;
+      photos.push({key:shipNewKey(),kind:"work",data:u,isNew:true});
+    });
+    drawPhotos();
+  }
+  if(!s){
+    ["shName","shPhone"].forEach(function(id){ document.getElementById(id).addEventListener("input",drawWorks) });
+    await bkLoadMemos();
+    if(memoRef){
+      var mr=String(memoRef).split("|"), mo=bkMemos[mr[0]]&&bkMemos[mr[0]][mr[1]];
+      if(mo)useWork(bkMemoRec(mr[0],mr[1],mo));
+    }
+    drawWorks();
+  }
   document.getElementById("shBig").onclick=function(){ this.style.display="none" };
   document.querySelectorAll("[data-shd]").forEach(function(el){ el.onclick=function(){
     document.getElementById("shDate").value=shipAddDays(+el.dataset.shd).replace(/\//g,"-") } });
@@ -1974,6 +2054,7 @@ async function bkShipSheet(shipId,bookingId){
       rec.custPhone=(b&&(b.memberPhone||cust.phone))||"";
       rec.lineUserId=await shipFindUid(null,b)||"";
       if(!rec.lineUserId){ var m=await bkMember(mbPhone(rec.phone)); if(m&&m.lineUserId)rec.lineUserId=m.lineUserId }
+      if(works.length)rec.works=works;
       rec.status="pending"; rec.voided=false;
       rec.createdBy=shipWho(); rec.createdAt=new Date().toISOString();
       var r2=await fetch(salf("/shipments.json"),shipJSON("POST",rec));
@@ -2068,6 +2149,18 @@ async function bkShipSend(id){
           if(!pr.ok)throw new Error("HTTP "+pr.status);
           await fetch(salf("/shipments/"+id+"/photos/"+label.key+".json"),shipJSON("PUT",{kind:"label"}));
         }catch(e){ warn.push("託運單照片沒存成功（"+e.message+"）") }
+      }
+      /* 帶入過的寄放作品：寄出去了，就從「待取」拿掉 */
+      if(Array.isArray(s.works)&&s.works.length){
+        for(var wi=0;wi<s.works.length;wi++){
+          var wk=s.works[wi], wo=bkMemos[wk.phone]&&bkMemos[wk.phone][wk.id];
+          if(wo&&wo.pickedAt)continue;
+          try{
+            var wj=await staffApi("/staff/memos/update",{phone:wk.phone,id:wk.id,action:"pickup"});
+            if(!wj||!wj.ok)throw new Error((wj&&wj.error)||"沒有存成功");
+            if(bkMemos[wk.phone])bkMemos[wk.phone][wk.id]=wj.memo;
+          }catch(e){ warn.push("寄放作品沒從「待取」拿掉（"+e.message+"），請到作品那格按「已取走」") }
+        }
       }
       if(wantTell){
         try{
@@ -6325,6 +6418,18 @@ css.textContent=
 ".bk-shocr{display:block;text-align:center;padding:11px;border:1.5px dashed #9CC9C1;border-radius:10px;"+
   "color:#2F6B63;background:#F4FAF9;cursor:pointer;font-size:14.5px;margin-bottom:6px}"+
 ".bk-shmsg{font-size:12.5px;color:#948e83;min-height:4px;margin-bottom:10px}"+
+".bk-shworks:empty{display:none}"+
+".bk-shworks{margin:-6px 0 14px;padding:8px 10px;border:1px solid #EBD3A0;border-radius:10px;background:#FFFAF0}"+
+".bk-shwh{font-size:12.5px;color:#8a6a2a;margin-bottom:4px}"+
+".bk-shwk{display:flex;align-items:center;gap:9px;padding:7px 0;border-top:1px dashed #EBD3A0;cursor:pointer}"+
+".bk-shwh+.bk-shwk{border-top:0}"+
+".bk-shwk img,.bk-shwk i{width:44px;height:44px;object-fit:cover;border-radius:7px;flex:none;font-style:normal;"+
+  "display:flex;align-items:center;justify-content:center;background:#fff;font-size:20px}"+
+".bk-shwk span{flex:1;min-width:0;font-size:14px;color:#333}"+
+".bk-shwk em{font-style:normal;font-size:12px;color:#948e83}"+
+".bk-shwk small{display:block;color:#8a6a2a;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"+
+".bk-shwkb{flex:none;font-size:13px;padding:6px 10px;border-radius:8px;background:#2F6B63;color:#fff}"+
+".bk-shwk.on .bk-shwkb{background:#E6F2EF;color:#2F6B63}"+
 ".bk-shdate{display:flex;gap:6px;align-items:center;flex-wrap:wrap}"+
 ".bk-shdate input{flex:1 1 150px}"+
 ".bk-shdate span,.bk-shpadd{padding:8px 11px;border:1px solid #e2ddd2;border-radius:8px;font-size:13.5px;"+
