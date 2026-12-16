@@ -364,11 +364,34 @@ async function authKeyLogin(raw){
     }
     ME = j;
     authStore(j);
-    history.replaceState(null, "", AUTH_REDIRECT);   /* 把金鑰從網址上藏掉 */
+    /* 2026-12-16：金鑰留在網址上，不再藏掉。
+       以前藏掉後再「加入主畫面」，存下來的是不帶金鑰的網址，
+       主畫面 APP 一開沒有登入紀錄，就又跳去 LINE 登入，永遠繞不出來。 */
     await authGate();
   } catch(e){
     authShowError("連不上登入服務", e.message);
   }
+}
+
+/* 2026-12-16 登入後把網址換成自己的專屬連結（.../?k=金鑰）。
+   這樣不管是加入主畫面、存書籤、還是登入紀錄被手機清掉，
+   下次用這個網址開都會自己登入，不用再按 LINE 登入。
+   拿不到（網路不通、舊伺服器）就安靜略過，照舊能用。 */
+async function authKeepLink(){
+  if (!ME || !ME.token || !ME.userId) return;
+  if (new URLSearchParams(location.search).get("k")) return;
+  try {
+    var r = await fetch(AUTH_API + "/staff/applink", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: ME.token, uid: ME.userId })
+    });
+    var j = r.ok ? await r.json() : null;
+    if (!j || !j.ok || !j.key) { authLog("拿不到專屬連結（" + r.status + "），網址不換"); return }
+    if (new URLSearchParams(location.search).get("k")) return;
+    history.replaceState(null, "", AUTH_REDIRECT + "?k=" + encodeURIComponent(ME.userId) + "." + j.key + location.hash);
+    authLog("網址已換成專屬連結");
+  } catch(e){ authLog("拿專屬連結失敗：" + e.message) }
 }
 
 async function authInit(){
@@ -384,8 +407,7 @@ async function authInit(){
     if (!ME){ authShowLogin("登入已過期，請重新登入。"); return }
     var old = document.getElementById("auth-badge");
     if (old) old.remove();
-    if (location.search.indexOf("k=") >= 0) history.replaceState(null, "", AUTH_REDIRECT);
-    await authGate();
+    if (await authGate()) authKeepLink();
     return;
   }
   if (s && s.userId && !s.token){
@@ -446,7 +468,7 @@ async function authInit(){
     ME = j;
     authStore(j);
     try { sessionStorage.removeItem("otto2_auth_state"); sessionStorage.removeItem("otto2_invite") } catch(e){}
-    await authGate();
+    if (await authGate()) authKeepLink();
     console.log("登入成功：", j.displayName, j.userId, "名單狀態：", j.registered ? "已登記" : "尚未登記");
   } catch(e){
     authShowError("連不上登入服務", e.message);
