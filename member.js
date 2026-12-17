@@ -107,8 +107,8 @@ async function mbLoad(force){
                lineUserId: m.lineUserId || '',
                gifts: m.gifts || null,   /* 🎁 贈送金（另外記，不在 ledger 裡），算法在 booking.js bkGiftInfo */
                islandOk: !!m.islandOk,
-               expiry: m.expiry || '', expiryAt: m.expiryAt || '', pause: m.pause || null, extUsed: +m.extUsed || 0,
-               archived: m.archived || null, store: m.store || '' };
+               expiry: m.expiry || '', expiryAt: m.expiryAt || '', expiryBy: m.expiryBy || '', pause: m.pause || null, extUsed: +m.extUsed || 0,
+               archived: m.archived || null, store: m.store || '', gtImp: m.gtImp || null };
     });
   } catch(e) { mbList = []; }
   mbLoading = false;
@@ -375,22 +375,33 @@ function mbLastMonth(){
 function mbStats(){
   var s = { total: 0, withBal: 0, liability: 0, sessionsLeft: 0,
             newThis: 0, newLast: 0, saleThis: 0, saleLast: 0,
-            sleeping: [], sleepAmt: 0, nearlyEmpty: [], expiring: [], noExp: [], noExpPts: 0 };
+            sleeping: [], sleepAmt: 0, nearlyEmpty: [], expiring: [], noExp: [], noExpPts: 0,
+            expN: 0, expLiab: 0, expSes: 0 };
   if (!mbList) return s;
   var tm = mbThisMonth(), lm = mbLastMonth();
   /* 一堂課抓 800，餘額低於這個數字代表下次來就得續購 */
   var ONE_CLASS = 800;
   mbList.forEach(function(m){
     if (m.archived) return;          /* 封存的不算進統計與待辦 */
+    /* 2026-12-17 國圖會員上架：上面選哪一店，這裡的人數、負債、售出就只算那一店（「兩店都是」兩邊都算） */
+    if (!mbInStore(m)) return;
     s.total++;
     var pts = +m.points || 0, ses = +m.sessions || 0;
     if (pts > 0 || ses > 0){
       s.withBal++;
       if (pts > 0) s.liability += pts;   /* 1 點 = 1 元 */
       if (ses > 0) s.sessionsLeft += ses;
+      /* 過期的另外記：國圖匯進來一半是過期的，混在一起會看不出真正還要上的課 */
+      var ex0 = mbExpEff(m).date;
+      if (ex0 && ex0 < mbTktToday()){
+        s.expN++;
+        if (pts > 0) s.expLiab += pts;
+        if (ses > 0) s.expSes += ses;
+      }
     }
     var cm = String(m.createdAt || '').slice(0, 7);
-    if (cm === tm) s.newThis++; else if (cm === lm) s.newLast++;
+    /* 國圖上架建的是舊會員搬家，不算新增 */
+    if (!(m.gtImp && m.gtImp.created)){ if (cm === tm) s.newThis++; else if (cm === lm) s.newLast++; }
 
     /* 方案收入：同一次售出會寫好幾筆 ledger，用 sell_<時間戳> 去重，只算一次 price */
     var seen = {};
@@ -464,12 +475,19 @@ function mbMembersHtml(){
   };
   var h = '';
 
+  /* 店別切換放最上面：下面的數字、名單、搜尋都跟著它（2026-12-17） */
+  h += mbStoreTabsHtml();
+
   /* 三個一眼要看到的數字。會員總數不放大——知道總數不會讓人做任何事 */
   h += '<div class="stat-grid" style="margin-bottom:16px">';
-  h += '<div class="stat-card"><div class="lbl">未交付課程（負債）</div>' +
+  var storeName = { all:'兩店合計', flagship:'旗艦店', guotu:'國圖店' }[mbStoreFilter] || '';
+  h += '<div class="stat-card"><div class="lbl">未交付課程（負債）・' + storeName + '</div>' +
        '<div class="val">' + money(s.liability) + '</div>' +
        '<div class="muted" style="font-size:var(--fs-xs);margin-top:5px">' + s.withBal + ' 位有餘額' +
-       (s.sessionsLeft ? '　另有 ' + s.sessionsLeft + ' 堂' : '') + '</div></div>';
+       (s.sessionsLeft ? '　另有 ' + s.sessionsLeft + ' 堂' : '') + '</div>' +
+       (s.expN ? '<div class="muted" style="font-size:var(--fs-xs);margin-top:3px">其中已過期 ' + s.expN + ' 位・' +
+         money(s.expLiab) + (s.expSes ? '・' + s.expSes + ' 堂' : '') + '</div>' : '') +
+       '</div>';
   h += '<div class="stat-card"><div class="lbl">本月新增會員</div>' +
        '<div class="val">' + s.newThis + '</div>' +
        '<div style="margin-top:5px">' + delta(s.newThis, s.newLast, false) + '</div></div>';
@@ -487,13 +505,6 @@ function mbMembersHtml(){
        '<button class="btn btn-outline btn-sm" onclick="mbLoad(1).then(renderMember)">重新讀取</button>' +
        '<button class="btn btn-gold btn-sm" onclick="mbNewMember()">＋ 新增會員</button>' +
        '</span></div>' +
-       '<div class="store-tabs" style="margin-bottom:10px">' +
-       [['all','全部'], ['flagship','旗艦店'], ['guotu','國圖店']].map(function(x){
-         var keep = mbStoreFilter; mbStoreFilter = x[0];
-         var n = (mbList || []).filter(function(m){ return !m.archived && mbInStore(m) }).length;
-         mbStoreFilter = keep;
-         return '<button class="store-btn' + (keep === x[0] ? ' active' : '') + '" onclick="mbSetStore(\'' + x[0] + '\')">' + x[1] + ' ' + n + '</button>';
-       }).join('') + '</div>' +
        '<input id="mb-search" placeholder="輸入電話或姓名（兩個字以上）" value="' + mbEsc(mbQuery) + '" ' +
        'style="width:100%;background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:8px;font-size:16px;outline:none;font-family:inherit">' +
        '<div id="mb-hits" style="margin-top:10px"></div>' +
@@ -517,6 +528,16 @@ function mbMembersHtml(){
   h += '</div>';
 
   return h;
+}
+
+function mbStoreTabsHtml(){
+  return '<div class="store-tabs" style="margin-bottom:12px">' +
+    [['all','全部'], ['flagship','旗艦店'], ['guotu','國圖店']].map(function(x){
+      var keep = mbStoreFilter; mbStoreFilter = x[0];
+      var n = (mbList || []).filter(function(m){ return !m.archived && mbInStore(m) }).length;
+      mbStoreFilter = keep;
+      return '<button class="store-btn' + (keep === x[0] ? ' active' : '') + '" onclick="mbSetStore(\'' + x[0] + '\')">' + x[1] + ' ' + n + '</button>';
+    }).join('') + '</div>';
 }
 
 function mbStatsStore(){
@@ -2188,8 +2209,316 @@ async function mbImpUndo(){
 function mbImpSetBatch(v){ mbImpBatch = v.trim() }
 function mbImpSetType(v){ mbImpType = v; mbImpRows = null; renderMember() }
 
+/* ══════════════════════════════════════════════════════════
+   國圖會員上架（2026-12-17）
+   國圖店的會員從「國圖客戶資料彙整」整理成 CSV（電話,姓名,點數,堂數,紅利,到期日,備註），
+   在這裡一次上架成 store=guotu 的會員。規則（大熊定的）：
+   ・國圖的人一律以這份資料為準。舊系統不分店，有些國圖客人當初被匯進旗艦，
+     同一支電話已經有會員的，就把那筆改成國圖店（旗艦分頁就看不到了），餘額校正成這份的數字。
+   ・旗艦那筆如果有新系統自己的交易（賣過方案、核銷過），或名字對不上，不自動蓋，
+     列成「要確認」，確認後按「用國圖資料蓋過去」才寫。
+   ・餘額走跟批次匯入一樣的校正法：每人每種一筆固定 key（imp_國圖會員上架_類型），
+     重跑不會重複加；舊紀錄不刪，撤銷就把這幾筆拿掉、店別和期限還原。
+   客人資料不進 GitHub（這個 repo 是公開的），CSV 由大熊另外給。
+   ══════════════════════════════════════════════════════════ */
+var MB_GT_BATCH = '國圖會員上架';
+var MB_GT_TYPES = ['points', 'sessions', 'bonus'];
+var mbGtRaw = '', mbGtRows = null, mbGtBusy = false, mbGtForce = {}, mbGtFile = '';
+
+function mbGtKey(type){ return mbImpKey(MB_GT_BATCH, type) }
+
+/* 簡單 CSV：支援雙引號包起來的欄位，Excel 存的 BOM 也去掉 */
+function mbGtCsv(text){
+  text = String(text || '').replace(/^\uFEFF/, '');
+  var rows = [], row = [], cell = '', q = false;
+  for (var i = 0; i < text.length; i++){
+    var c = text[i];
+    if (q){
+      if (c === '"' && text[i+1] === '"'){ cell += '"'; i++ }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ',' || c === '\t'){ row.push(cell); cell = '' }
+    else if (c === '\n' || c === '\r'){
+      if (c === '\r' && text[i+1] === '\n') i++;
+      row.push(cell); cell = '';
+      if (row.some(function(x){ return x.trim() !== '' })) rows.push(row);
+      row = [];
+    } else cell += c;
+  }
+  row.push(cell);
+  if (row.some(function(x){ return x.trim() !== '' })) rows.push(row);
+  return rows;
+}
+
+function mbGtParse(text){
+  var rows = mbGtCsv(text), out = [];
+  if (!rows.length) return out;
+  var head = rows[0].map(function(x){ return x.trim() });
+  var col = function(n){ return head.indexOf(n) };
+  var ci = { phone:col('電話'), name:col('姓名'), points:col('點數'), sessions:col('堂數'),
+             bonus:col('紅利'), expiry:col('到期日'), note:col('備註') };
+  if (ci.phone < 0 || ci.name < 0) return [{ line:1, err:'第一行要是標題：電話,姓名,點數,堂數,紅利,到期日,備註' }];
+  var seen = {};
+  rows.slice(1).forEach(function(r, i){
+    var g = function(k){ return ci[k] < 0 ? '' : String(r[ci[k]] == null ? '' : r[ci[k]]).trim() };
+    var x = { line: i + 2, phone: mbNorm(g('phone')), name: g('name'), expiry: g('expiry').replace(/\//g, '-'),
+              note: g('note'), qty: {} };
+    var err = '';
+    MB_GT_TYPES.forEach(function(t){
+      var v = g(t) === '' ? 0 : Number(g(t).replace(/,/g, ''));
+      if (!isFinite(v) || v < 0 || v > (t === 'sessions' ? 2000 : 100000)) err = err || (t + ' 數字不對：' + g(t));
+      x.qty[t] = v;
+    });
+    if (!/^0\d{8,9}$/.test(x.phone)) err = err || '電話不完整';
+    else if (!x.name) err = err || '沒有姓名';
+    else if (!/^\d{4}-\d{2}-\d{2}$/.test(x.expiry) || isNaN(Date.parse(x.expiry + 'T00:00:00')) ||
+             new Date(x.expiry + 'T00:00:00').getDate() !== +x.expiry.slice(8)) err = err || '到期日不對：' + g('expiry');
+    else if (seen[x.phone]) err = err || '同一支電話在這份出現兩次';
+    seen[x.phone] = 1;
+    if (err) x.err = err;
+    out.push(x);
+  });
+  return out;
+}
+
+/* 新系統自己的交易：不是匯入的、也不是只改期限的 0 元紀錄 */
+function mbGtOwn(m){
+  var l = (m && m.ledger) || {};
+  return Object.keys(l).filter(function(k){
+    var r = l[k];
+    return r && !r.imported && !/^imp_/.test(k) && (+r.delta || 0) !== 0;
+  }).map(function(k){ return l[k] }).sort(function(a, b){ return String(b.at || '').localeCompare(String(a.at || '')) });
+}
+function mbGtSameName(a, b){
+  a = String(a || '').replace(/\s/g, ''); b = String(b || '').replace(/\s/g, '');
+  return !a || !b || a === b || a.indexOf(b) >= 0 || b.indexOf(a) >= 0;
+}
+
+function mbGtAnalyze(){
+  var rows = mbGtParse(mbGtRaw);
+  rows.forEach(function(x){
+    if (x.err){ x.state = 'bad'; return }
+    var m = (mbList || []).filter(function(y){ return y.phone === x.phone })[0];
+    x.m = m || null;
+    x.d = {};
+    var led = (m && m.ledger) || {}, sum = mbSum(led), changed = false;
+    MB_GT_TYPES.forEach(function(t){
+      var prev = led[mbGtKey(t)], pv = prev ? (+prev.delta || 0) : null;
+      var others = (sum[t] || 0) - (pv || 0), delta = Math.round((x.qty[t] - others) * 100) / 100;
+      x.d[t] = { now: sum[t] || 0, prev: pv, delta: delta, write: pv == null ? delta !== 0 : pv !== delta };
+      if (x.d[t].write) changed = true;
+    });
+    if (!m){ x.state = 'new'; return }
+    var isGt = mbStoreOf(m) === 'guotu';
+    if (!isGt || (m.expiry || '') !== x.expiry) changed = true;
+    if (m.gtImp && isGt){ x.state = changed ? 'update' : 'same'; return }
+    var why = [];
+    if (!mbGtSameName(m.name, x.name)) why.push('名字不同：系統裡是「' + (m.name || '') + '」');
+    var own = mbGtOwn(m);
+    if (own.length) why.push('旗艦這筆有 ' + own.length + ' 筆新系統的交易（最近：' +
+      String(own[0].at || '').slice(0, 10) + ' ' + (own[0].reason || own[0].planName || own[0].type) + ' ' + own[0].delta + '）');
+    if (mbStoreOf(m) === 'both') why.push('這位被設成「兩店都是」');
+    if (m.archived) why.push('旗艦這筆已經封存了');
+    if (why.length && !mbGtForce[x.phone]){ x.state = 'conflict'; x.why = why; return }
+    x.state = isGt ? (changed ? 'update' : 'same') : 'move';
+    x.forced = !!(why.length && mbGtForce[x.phone]);
+  });
+  mbGtRows = rows;
+  renderMember();
+}
+
+async function mbGtPut(path, body, method){
+  var r = await fetch(mbf(path), { method: method || 'PUT', headers:{'Content-Type':'application/json'},
+                                   body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+}
+
+async function mbGtRun(){
+  if (mbGtBusy || !mbGtRows) return;
+  var todo = mbGtRows.filter(function(x){ return x.state === 'new' || x.state === 'move' || x.state === 'update' });
+  if (!todo.length){ alert('沒有要寫入的資料'); return }
+  var nNew = todo.filter(function(x){ return x.state === 'new' }).length;
+  var nMove = todo.filter(function(x){ return x.state === 'move' }).length;
+  if (!confirm('要上架 ' + todo.length + ' 位國圖會員：\n' +
+               '・新建 ' + nNew + ' 位\n・旗艦那邊已經有、改成國圖店 ' + nMove + ' 位\n' +
+               '・已經在國圖、更新數字 ' + (todo.length - nNew - nMove) + ' 位\n\n' +
+               '餘額一律以這份國圖資料為準。之後可以按「撤銷國圖上架」整批還原。\n確定嗎？')) return;
+  mbGtBusy = true; renderMember();
+  var now = mbNow(), by = mbWho(), ok = 0, fail = [];
+  for (var i = 0; i < todo.length; i++){
+    var x = todo[i];
+    try {
+      var m = x.m;
+      if (!m){
+        var rec = { phone: x.phone, name: x.name, note: x.note, store: 'guotu', createdAt: now,
+                    cache: { points: 0, sessions: 0, bonus: 0 },
+                    expiry: x.expiry, expiryAt: now, expiryBy: by,
+                    gtImp: { at: now, by: by, created: true } };
+        await mbGtPut('/members/' + x.phone + '.json', rec);
+        m = { phone: x.phone, name: x.name, note: x.note, store: 'guotu', points: 0, sessions: 0, bonus: 0,
+              ledger: {}, createdAt: now, expiry: x.expiry, expiryAt: now, gtImp: rec.gtImp };
+        mbList.push(m);
+      } else {
+        var patch = { store: 'guotu', expiry: x.expiry, expiryAt: now, expiryBy: by };
+        if (!m.gtImp){
+          /* 第一次移過來：把原本的店別、期限、備註記下來，撤銷時還原 */
+          patch.gtImp = { at: now, by: by, created: false, storePrev: m.store || '', expPrev: m.expiry || '',
+                          expAtPrev: m.expiryAt || '', expByPrev: m.expiryBy || '', notePrev: m.note || '', forced: !!x.forced };
+          m.gtImp = patch.gtImp;
+        }
+        if (x.note && String(m.note || '').indexOf(x.note) < 0)
+          patch.note = m.note ? (m.note + '；' + x.note) : x.note;
+        await mbPatch(x.phone, patch);
+        m.store = 'guotu'; m.expiry = x.expiry; m.expiryAt = now;
+        if (patch.note) m.note = patch.note;
+      }
+      m.ledger = m.ledger || {};
+      for (var t = 0; t < MB_GT_TYPES.length; t++){
+        var ty = MB_GT_TYPES[t], d = x.d[ty];
+        if (!d.write) continue;
+        var body = { at: now, by: by, delta: d.delta, type: ty, imported: true, batch: MB_GT_BATCH,
+                     target: x.qty[ty], reason: '國圖會員上架・以國圖資料為準' };
+        await mbGtPut('/members/' + x.phone + '/ledger/' + mbGtKey(ty) + '.json', body);
+        m.ledger[mbGtKey(ty)] = body;
+      }
+      var sum = mbSum(m.ledger);
+      await mbGtPut('/members/' + x.phone + '/cache.json', sum);
+      m.points = sum.points; m.sessions = sum.sessions; m.bonus = sum.bonus;
+      ok++;
+    } catch(e){ fail.push(x.name + ' ' + x.phone + '：' + e.message) }
+    var el = document.getElementById('mb-gt-prog');
+    if (el) el.textContent = '寫入中… ' + (i + 1) + ' / ' + todo.length;
+  }
+  mbGtBusy = false;
+  await mbLoad(1);
+  mbGtAnalyze();
+  alert('完成：成功 ' + ok + ' 位' + (fail.length ? '\n失敗 ' + fail.length + ' 位：\n' + fail.slice(0, 8).join('\n') : '') +
+        '\n\n到「會員查詢」點「國圖店」就看得到。');
+}
+
+async function mbGtUndo(){
+  var hit = (mbList || []).filter(function(m){ return m.gtImp });
+  if (!hit.length){ alert('目前沒有國圖上架的資料'); return }
+  if (!confirm('要撤銷國圖上架嗎？\n' + hit.length + ' 位會員的國圖餘額會拿掉；\n' +
+               '原本在旗艦的改回旗艦、期限和備註還原；這次新建的會封存（不刪除）。')) return;
+  mbGtBusy = true; renderMember();
+  var n = 0, fail = 0;
+  for (var i = 0; i < hit.length; i++){
+    var m = hit[i], g = m.gtImp;
+    try {
+      for (var t = 0; t < MB_GT_TYPES.length; t++){
+        var k = mbGtKey(MB_GT_TYPES[t]);
+        if (m.ledger && m.ledger[k]){ await mbGtPut('/members/' + m.phone + '/ledger/' + k + '.json', undefined, 'DELETE'); delete m.ledger[k] }
+      }
+      var sum = mbSum(m.ledger);
+      await mbGtPut('/members/' + m.phone + '/cache.json', sum);
+      if (g.created){
+        await mbGtPut('/members/' + m.phone + '/archived.json', { at: mbNow(), by: mbWho(), why: '撤銷國圖上架' });
+        await mbPatch(m.phone, { gtImp: null });
+      } else {
+        await mbPatch(m.phone, { store: g.storePrev || null, expiry: g.expPrev || null, expiryAt: g.expAtPrev || null, expiryBy: g.expByPrev || null,
+                                 note: g.notePrev || '', gtImp: null });
+      }
+      n++;
+    } catch(e){ fail++ }
+  }
+  mbGtBusy = false;
+  await mbLoad(1);
+  mbGtRows = null;
+  renderMember();
+  alert('已撤銷 ' + n + ' 位' + (fail ? '，失敗 ' + fail + ' 位（網路問題，可以再按一次）' : ''));
+}
+
+function mbGtPick(inp){
+  var f = inp.files && inp.files[0];
+  if (!f) return;
+  var rd = new FileReader();
+  rd.onload = function(){ mbGtRaw = String(rd.result || ''); mbGtFile = f.name; mbGtForce = {}; mbGtAnalyze() };
+  rd.readAsText(f, 'utf-8');
+}
+function mbGtForceOne(phone){
+  if (!confirm('這位會用國圖資料蓋過去：店別改國圖、餘額改成國圖的數字（舊紀錄保留，撤銷可以還原）。確定？')) return;
+  mbGtForce[phone] = true; mbGtAnalyze();
+}
+
+function mbGtHtml(){
+  var money = function(n){ return Math.round(n).toLocaleString() };
+  var h = '<div class="card" style="margin-bottom:16px">';
+  h += '<div class="card-title">🏬 國圖會員上架</div>';
+  h += '<div class="muted" style="font-size:var(--fs-sm);line-height:1.8;margin-bottom:12px">' +
+       '選大熊給的「國圖會員上架.csv」。國圖的人<b>一律以這份為準</b>：' +
+       '旗艦那邊已經有同一支電話的，會改成國圖店，旗艦分頁就看不到了，餘額改成這份的數字（舊紀錄留著，可以撤銷）。' +
+       '有疑問的不會自動寫，列在下面「要確認」。</div>';
+  h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+       '<label class="btn btn-gold" style="cursor:pointer">選 CSV 檔<input type="file" accept=".csv,text/csv" style="display:none" onchange="mbGtPick(this)"></label>' +
+       (mbGtFile ? '<span class="muted" style="font-size:var(--fs-sm)">' + mbEsc(mbGtFile) + '</span>' : '') +
+       '<button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="mbGtUndo()"' + (mbGtBusy ? ' disabled' : '') + '>撤銷國圖上架</button>' +
+       '</div>';
+  if (mbGtBusy){ h += '<div id="mb-gt-prog" style="margin-top:12px;font-size:var(--fs-md)">寫入中，請不要關掉這一頁…</div></div>'; return h }
+  if (!mbGtRows){ h += '</div>'; return h }
+
+  var g = { 'new':[], move:[], update:[], same:[], conflict:[], bad:[] };
+  mbGtRows.forEach(function(x){ (g[x.state] || g.bad).push(x) });
+  var ok = mbGtRows.filter(function(x){ return x.state !== 'bad' && x.state !== 'conflict' });
+  var td = mbTktToday(), live = ok.filter(function(x){ return x.expiry >= td }), dead = ok.filter(function(x){ return x.expiry < td });
+  var tot = function(a, t){ return a.reduce(function(s, x){ return s + (x.qty[t] || 0) }, 0) };
+
+  h += '<div class="stat-grid" style="margin:14px 0">' +
+       '<div class="stat-card"><div class="lbl">新建</div><div class="val">' + g['new'].length + '</div></div>' +
+       '<div class="stat-card"><div class="lbl">旗艦移到國圖</div><div class="val">' + g.move.length + '</div></div>' +
+       '<div class="stat-card"><div class="lbl">已上架（更新／沒變）</div><div class="val">' + g.update.length + '／' + g.same.length + '</div></div>' +
+       '<div class="stat-card"><div class="lbl">要確認・不會寫</div><div class="val" style="color:' +
+         ((g.conflict.length + g.bad.length) ? 'var(--red,#c0392b)' : 'var(--text)') + '">' + (g.conflict.length + g.bad.length) + '</div></div>' +
+       '</div>';
+  h += '<div style="background:var(--bg3);border-radius:9px;padding:11px 13px;font-size:var(--fs-sm);line-height:1.9;margin-bottom:12px">' +
+       '這份上架後的國圖會員：<br>' +
+       '・<b>有效 ' + live.length + ' 位</b>：點數 ' + money(tot(live, 'points')) + '、堂數 ' + tot(live, 'sessions') + '、紅利 ' + money(tot(live, 'bonus')) + '<br>' +
+       '・已過期 ' + dead.length + ' 位：點數 ' + money(tot(dead, 'points')) + '、堂數 ' + tot(dead, 'sessions') + '（照旗艦規則：標紅提醒，不自動歸零）</div>';
+
+  if (g.conflict.length || g.bad.length){
+    h += '<div style="background:rgba(192,57,43,.06);border:1px solid rgba(192,57,43,.25);border-radius:10px;padding:12px 14px;margin-bottom:14px">' +
+         '<div style="font-size:var(--fs-md);font-weight:600;color:var(--red,#c0392b);margin-bottom:8px">要確認（這些不會寫入）</div>';
+    g.conflict.forEach(function(x){
+      h += '<div style="font-size:var(--fs-sm);line-height:1.8;padding:6px 0;border-bottom:1px solid var(--border)">' +
+           '<b>' + mbEsc(x.name) + '</b> ' + x.phone + '　<span class="muted">' + mbEsc(x.why.join('；')) + '</span>' +
+           '<div style="margin-top:4px"><button class="btn btn-outline btn-sm" onclick="mbDetail(\'' + x.phone + '\')">看旗艦這筆</button> ' +
+           '<button class="btn btn-outline btn-sm" onclick="mbGtForceOne(\'' + x.phone + '\')">用國圖資料蓋過去</button></div></div>';
+    });
+    g.bad.forEach(function(x){
+      h += '<div style="font-size:var(--fs-sm);line-height:1.8">第 ' + x.line + ' 行 ' + mbEsc(x.name || '') + ' ' + mbEsc(x.phone || '') +
+           '　<span class="muted">' + mbEsc(x.err) + '</span></div>';
+    });
+    h += '</div>';
+  }
+
+  var w = g['new'].concat(g.move, g.update);
+  if (w.length){
+    h += '<table><thead><tr><th>姓名</th><th style="width:110px">電話</th><th style="width:90px">怎麼處理</th>' +
+         '<th style="width:80px">點數</th><th style="width:60px">堂數</th><th style="width:60px">紅利</th><th style="width:100px">到期日</th></tr></thead><tbody>';
+    w.forEach(function(x){
+      var lab = { 'new':'新建', move:'旗艦→國圖', update:'更新' }[x.state] + (x.forced ? '（確認蓋過）' : '');
+      var cell = function(t){
+        var d = x.d[t], s = String(x.qty[t]);
+        if (d.now !== x.qty[t] && x.m) s += '<div class="muted" style="font-size:var(--fs-xs)">原 ' + d.now + '</div>';
+        return '<td style="text-align:right">' + s + '</td>';
+      };
+      h += '<tr><td>' + mbEsc(x.name) + (x.m && x.m.name && x.m.name !== x.name ? '<div class="muted" style="font-size:var(--fs-xs)">系統：' + mbEsc(x.m.name) + '</div>' : '') + '</td>' +
+           '<td class="muted">' + x.phone + '</td><td>' + lab + '</td>' +
+           cell('points') + cell('sessions') + cell('bonus') +
+           '<td style="color:' + (x.expiry < td ? 'var(--red,#c0392b)' : 'var(--text)') + '">' + x.expiry + '</td></tr>';
+    });
+    h += '</tbody></table>';
+    h += '<div style="margin-top:12px"><button class="btn btn-gold" onclick="mbGtRun()">上架這 ' + w.length + ' 位</button></div>';
+  } else if (ok.length){
+    h += '<div class="muted" style="font-size:var(--fs-sm)">都上架過了，數字也一樣，不用再寫。</div>';
+  }
+  h += '</div>';
+  return h;
+}
+
 function mbImportHtml(){
-  var h = mbNewBatchHtml() + mbNoteBatchHtml() + mbTktBatchHtml();
+  var h = mbGtHtml() + mbNewBatchHtml() + mbNoteBatchHtml() + mbTktBatchHtml();
   var tn = MB_IMP_TYPES.filter(function(x){ return x.k === mbImpType })[0];
 
   h += '<div class="card" style="margin-bottom:16px">';
