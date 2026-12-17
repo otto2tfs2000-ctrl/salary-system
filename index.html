@@ -17,7 +17,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-<link rel="stylesheet" href="styles.css?v=20261201b">
+<link rel="stylesheet" href="styles.css?v=20261217a">
 </head>
 <body>
 
@@ -69,7 +69,7 @@
   <div class="tab" data-tab="member" onclick="switchTab('member')">👤 會員</div>
   <div class="tab" data-tab="preorder" onclick="switchTab('preorder')">🛍️ 預購</div>
   <div class="tab" data-tab="onlinecourse" onclick="switchTab('onlinecourse')">🎬 線上課程</div>
-  <div class="tab" data-tab="fun" data-sub="games gacha xmas shop events pets hallstats dinner" onclick="switchTab('fun')">🎪 藝術家小活動</div>
+  <div class="tab" data-tab="fun" data-sub="games gacha xmas cny shop events pets hallstats dinner" onclick="switchTab('fun')">🎪 藝術家小活動</div>
   <div class="tab" data-tab="monthly" onclick="switchTab('monthly')">📊 月報總覽</div>
   <div class="tab" data-tab="finance" onclick="switchTab('finance')">💵 報表</div>
   <div class="tab" data-tab="consumables" onclick="switchTab('consumables')">🧴 耗材記帳</div>
@@ -175,6 +175,12 @@
 <div id="tab-xmas" class="page">
   <div class="fun-nav"></div>
   <div id="xmas-body"></div>
+</div>
+
+<div id="tab-cny" class="page">
+  <div class="fun-nav"></div>
+  <h2>🧧 過年活動</h2>
+  <div id="cny-body"></div>
 </div>
 
 <div id="tab-shop" class="page">
@@ -556,7 +562,7 @@
 </div>
 
 <script src="auth.js?v=20261216a"></script>
-<script src="app.js?v=20261211b"></script>
+<script src="app.js?v=20261217a"></script>
 <script src="consumables.js?v=20261119a"></script>
 <script src="eventfund.js?v=20261126b"></script>
 <script src="inventory.js?v=20261130a"></script>
@@ -569,9 +575,10 @@
 <script src="baoban.js?v=20261210d"></script>
 <script src="init.js?v=20260805p"></script>
 <script src="finance.js?v=20261210bb"></script>
-<script src="staff.js?v=20261209a"></script>
+<script src="staff.js?v=20261217a"></script>
 <script src="gacha.js?v=20261120b"></script>
 <script src="xmas.js?v=20261028b"></script>
+<script src="cny.js?v=20261217e"></script>
 <script src="pets.js?v=20261024a"></script>
 <script src="hallstats.js?v=20261105a"></script>
 <script src="games.js?v=20261130a"></script>
@@ -582,7 +589,7 @@
 <script src="preorder.js?v=20261201a"></script>
 <script src="onlinecourse.js?v=20261124b"></script>
 <script src="fbtrack.js?v=20261209b"></script>
-<script src="fun.js?v=20261130a"></script>
+<script src="fun.js?v=20261217a"></script>
 <script src="menu.js?v=20261209a"></script>
 <script>
 /* 手機上點完分頁就把側欄收起來，不然選單會一直擋住內容 */

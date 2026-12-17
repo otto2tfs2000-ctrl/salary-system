@@ -34,6 +34,7 @@ var STAFF_TABS = [
   { k:"onlinecourse", n:"線上課程" },
   { k:"gacha",       n:"扭蛋活動" },
   { k:"xmas",        n:"聖誕走格子" },
+  { k:"cny",         n:"過年活動" },
   { k:"shop",        n:"選品館" },
   { k:"events",      n:"活動公告" },
   { k:"pets",        n:"寵物離家出走" },

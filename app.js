@@ -840,6 +840,7 @@ function doSwitchTab(tab) {
   if (tab==='fbtrack' && window.renderFbTrack) renderFbTrack();
   if (tab==='gacha' && window.renderGacha) renderGacha();
   if (tab==='xmas' && window.renderXmas) renderXmas();
+  if (tab==='cny' && window.cnyOpen) cnyOpen();
   if (tab==='pets' && window.renderPets) renderPets();
   if (tab==='hallstats' && window.renderHallStats) renderHallStats();
   if (tab==='games' && window.renderGames) renderGames();
