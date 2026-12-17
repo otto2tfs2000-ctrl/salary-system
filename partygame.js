@@ -55,7 +55,7 @@ function pgHtml(){
     '<span id="pg-msg" style="font-size:var(--fs-sm)">' + E(pgMsg || (pgDirty ? '還沒儲存' : '')) + '</span></div></div>';
   h += '<div class="card"><div class="card-title">第二關・中場：疊花比高' + (pl.t2 ? '・' + E(pl.t2) + ' 開始' : '') + '</div>' +
     '<div style="font-size:var(--fs-sm);line-height:1.9">時間到自動打開。每個人先在手機上畫一個角色：<b>畫的線就是身體</b>，花會真的掉在線上，畫盆子、U 形接得比較多；角色有慣性，急停花會滑出去。<br>' +
-    '畫好按「開始玩」就直接開始：<b>先試玩 12 秒（不算分）</b>，接著自動進入正式局 20 秒。手指按住畫面左右滑就能移動。小人砸下來會把附近的花炸飛。<br>每人最多 2 局（第二局可以不玩），算最好的那一局<b>時間到那一刻疊多高</b>，一個人大約 1 分鐘玩完。前三名記在下面的遊戲結果。這一關不用設定。</div></div>';
+    '畫好按「開始玩」就直接開始：<b>先試玩 12 秒（不算分）</b>，接著自動進入正式局 20 秒。手指按住畫面左右滑就能移動。小人砸下來會把附近的花炸飛。<br>每人最多 2 局（第二局可以不玩），算每一局<b>疊到最高的高度</b>、取最好的那一局，一個人大約 1 分鐘玩完。前三名記在下面的遊戲結果。這一關不用設定。</div></div>';
   return h + pgResultHtml();
 }
 function pgPlanDirty(){ pgData.planDraft = { t1: document.getElementById('pg-t1').value, t2: document.getElementById('pg-t2').value }; pgPlanMsg = '還沒儲存'; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = pgPlanMsg }
