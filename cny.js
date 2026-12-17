@@ -2,7 +2,7 @@
    🧧 過年活動（2026-12-17）：「藝術家小活動」裡的一頁
    大熊：獎品、機率、數量都要能自己改；不要一開始就送太多、不要送出老師和耗材的東西；免費課整個活動只抽 1 位。
    設定存在雲端 cny/config，一律透過伺服器（/staff/cny、/staff/cny/save）讀寫；這裡的 CNY_DEFAULT 只是還沒存過時的起始數字。
-   shortcut: 遊戲還沒讀這份設定，12/26 聖誕結束後才接上發獎、抽獎券名單和抽獎
+   財神爺紅包已經照這份設定發獎（伺服器 /cny/god）；shortcut: 點燈籠、天宮、遊戲、元宵抽獎還沒接，接一個補一個
    ══════════════════════════════════════════════════════════ */
 var CNY_DEFAULT = {
   start:'2026-12-28', end:'2027-02-20', expiry:'2027-03-31',
@@ -18,7 +18,7 @@ var CNY_DEFAULT = {
   free:{ on:true, winners:1, date:'2027-02-20', perClass:1, perPlan:3, courses:'', weekday:true, join:true }
 };
 var CNY_ZONE = ['牌樓前','布莊街','茶樓街','熱鬧夜市','池塘公園'];
-var cnyDraft = null, cnyMeta = null, cnyDirty = false, cnyTab = 'sum', cnyPeople = 100;
+var cnyDraft = null, cnyMeta = null, cnyStock = {}, cnyDirty = false, cnyTab = 'sum', cnyPeople = 100;
 
 function cnyEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return '&#' + c.charCodeAt(0) + ';' }) }
 function cnyDays(a, b){ var d = Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1; return d > 0 ? d : 0 }
@@ -94,7 +94,7 @@ function cnyGodHtml(){
     var k = 'god.prizes.' + i + '.', t = p.type === 'ticket';
     return '<div class="cny-pz"><div class="cny-pz-h"><span>' + p.ic + '</span>' + cnyIn(k + 'nm', p.nm, 'text', '100%', '獎品名稱', 'maxlength="30"') + '</div><div class="cny-line">' +
       '<label>機率 ' + cnyNum(k + 'w', p.nm + ' 機率', 'max="100"') + ' %</label>' +
-      (t ? '<label>每人最多 ' + cnyNum(k + 'per', p.nm + ' 每人最多幾張') + ' 張</label><label>全部 ' + cnyNum(k + 'qty', p.nm + ' 全部幾張') + ' 張</label>'
+      (t ? '<label>每人最多 ' + cnyNum(k + 'per', p.nm + ' 每人最多幾張') + ' 張</label><label>全部 ' + cnyNum(k + 'qty', p.nm + ' 全部幾張') + ' 張</label><span class="cny-note">已送出 ' + (cnyStock[p.id] || 0) + ' 張</span>'
          : '<label>送 ' + cnyNum(k + 'v', p.nm + ' 點數', 'max="20"') + ' 點</label>') +
       '<button class="btn btn-del btn-sm" onclick="cnyDel(' + i + ')">刪除</button></div></div>';
   }).join('');
@@ -134,7 +134,8 @@ function cnySetHtml(){
   return cnyCard('活動時間', cnyRow('開始', cnyIn('start', c.start, 'date', '170px', '開始日期')) + cnyRow('結束', cnyIn('end', c.end, 'date', '170px', '結束日期'), '<span data-live>' + (days ? '共 ' + days + ' 天' : '<b style="color:var(--red)">結束日要在開始日之後</b>') + '</span>') +
       cnyRow('票券用到', cnyIn('expiry', c.expiry, 'date', '170px', '票券期限'), '抽到的券在這天以前要用掉，過期就不能用。')) +
     cnyCard('每人最多拿多少紅利', cnyRow('會員', '每天 ' + cnyNum('pointDay', '會員每天紅利') + ' 點，整個活動 ' + cnyNum('pointCap', '會員整個活動紅利') + ' 點') +
-      cnyRow('非會員', '每天 ' + cnyNum('pointDayNew', '非會員每天紅利') + ' 點，整個活動 ' + cnyNum('pointCapNew', '非會員整個活動紅利') + ' 點', '財神爺、燈籠、遊戲全部加起來算。拿滿後改送小島裝飾，客人不會看到「領滿了」。聖誕是會員 50、非會員 25。'));
+      cnyRow('非會員', '每天 ' + cnyNum('pointDayNew', '非會員每天紅利') + ' 點，整個活動 ' + cnyNum('pointCapNew', '非會員整個活動紅利') + ' 點', '財神爺、燈籠、遊戲全部加起來算。拿滿後改送小島裝飾，客人不會看到「領滿了」。聖誕是會員 50、非會員 25。')) +
+    cnyCard('員工測試', '<div class="cny-note" style="margin-bottom:12px">員工點財神爺都算測試：次數、上限照這裡的設定算，但不會進會員帳，也不會用掉正式的張數。次數用完想再試，按下面清空。</div><button class="btn btn-outline" onclick="cnyResetTest(this)">清空測試紀錄</button>');
 }
 
 var CNY_TABS = { sum:['會送出多少', cnySumHtml], god:['財神爺', cnyGodHtml], town:['燈籠・天宮', cnyTownHtml], free:['元宵抽課', cnyFreeHtml], set:['活動設定', cnySetHtml] };
@@ -156,7 +157,8 @@ function cnyUse(cfg){
 /* 12-17 晚上的預覽頁曾經把數字記在手機裡；雲端還沒存過就接過來，存檔後清掉 */
 var CNY_OLD = 'otto2_cny_admin_draft', cnyFromOld = false;
 async function cnyLoad(){
-  cnyUse((await staffApi('/staff/cny', {})).cfg);
+  var j = await staffApi('/staff/cny', {});
+  cnyStock = j.stock || {}; cnyUse(j.cfg);
   if (cnyMeta) return;
   try { var o = JSON.parse(localStorage.getItem(CNY_OLD)); if (o && o.god && Array.isArray(o.god.prizes)) { Object.assign(cnyDraft, o); cnyDirty = cnyFromOld = true } } catch(e) {}
 }
@@ -176,6 +178,11 @@ function renderCny(){
       (cnyFromOld ? '<br>你剛才在預覽頁填的數字已經帶進來了，記得按儲存。' : '') + '<br>過年遊戲 12/28 才換上，現在改不會影響客人。</div>' +
     '<div class="cny-tabs">' + Object.keys(CNY_TABS).map(function(k){ return '<button class="store-btn' + (k === cnyTab ? ' active' : '') + '" aria-pressed="' + (k === cnyTab) + '" onclick="cnyGo(\'' + k + '\')">' + CNY_TABS[k][0] + '</button>' }).join('') + '</div>' +
     CNY_TABS[cnyTab][1]() + '<div class="cny-save"><span id="cny-msg" aria-live="polite">' + (cnyDirty ? '有改過的數字還沒儲存' : '') + '</span><button class="btn btn-outline" onclick="cnyUndo()">放棄修改</button><button class="btn btn-gold" id="cny-go" onclick="cnySave()">💾 儲存</button></div>';
+}
+async function cnyResetTest(b){
+  b.disabled = true;
+  try { await staffApi('/staff/cny/reset-test', {}); cnyMsg('✓ 測試紀錄清空了，可以重新試') } catch(e) { cnyMsg('沒有清成功：' + e.message, true) }
+  b.disabled = false;
 }
 function cnyUndo(){ if (!cnyDirty || confirm('還沒儲存的修改會不見，確定嗎？')) { cnyUse(cnyMeta); cnyFromOld = false; renderCny() } }
 async function cnySave(){

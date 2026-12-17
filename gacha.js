@@ -19,7 +19,7 @@ function gcEsc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function
   return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c] }) }
 var GC_WHO = { all:'所有人', mem:'只有會員', new:'只有非會員' };
 var GC_TYPE = { bonus:'紅利', ticket:'票券／贈品', none:'銘謝惠顧' };
-var GC_WHY = { gold:'黃金扭蛋', daily:'每日', 'class':'上課加碼', book:'預約加碼', double:'加碼日', milestone:'集章保底', quiz:'問答加碼', memory:'翻牌加碼', collect:'圖鑑集滿', test:'測試', silver:'銀色扭蛋', sled:'雪橇禮物' };
+var GC_WHY = { gold:'黃金扭蛋', daily:'每日', 'class':'上課加碼', book:'預約加碼', double:'加碼日', milestone:'集章保底', quiz:'問答加碼', memory:'翻牌加碼', collect:'圖鑑集滿', test:'測試', silver:'銀色扭蛋', sled:'雪橇禮物', cny:'過年活動' };
 var gcQuiz = null;
 var GC_KIND = { cash:'現金抵用', goods:'實體贈品', bundle:'贈課券', other:'其他' };
 
@@ -113,7 +113,7 @@ function gcColListHtml(pls, all){
 function gcOverviewHtml(){
   var cfg = gcData.cfg, today = gcData.today, all = gcLogList();
   var real = all.filter(function(x){ return !x.test });
-  var spins = real.filter(function(x){ return x.why !== 'milestone' && x.why !== 'gold' && x.why !== 'sled' });
+  var spins = real.filter(function(x){ return x.why !== 'milestone' && x.why !== 'gold' && x.why !== 'sled' && x.why !== 'cny' });
   var todaySpins = spins.filter(function(x){ return x.date === today });
   var uniq = function(a){ var s = {}; a.forEach(function(x){ s[x.phone] = 1 }); return Object.keys(s).length };
   var bonus = real.filter(function(x){ return x.type === 'bonus' }).reduce(function(s, x){ return s + (+x.v || 0) }, 0);
