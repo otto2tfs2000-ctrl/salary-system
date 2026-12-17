@@ -2,7 +2,7 @@
    🧧 過年活動（2026-12-17）：「藝術家小活動」裡的一頁
    大熊：獎品、機率、數量都要能自己改；不要一開始就送太多、不要送出老師和耗材的東西；免費課整個活動只抽 1 位。
    設定存在雲端 cny/config，一律透過伺服器（/staff/cny、/staff/cny/save）讀寫；這裡的 CNY_DEFAULT 只是還沒存過時的起始數字。
-   財神爺紅包已經照這份設定發獎（伺服器 /cny/god）；shortcut: 點燈籠、天宮、遊戲、元宵抽獎還沒接，接一個補一個
+   財神爺紅包、點燈籠已經照這份設定發獎（伺服器 /cny/god、/cny/lamp）；shortcut: 天宮、遊戲、元宵抽獎還沒接，接一個補一個
    ══════════════════════════════════════════════════════════ */
 var CNY_DEFAULT = {
   start:'2026-12-28', end:'2027-02-20', expiry:'2027-03-31',
@@ -18,7 +18,7 @@ var CNY_DEFAULT = {
   free:{ on:true, winners:1, date:'2027-02-20', perClass:1, perPlan:3, courses:'', weekday:true, join:true }
 };
 var CNY_ZONE = ['牌樓前','布莊街','茶樓街','熱鬧夜市','池塘公園'];
-var cnyDraft = null, cnyMeta = null, cnyStock = {}, cnyDirty = false, cnyTab = 'sum', cnyPeople = 100;
+var cnyDraft = null, cnyMeta = null, cnyStock = {}, cnyLamps = 0, cnyDirty = false, cnyTab = 'sum', cnyPeople = 100;
 
 function cnyEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return '&#' + c.charCodeAt(0) + ';' }) }
 function cnyDays(a, b){ var d = Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1; return d > 0 ? d : 0 }
@@ -109,9 +109,9 @@ function cnyDel(i){ if (confirm('要刪掉「' + cnyDraft.god.prizes[i].nm + '�
 /* ── 燈籠、天宮、遊戲 ── */
 function cnyTownHtml(){
   var c = cnyDraft;
-  return cnyCard('一起點亮老街燈籠', c.lamps.map(function(t, i){
+  return cnyCard('一起點亮老街燈籠', '<div class="cny-tip">目前全店點了 <b>' + cnyLamps + '</b> 盞（員工測試的不算）</div>' + c.lamps.map(function(t, i){
       return cnyRow(CNY_ZONE[i], '累積 ' + cnyNum('lamps.' + i, CNY_ZONE[i] + ' 幾盞') + ' 盞，紅利 ' + cnyNum('lampPts.' + i, CNY_ZONE[i] + ' 紅利', 'max="20"') + ' 點') }).join('') +
-      cnyRow('每天', '每人最多點 ' + cnyNum('lampDay', '每人每天幾盞') + ' 盞', '盞數是全部人加起來的。有點過燈的人才有獎，一段領一次。紅利填 0 就是送小島裝飾。')) +
+      cnyRow('每天', '每人最多點 ' + cnyNum('lampDay', '每人每天幾盞') + ' 盞', '盞數是全部人加起來的。有點過燈的人才有獎，一段領一次。紅利填 0 就是送小島裝飾。客人點一下，就把今天的份一次點完。')) +
     cnyCard('貔貅上天宮', cnyRow('誰能玩', '上課當天起 ' + cnyNum('sky.days', '上課當天起幾天') + ' 天，每次預約擲 ' + cnyNum('sky.rolls', '每次預約擲幾次') + ' 次') +
       cnyRow('龍珠', '集滿 ' + cnyNum('sky.balls', '集滿幾顆') + ' 顆換 1 張畫布升級券，每人最多 ' + cnyNum('sky.per', '天宮升級券每人最多') + ' 張', '有來上課才拿得到。')) +
     cnyCard('小遊戲和老闆', cnyRow('小遊戲', '每款每天送 ' + cnyNum('gameDay', '每款遊戲每天送幾樣') + ' 樣小島裝飾') + cnyRow('四位老闆', '每位每天送 ' + cnyNum('bossDay', '每位老闆每天送幾樣') + ' 樣小島裝飾'));
@@ -135,7 +135,7 @@ function cnySetHtml(){
       cnyRow('票券用到', cnyIn('expiry', c.expiry, 'date', '170px', '票券期限'), '抽到的券在這天以前要用掉，過期就不能用。')) +
     cnyCard('每人最多拿多少紅利', cnyRow('會員', '每天 ' + cnyNum('pointDay', '會員每天紅利') + ' 點，整個活動 ' + cnyNum('pointCap', '會員整個活動紅利') + ' 點') +
       cnyRow('非會員', '每天 ' + cnyNum('pointDayNew', '非會員每天紅利') + ' 點，整個活動 ' + cnyNum('pointCapNew', '非會員整個活動紅利') + ' 點', '財神爺、燈籠、遊戲全部加起來算。拿滿後改送小島裝飾，客人不會看到「領滿了」。聖誕是會員 50、非會員 25。')) +
-    cnyCard('員工測試', '<div class="cny-note" style="margin-bottom:12px">員工點財神爺都算測試：次數、上限照這裡的設定算，但不會進會員帳，也不會用掉正式的張數。次數用完想再試，按下面清空。</div><button class="btn btn-outline" onclick="cnyResetTest(this)">清空測試紀錄</button>');
+    cnyCard('員工測試', '<div class="cny-note" style="margin-bottom:12px">員工點財神爺、點燈籠都算測試：次數、上限照這裡的設定算，但不會進會員帳，也不會用掉正式的張數。點燈籠測試時一次點 150 盞、不限次數，很快就能看到五段。次數用完想再試，按下面清空。</div><button class="btn btn-outline" onclick="cnyResetTest(this)">清空測試紀錄</button>');
 }
 
 var CNY_TABS = { sum:['會送出多少', cnySumHtml], god:['財神爺', cnyGodHtml], town:['燈籠・天宮', cnyTownHtml], free:['元宵抽課', cnyFreeHtml], set:['活動設定', cnySetHtml] };
@@ -158,7 +158,7 @@ function cnyUse(cfg){
 var CNY_OLD = 'otto2_cny_admin_draft', cnyFromOld = false;
 async function cnyLoad(){
   var j = await staffApi('/staff/cny', {});
-  cnyStock = j.stock || {}; cnyUse(j.cfg);
+  cnyStock = j.stock || {}; cnyLamps = j.lamps || 0; cnyUse(j.cfg);
   if (cnyMeta) return;
   try { var o = JSON.parse(localStorage.getItem(CNY_OLD)); if (o && o.god && Array.isArray(o.god.prizes)) { Object.assign(cnyDraft, o); cnyDirty = cnyFromOld = true } } catch(e) {}
 }
