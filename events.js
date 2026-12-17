@@ -17,7 +17,7 @@ function evMode(){
   if (window.funCanIn && !funCanIn('events')) return 'live';
   return evSide;
 }
-function evGo(side){ if (side !== evSide) { evEdit = null; balEdit = null; regEv = null; regEdit = null; regView = 'list' } evSide = side }
+function evGo(side){ if (side !== evSide) { evEdit = null; balEdit = null; regEv = null; regEdit = null; regView = 'list'; pgEv = null } evSide = side }
 async function evLoad(){ evData = await staffApi('/staff/events', {}) }
 async function renderEvents(){
   var el = document.getElementById('events-body'); if (!el) return;
@@ -58,6 +58,7 @@ function evRegBack(){ if (regEv && regList) evCnt[regEv.id] = evCntOf(regList); 
 function evMd(d){ return d ? (+d.slice(5, 7)) + '/' + (+d.slice(8, 10)) : '' }
 function evDaysTo(d){ return Math.round((Date.parse(d + 'T00:00:00+08:00') - Date.parse(evData.today + 'T00:00:00+08:00')) / 864e5) }
 function evHtml(){
+  if (window.pgEv) return pgHtml();   /* 🎲 餐敘遊戲（partygame.js） */
   if (regEv) return regHtml();
   if (evEdit) return evFormHtml();
   if (balEdit) return balFormHtml();
@@ -88,7 +89,8 @@ function evHtml(){
       /* 左半：現場真的辦的那一面 */
       (m === 'park' ? '' : '<div class="ev-half"><div class="ev-half-t">🏠 現場</div>' +
       '<div style="font-size:var(--fs-sm);line-height:1.8">' + evCntHtml(e.id) + (e.fee ? '<br><span class="muted">費用：' + gcEsc(e.fee) + '</span>' : '') + '</div>' +
-      '<button class="btn btn-gold btn-sm" style="margin-top:8px" onclick="regOpen(\'' + e.id + '\')">📝 報名登記</button></div>') +
+      '<button class="btn btn-gold btn-sm" style="margin-top:8px" onclick="regOpen(\'' + e.id + '\')">📝 報名登記</button>' +
+      '<button class="btn btn-outline btn-sm" style="margin-top:8px;margin-left:6px" onclick="pgOpen(\'' + e.id + '\')">🎲 餐敘遊戲</button></div>') +
       /* 右半：遊樂島上跟著動的那一面 */
       (m === 'live' ? '' : '<div class="ev-half"><div class="ev-half-t">🏝️ 遊樂島</div>' +
       '<div style="font-size:var(--fs-sm);line-height:1.8">' + st +
