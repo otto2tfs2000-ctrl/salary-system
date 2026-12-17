@@ -2283,11 +2283,14 @@ function mbGtParse(text){
 }
 
 /* 新系統自己的交易：不是匯入的、也不是只改期限的 0 元紀錄 */
+/* 遊戲紅利（玩遊戲拿的、選品館兌換、到期收回）：src gacha／gbexp。
+   這些是旗艦這邊自己的，國圖上架不能動，也不算「新系統交易」（2026-12-17 大熊：林筱雯的遊戲紅利被蓋掉，要入回去） */
+function mbGtGame(r){ return !!r && r.type === 'bonus' && (r.src === 'gacha' || r.src === 'gbexp') }
 function mbGtOwn(m){
   var l = (m && m.ledger) || {};
   return Object.keys(l).filter(function(k){
     var r = l[k];
-    return r && !r.imported && !/^imp_/.test(k) && (+r.delta || 0) !== 0;
+    return r && !mbGtGame(r) && !r.imported && !/^imp_/.test(k) && (+r.delta || 0) !== 0;
   }).map(function(k){ return l[k] }).sort(function(a, b){ return String(b.at || '').localeCompare(String(a.at || '')) });
 }
 function mbGtSameName(a, b){
@@ -2303,10 +2306,13 @@ function mbGtAnalyze(){
     x.m = m || null;
     x.d = {};
     var led = (m && m.ledger) || {}, sum = mbSum(led), changed = false;
+    x.game = Object.keys(led).reduce(function(a, k){ return a + (mbGtGame(led[k]) ? (+led[k].delta || 0) : 0) }, 0);
     MB_GT_TYPES.forEach(function(t){
       var prev = led[mbGtKey(t)], pv = prev ? (+prev.delta || 0) : null;
-      var others = (sum[t] || 0) - (pv || 0), delta = Math.round((x.qty[t] - others) * 100) / 100;
-      x.d[t] = { now: sum[t] || 0, prev: pv, delta: delta, write: pv == null ? delta !== 0 : pv !== delta };
+      /* 紅利：遊戲紅利不算在要校正的範圍，上架後＝國圖紅利＋遊戲紅利 */
+      var game = t === 'bonus' ? x.game : 0;
+      var others = (sum[t] || 0) - (pv || 0) - game, delta = Math.round((x.qty[t] - others) * 100) / 100;
+      x.d[t] = { now: sum[t] || 0, prev: pv, delta: delta, game: game, write: pv == null ? delta !== 0 : pv !== delta };
       if (x.d[t].write) changed = true;
     });
     if (!m){ x.state = 'new'; return }
@@ -2499,8 +2505,9 @@ function mbGtHtml(){
     w.forEach(function(x){
       var lab = { 'new':'新建', move:'旗艦→國圖', update:'更新' }[x.state] + (x.forced ? '（確認蓋過）' : '');
       var cell = function(t){
-        var d = x.d[t], s = String(x.qty[t]);
-        if (d.now !== x.qty[t] && x.m) s += '<div class="muted" style="font-size:var(--fs-xs)">原 ' + d.now + '</div>';
+        var d = x.d[t], after = x.qty[t] + (d.game || 0), s = String(after);
+        if (d.game) s += '<div class="muted" style="font-size:var(--fs-xs)">國圖 ' + x.qty[t] + '＋遊戲 ' + d.game + '</div>';
+        if (d.now !== after && x.m) s += '<div class="muted" style="font-size:var(--fs-xs)">原 ' + d.now + '</div>';
         return '<td style="text-align:right">' + s + '</td>';
       };
       h += '<tr><td>' + mbEsc(x.name) + (x.m && x.m.name && x.m.name !== x.name ? '<div class="muted" style="font-size:var(--fs-xs)">系統：' + mbEsc(x.m.name) + '</div>' : '') + '</td>' +
