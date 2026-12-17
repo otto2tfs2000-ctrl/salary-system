@@ -11,7 +11,7 @@ async function pgOpen(id){
   renderEvents();
   try { pgData = await staffApi('/staff/party/quiz', { id: id }) }
   catch(e) { alert('讀不到餐敘遊戲：' + e.message); pgEv = null; renderEvents(); return }
-  pgQs = pgData.quiz.map(function(q){ return { q: q.q, options: q.options.concat(['', '', '', '']).slice(0, 4), answer: q.answer, note: q.note || '' } });
+  pgQs = pgData.quiz.map(function(q){ return { q: q.q, options: q.options.concat(['', '', '', '']).slice(0, 4), answer: q.answer, pts: q.pts || 10, note: q.note || '' } });
   renderEvents();
 }
 function pgBack(){
@@ -29,6 +29,7 @@ function pgHtml(){
     '問答前兩名、疊花前三名會記在最下面「遊戲結果」，有全名和電話。<b>活動進行中不要叫工程改伺服器</b>，一更新房間就清空。</div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
     '<button class="btn btn-gold" onclick="pgScreen(false)">📺 開大螢幕</button>' +
+    '<button class="btn btn-outline" onclick="pgScreen(false, true)">🧪 先試玩看看（不記成績）</button>' +
     (live ? '<span style="font-size:var(--fs-sm)">房號 <b>' + E(live.code) + '</b>・' + E(PG_PH[live.phase] || live.phase) + '・' + live.players + ' 人</span>' +
       '<button class="btn btn-outline btn-sm" onclick="pgScreen(true)">重開一間（清掉現在的人）</button>' : '<span class="muted" style="font-size:var(--fs-sm)">還沒開</span>') +
     '<button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="pgOpen(pgEv.id)">↻ 重新讀取</button></div></div>';
@@ -44,7 +45,7 @@ function pgHtml(){
     '<div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="btn btn-gold" id="pg-plan-save" onclick="pgPlanSave()">儲存時間</button>' +
     '<span id="pg-plan-msg" style="font-size:var(--fs-sm)">' + E(pgPlanMsg) + '</span></div></div>';
   h += '<div class="card"><div class="card-title">第一關・開場：認識教室問答（' + pgQs.length + ' 題）' + (pl.t1 ? '・' + E(pl.t1) + ' 開始' : '') + '</div>' +
-    '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:10px">每題 2～4 個選項，點左邊的字母選正確答案（變綠色）。存好後，下一次在大螢幕按「開始問答」就用新題目。' +
+    '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:10px">每題 2～4 個選項，點左邊的字母選正確答案（變綠色）。難的題目分數給高一點（例如 20、30 分），大家都答對時才分得出名次。存好後，下一次在大螢幕按「開始問答」就用新題目。' +
     (pgData.isDefault ? '<br><b style="color:var(--red2,#c94d4d)">現在是預設草稿，還沒存過。</b>' : '') + '</div><div id="pg-qs">' + pgQs.map(pgQHtml).join('') + '</div>' +
     '<button class="btn btn-outline" onclick="pgAdd()">＋ 新增一題</button>' +
     '<div style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap"><button class="btn btn-gold" id="pg-save" onclick="pgSave()">儲存題目</button>' +
@@ -70,7 +71,8 @@ async function pgPlanSave(){
 function pgQHtml(q, i){
   var E = gcEsc, inp = 'padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);box-sizing:border-box';
   return '<div style="border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:12px">' +
-    '<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px"><b style="flex:1">第 ' + (i + 1) + ' 題</b>' +
+    '<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><b>第 ' + (i + 1) + ' 題</b>' +
+    '<label style="flex:1;display:flex;align-items:center;gap:4px;font-size:var(--fs-sm)">答對得 <input type="number" min="1" max="100" step="1" value="' + (+q.pts || 10) + '" oninput="pgSet(' + i + ',\'pts\',this.value)" style="width:64px;' + inp + '"> 分</label>' +
     '<button class="btn btn-outline btn-sm" onclick="pgMove(' + i + ',-1)"' + (i ? '' : ' disabled') + '>↑</button>' +
     '<button class="btn btn-outline btn-sm" onclick="pgMove(' + i + ',1)"' + (i < pgQs.length - 1 ? '' : ' disabled') + '>↓</button>' +
     '<button class="btn btn-del btn-sm" onclick="pgDel(' + i + ')">刪除</button></div>' +
@@ -84,12 +86,12 @@ function pgQHtml(q, i){
     '<input value="' + E(q.note) + '" maxlength="60" placeholder="公布答案時補一句（可以空著）" oninput="pgSet(' + i + ',\'note\',this.value)" style="width:100%;max-width:520px;' + inp + ';margin-top:4px"></div>';
 }
 function pgMark(){ pgDirty = true; pgMsg = ''; var m = document.getElementById('pg-msg'); if (m) m.textContent = '還沒儲存' }
-function pgSet(i, f, v){ if (f === 'q' || f === 'note') pgQs[i][f] = v; else pgQs[i].options[f] = v; pgMark() }
+function pgSet(i, f, v){ if (f === 'q' || f === 'note' || f === 'pts') pgQs[i][f] = v; else pgQs[i].options[f] = v; pgMark() }
 function pgRedraw(){ var y = window.scrollY; renderEvents(); window.scrollTo(0, y) }
 function pgAns(i, k){ pgQs[i].answer = k; pgMark(); pgRedraw() }
 function pgMove(i, d){ var j = i + d; if (j < 0 || j >= pgQs.length) return; var t = pgQs[i]; pgQs[i] = pgQs[j]; pgQs[j] = t; pgMark(); pgRedraw() }
 function pgDel(i){ if (!confirm('刪掉第 ' + (i + 1) + ' 題？')) return; pgQs.splice(i, 1); pgMark(); pgRedraw() }
-function pgAdd(){ pgQs.push({ q: '', options: ['', '', '', ''], answer: 0, note: '' }); pgMark(); pgRedraw() }
+function pgAdd(){ pgQs.push({ q: '', options: ['', '', '', ''], answer: 0, pts: 10, note: '' }); pgMark(); pgRedraw() }
 async function pgSave(){
   var out = [], msg = function(t){ pgMsg = t; var m = document.getElementById('pg-msg'); if (m) m.textContent = t };
   for (var i = 0; i < pgQs.length; i++){
@@ -99,20 +101,22 @@ async function pgSave(){
     if (opts.length < 2) return msg('第 ' + (i + 1) + ' 題至少要 2 個選項');
     var a = opts.findIndex(function(x){ return x.k === q.answer });
     if (a < 0) return msg('第 ' + (i + 1) + ' 題的正確答案是空的選項，請點有字的那個');
-    out.push({ q: q.q.trim(), options: opts.map(function(x){ return x.o }), answer: a, note: q.note.trim() });
+    var pts = Math.round(+q.pts);
+    if (!(pts >= 1 && pts <= 100)) return msg('第 ' + (i + 1) + ' 題的分數要填 1～100');
+    out.push({ q: q.q.trim(), options: opts.map(function(x){ return x.o }), answer: a, pts: pts, note: q.note.trim() });
   }
   if (!out.length) return msg('至少要有 1 題');
   var b = document.getElementById('pg-save'); b.disabled = true; msg('儲存中…');
-  try { await staffApi('/staff/party/quiz/save', { id: pgEv.id, quiz: out }); pgDirty = false; pgData.isDefault = false; msg('✅ 存好了，共 ' + out.length + ' 題'); pgRedraw() }
+  try { await staffApi('/staff/party/quiz/save', { id: pgEv.id, quiz: out }); pgDirty = false; pgData.isDefault = false; msg('✅ 存好了，共 ' + out.length + ' 題、滿分 ' + out.reduce(function(t, x){ return t + x.pts }, 0) + ' 分'); pgRedraw() }
   catch(e) { msg('❌ 沒存成功：' + e.message) }
   b = document.getElementById('pg-save'); if (b) b.disabled = false;
 }
 /* 先開空白分頁再填網址：等伺服器回來才開，手機瀏覽器會當成彈窗擋掉 */
-async function pgScreen(fresh){
+async function pgScreen(fresh, practice){
   if (fresh && !confirm('重開一間會清掉現在加入的人和成績（已經存下來的結果不會刪）。確定？')) return;
   var w = window.open('', '_blank');
   try {
-    var j = await staffApi('/staff/party/open', { id: pgEv.id, fresh: !!fresh });
+    var j = await staffApi('/staff/party/open', { id: pgEv.id, fresh: !!fresh, practice: !!practice });
     var u = AUTH_API + '/party/host#c=' + encodeURIComponent(j.code) + '&k=' + encodeURIComponent(j.host);
     if (w) w.location.href = u; else location.href = u;
     pgOpen(pgEv.id);
@@ -132,7 +136,7 @@ function pgResultHtml(){
       }).join('') + '</table></div></div>';
   };
   return '<div class="card"><div class="card-title">🏆 遊戲結果</div>' +
-    tbl('認識教室問答', last(g.quiz), 2, '答對', function(p){ return p.score + ' 題' + (p.sec ? ' <span class="muted">(' + p.sec + ' 秒)</span>' : '') }) +
-    tbl('疊花比高', last(g.stack), 3, '高度', function(p){ return (+p.height || 0).toFixed(1) + ' m' }) +
-    '<div class="muted" style="font-size:var(--fs-xs)">同分時，答對那幾題花的時間少的排前面。疊花比的是時間到那一刻的高度。</div></div>';
+    tbl('第一關・認識教室問答', last(g.quiz), 2, '分數', function(p){ return (p.right != null ? p.score + ' 分・對 ' + p.right + ' 題' : p.score + ' 題') + (p.sec ? ' <span class="muted">(' + p.sec + ' 秒)</span>' : '') }) +
+    tbl('第二關・疊花比高', last(g.stack), 3, '高度', function(p){ return (+p.height || 0).toFixed(1) + ' m' }) +
+    '<div class="muted" style="font-size:var(--fs-xs)">同分時，答對那幾題花的時間少的排前面。大螢幕和客人手機上名字中間會變〇（邱〇洲），這裡才看得到全名。疊花比的是時間到那一刻的高度。</div></div>';
 }
