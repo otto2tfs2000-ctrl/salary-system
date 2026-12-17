@@ -1,12 +1,13 @@
 /* ══════════════════════════════════════════════════════════
    🎲 餐敘遊戲（2026-12-17，「坐下，聊花」起用）：活動卡片「🎲 餐敘遊戲」進來。
    認識教室問答（題目在這裡自己打）＋中場疊花比高；客人掃大螢幕 QR、輸入電話末三碼對報名名單。
+   畫面分「第一關・開場（問答）」「第二關・中場（疊花）」，最上面設兩關幾點開始（存 events/partyplan/{活動id}，加入的客人手機上看得到）。
    題目存 f9ef7 events/quiz/{活動id}；結果 events/game/{活動id}；透過 otto2-notify /staff/party/* 讀寫（程式在 otto2-notify party.js）。
    大螢幕開 otto2-notify 的 /party/host（「📺 開大螢幕」帶鑰匙進去）。活動進行中不要部署 otto2-notify，會清空房間。
    ══════════════════════════════════════════════════════════ */
-var pgEv = null, pgData = null, pgQs = null, pgDirty = false, pgMsg = '';
+var pgEv = null, pgData = null, pgQs = null, pgDirty = false, pgMsg = '', pgPlanMsg = '';
 async function pgOpen(id){
-  pgEv = evData.list[id]; pgData = null; pgQs = null; pgDirty = false; pgMsg = '';
+  pgEv = evData.list[id]; pgData = null; pgQs = null; pgDirty = false; pgMsg = ''; pgPlanMsg = '';
   renderEvents();
   try { pgData = await staffApi('/staff/party/quiz', { id: id }) }
   catch(e) { alert('讀不到餐敘遊戲：' + e.message); pgEv = null; renderEvents(); return }
@@ -31,13 +32,40 @@ function pgHtml(){
     (live ? '<span style="font-size:var(--fs-sm)">房號 <b>' + E(live.code) + '</b>・' + E(PG_PH[live.phase] || live.phase) + '・' + live.players + ' 人</span>' +
       '<button class="btn btn-outline btn-sm" onclick="pgScreen(true)">重開一間（清掉現在的人）</button>' : '<span class="muted" style="font-size:var(--fs-sm)">還沒開</span>') +
     '<button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="pgOpen(pgEv.id)">↻ 重新讀取</button></div></div>';
-  h += '<div class="card"><div class="card-title">❓ 問答題目（' + pgQs.length + ' 題）</div>' +
+  var pl = pgData.plan || {}, dr = pgData.planDraft || pl, tin = 'padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-md,16px);font-family:inherit';
+  var lvRow = function(n, when, name, f, v){
+    return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line,#eee)">' +
+      '<b style="min-width:120px">第' + n + '關・' + when + '</b><span style="flex:1;min-width:110px">' + name + '</span>' +
+      '<label style="display:flex;align-items:center;gap:6px">幾點開始 <input type="time" id="pg-' + f + '" value="' + E(v || '') + '" oninput="pgPlanDirty()" style="' + tin + '"></label></div>';
+  };
+  h += '<div class="card"><div class="card-title">🕐 今晚流程</div>' +
+    '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:4px">客人一加入，手機上就看得到這兩關和時間，大螢幕等人的畫面也會顯示。時間是給大家看的預告，時間到了還是要在大螢幕按「開始」才會開始（晚餐拖到時間也不會自己跑掉）。</div>' +
+    lvRow('一', '開場', '認識教室問答', 't1', dr.t1) + lvRow('二', '中場', '疊花比高', 't2', dr.t2) +
+    '<div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="btn btn-gold" id="pg-plan-save" onclick="pgPlanSave()">儲存時間</button>' +
+    '<span id="pg-plan-msg" style="font-size:var(--fs-sm)">' + E(pgPlanMsg) + '</span></div></div>';
+  h += '<div class="card"><div class="card-title">第一關・開場：認識教室問答（' + pgQs.length + ' 題）' + (pl.t1 ? '・' + E(pl.t1) + ' 開始' : '') + '</div>' +
     '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:10px">每題 2～4 個選項，點左邊的字母選正確答案（變綠色）。存好後，下一次在大螢幕按「開始問答」就用新題目。' +
     (pgData.isDefault ? '<br><b style="color:var(--red2,#c94d4d)">現在是預設草稿，還沒存過。</b>' : '') + '</div><div id="pg-qs">' + pgQs.map(pgQHtml).join('') + '</div>' +
     '<button class="btn btn-outline" onclick="pgAdd()">＋ 新增一題</button>' +
     '<div style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap"><button class="btn btn-gold" id="pg-save" onclick="pgSave()">儲存題目</button>' +
     '<span id="pg-msg" style="font-size:var(--fs-sm)">' + E(pgMsg || (pgDirty ? '還沒儲存' : '')) + '</span></div></div>';
+  h += '<div class="card"><div class="card-title">第二關・中場：疊花比高' + (pl.t2 ? '・' + E(pl.t2) + ' 開始' : '') + '</div>' +
+    '<div style="font-size:var(--fs-sm);line-height:1.9">問答結束後，在大螢幕按「中場：開始畫角色」：每個人在手機上畫自己（60 秒）。<br>' +
+    '畫完按「開始疊花」：90 秒，花從天上掉下來疊在角色頭上，小人掉下來會把最上面的花炸飛。<br>' +
+    '比的是<b>時間到那一刻疊多高</b>，前三名記在下面的遊戲結果。這一關不用設定，時間填在上面就好。</div></div>';
   return h + pgResultHtml();
+}
+function pgPlanDirty(){ pgData.planDraft = { t1: document.getElementById('pg-t1').value, t2: document.getElementById('pg-t2').value }; pgPlanMsg = '還沒儲存'; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = pgPlanMsg }
+async function pgPlanSave(){
+  var t1 = document.getElementById('pg-t1').value, t2 = document.getElementById('pg-t2').value;
+  var msg = function(t){ pgPlanMsg = t; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = t };
+  if (t1 && t2 && t2 <= t1) return msg('第二關（中場）的時間要比第一關晚');
+  var b = document.getElementById('pg-plan-save'); b.disabled = true; msg('儲存中…');
+  try {
+    var j = await staffApi('/staff/party/plan/save', { id: pgEv.id, t1: t1, t2: t2 });
+    pgData.plan = j.plan; pgData.planDraft = null; pgPlanMsg = '✅ 存好了，客人手機半分鐘內會更新'; pgRedraw();
+  } catch(e) { msg('❌ 沒存成功：' + e.message) }
+  b = document.getElementById('pg-plan-save'); if (b) b.disabled = false;
 }
 function pgQHtml(q, i){
   var E = gcEsc, inp = 'padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);box-sizing:border-box';
