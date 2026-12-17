@@ -14,7 +14,7 @@ var CNY_DEFAULT = {
     { id:'new', ic:'🎟️', nm:'帶新朋友來，新朋友折 $100', type:'ticket', w:3, per:1, qty:30 },
     { id:'up', ic:'🖼️', nm:'畫布升級券（限選圖繪畫）', type:'ticket', w:1, per:1, qty:10 } ] },
   lamps:[150,400,700,1050,1500], lampPts:[0,0,0,0,3], lampDay:10,
-  sky:{ days:3, rolls:3, balls:3, per:1 }, gameDay:1, bossDay:1, gacha:{ day:1, book:1 },
+  sky:{ days:3, rolls:3, balls:3, per:1 }, gameDay:1, bossDay:1, gacha:{ day:1, book:1 }, riddle:{ from:'2027-02-14', q:'', a:'', pts:0 },
   free:{ on:true, winners:1, date:'2027-02-20', perClass:1, perPlan:3, courses:'', weekday:true, join:true }
 };
 var CNY_ZONE = ['牌樓前','布莊街','茶樓街','熱鬧夜市','池塘公園'];
@@ -115,6 +115,9 @@ function cnyTownHtml(){
     cnyCard('貔貅上天宮', cnyRow('誰能玩', '上課當天起 ' + cnyNum('sky.days', '上課當天起幾天') + ' 天，每次預約擲 ' + cnyNum('sky.rolls', '每次預約擲幾次') + ' 次') +
       cnyRow('龍珠', '集滿 ' + cnyNum('sky.balls', '集滿幾顆') + ' 顆換 1 張畫布升級券，每人最多 ' + cnyNum('sky.per', '天宮升級券每人最多') + ' 張', '有來上課才拿得到。目前送出 ' + (cnyStock.skyup || 0) + ' 張。標「未到」的不能玩。')) +
     cnyCard('過年扭蛋', cnyRow('每天', '每人免費扭 ' + cnyNum('gacha.day', '每天免費扭幾次', 'max="20"') + ' 次，當天線上約課再多 ' + cnyNum('gacha.book', '線上約課多扭幾次', 'max="20"') + ' 次', '只會扭到小島裝飾，不扣紅利。')) +
+    cnyCard('元宵猜燈謎', cnyRow('哪天開始', cnyIn('riddle.from', cnyDraft.riddle.from, 'date', '170px', '燈謎開始日期'), '每天自動換 3 題，跟畫畫有關，不用出題。員工隨時都能先玩。') +
+      cnyRow('店裡的題目', cnyIn('riddle.q', cnyDraft.riddle.q, 'text', '100%', '店裡的題目', 'placeholder="例如：吧台上那隻貔貅是什麼顏色？" maxlength="80"') + cnyIn('riddle.a', cnyDraft.riddle.a, 'text', '100%', '答案', 'placeholder="答案。兩種寫法都算對就用 / 隔開，例如：藍色/藍" maxlength="60"'), '答案要來店裡才找得到，客人在手機看不到答案。題目空著就不會出現。') +
+      cnyRow('答對送', '紅利 ' + cnyNum('riddle.pts', '店裡題答對送幾點', 'max="20"') + ' 點', '每人整個活動送一次，也算在每人紅利上限裡。填 0 就送小島裝飾。')) +
     cnyCard('小遊戲和老闆', cnyRow('小遊戲', '每款每天送 ' + cnyNum('gameDay', '每款遊戲每天送幾樣') + ' 樣小島裝飾', '貔貅跳跳路上撿到的紅利（最多 3 點）一天只算第一次，也算在每人紅利上限裡。') + cnyRow('四位老闆', '每位每天送 ' + cnyNum('bossDay', '每位老闆每天送幾樣') + ' 樣小島裝飾'));
 }
 
