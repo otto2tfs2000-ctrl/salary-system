@@ -12,10 +12,12 @@ async function pgOpen(id){
   try { pgData = await staffApi('/staff/party/quiz', { id: id }) }
   catch(e) { alert('讀不到餐敘遊戲：' + e.message); pgEv = null; renderEvents(); return }
   pgQs = pgData.quiz.map(function(q){ return { q: q.q, options: q.options.concat(['', '', '', '']).slice(0, 4), answer: q.answer, pts: q.pts || 10, note: q.note || '' } });
+  if (typeof pbLoad === 'function') await pbLoad();   /* 📚 題庫（partybank.js） */
   renderEvents();
 }
 function pgBack(){
   if (pgDirty && !confirm('題目還沒儲存，確定離開？')) return;
+  if (typeof pbDirty !== 'undefined' && pbDirty && !confirm('題庫改過還沒儲存，確定離開？')) return;
   pgEv = null; renderEvents();
 }
 function pgHtml(){
@@ -50,9 +52,11 @@ function pgHtml(){
   h += '<div class="card"><div class="card-title">第一關・開場：認識教室問答（' + pgQs.length + ' 題）' + (pl.t1 ? '・' + E(pl.t1) + ' 開始' : '') + '</div>' +
     '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:10px">每題 2～4 個選項，點左邊的字母選正確答案（變綠色）。難的題目分數給高一點（例如 20、30 分），大家都答對時才分得出名次。存好後半分鐘內客人那邊就換成新題目（已經有人開始作答就不會換，避免答到一半題目變了）。' +
     (pgData.isDefault ? '<br><b style="color:var(--red2,#c94d4d)">現在是預設草稿，還沒存過。</b>' : '') + '</div><div id="pg-qs">' + pgQs.map(pgQHtml).join('') + '</div>' +
-    '<button class="btn btn-outline" onclick="pgAdd()">＋ 新增一題</button>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-outline" onclick="pgAdd()">＋ 新增一題</button>' +
+    (pgQs.length > 1 ? '<button class="btn btn-outline" onclick="pgSortPts()">↕ 照分數排（簡單→難）</button>' : '') + '</div>' +
     '<div style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap"><button class="btn btn-gold" id="pg-save" onclick="pgSave()">儲存題目</button>' +
     '<span id="pg-msg" style="font-size:var(--fs-sm)">' + E(pgMsg || (pgDirty ? '還沒儲存' : '')) + '</span></div></div>';
+  if (typeof pbHtml === 'function') h += pbHtml();   /* 📚 題庫 */
   h += '<div class="card"><div class="card-title">第二關・中場：疊花比高' + (pl.t2 ? '・' + E(pl.t2) + ' 開始' : '') + '</div>' +
     '<div style="font-size:var(--fs-sm);line-height:1.9">時間到自動打開。每個人先在手機上畫一個角色：<b>畫的線就是身體</b>，花會真的掉在線上，畫盆子、U 形接得比較多；角色有慣性，急停花會滑出去。<br>' +
     '畫好按「開始玩」就直接開始：<b>先試玩 12 秒（不算分）</b>，接著自動進入正式局 30 秒。手指按住畫面左右滑就能移動。小人砸下來會把附近的花炸飛。<br>每人最多 2 局（第二局可以不玩），算每一局<b>疊到最高的高度</b>、取最好的那一局，一個人大約 1 分鐘玩完。前三名記在下面的遊戲結果。這一關不用設定。</div></div>';
@@ -93,6 +97,7 @@ function pgRedraw(){ var y = window.scrollY; renderEvents(); window.scrollTo(0, 
 function pgAns(i, k){ pgQs[i].answer = k; pgMark(); pgRedraw() }
 function pgMove(i, d){ var j = i + d; if (j < 0 || j >= pgQs.length) return; var t = pgQs[i]; pgQs[i] = pgQs[j]; pgQs[j] = t; pgMark(); pgRedraw() }
 function pgDel(i){ if (!confirm('刪掉第 ' + (i + 1) + ' 題？')) return; pgQs.splice(i, 1); pgMark(); pgRedraw() }
+function pgSortPts(){ pgQs = pgQs.map(function(q, i){ return { q: q, i: i } }).sort(function(x, y){ return (+x.q.pts || 0) - (+y.q.pts || 0) || x.i - y.i }).map(function(x){ return x.q }); pgMark(); pgRedraw() }
 function pgAdd(){ pgQs.push({ q: '', options: ['', '', '', ''], answer: 0, pts: 10, note: '' }); pgMark(); pgRedraw() }
 async function pgSave(){
   var out = [], msg = function(t){ pgMsg = t; var m = document.getElementById('pg-msg'); if (m) m.textContent = t };
