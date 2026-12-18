@@ -90,7 +90,8 @@ function evHtml(){
       (m === 'park' ? '' : '<div class="ev-half"><div class="ev-half-t">🏠 現場</div>' +
       '<div style="font-size:var(--fs-sm);line-height:1.8">' + evCntHtml(e.id) + (e.fee ? '<br><span class="muted">費用：' + gcEsc(e.fee) + '</span>' : '') + '</div>' +
       '<button class="btn btn-gold btn-sm" style="margin-top:8px" onclick="regOpen(\'' + e.id + '\')">📝 報名登記</button>' +
-      '<button class="btn btn-outline btn-sm" style="margin-top:8px;margin-left:6px" onclick="pgOpen(\'' + e.id + '\')">🎲 餐敘遊戲</button></div>') +
+      '<button class="btn btn-outline btn-sm" style="margin-top:8px;margin-left:6px" onclick="pgOpen(\'' + e.id + '\')">🎲 餐敘遊戲</button>' +
+      (typeof psHas === 'function' && psHas(e.id) ? '<button class="btn btn-gold btn-sm" style="margin-top:8px;margin-left:6px" onclick="psOpen(\'' + e.id + '\')">📽 今晚的簡報</button>' : '') + '</div>') +
       /* 右半：遊樂島上跟著動的那一面 */
       (m === 'live' ? '' : '<div class="ev-half"><div class="ev-half-t">🏝️ 遊樂島</div>' +
       '<div style="font-size:var(--fs-sm);line-height:1.8">' + st +
