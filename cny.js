@@ -83,7 +83,7 @@ function cnySumHtml(){
     '<div class="cny-out"><div class="cny-big">' + (c.free.on ? c.free.winners : 0) + '<small> 位</small></div><div><b>🎨 免費課</b><div class="cny-note">整個活動只在元宵抽，扭蛋和財神爺都抽不到。</div></div></div>' + rows +
     '<div class="cny-out"><div class="cny-big">' + (cap * N).toLocaleString() + '<small> 點</small></div><div><b>💰 紅利</b><div class="cny-note">每位最多 ' + cap + ' 點，所有遊戲加起來算。光財神爺，天天來的人平均就有 ' + cnyF(god) + ' 點，所以要有上限。</div></div></div>' +
     c.garden.prizes.filter(function(p){ return p.type === 'ticket' }).map(function(p){
-      return '<div class="cny-out"><div class="cny-big">' + (p.qty === '' || p.qty == null ? '不限' : p.qty + '<small> 個</small>') + '</div><div><b>' + p.ic + ' ' + cnyEsc(p.nm) + '</b><div class="cny-note">過年花園用 ' + p.need + ' 朵花換。</div></div></div>' }).join('') +
+      return '<div class="cny-out"><div class="cny-big">' + (p.qty === '' || p.qty == null ? '不限' : p.qty + '<small> 個</small>') + '</div><div><b>' + p.ic + ' ' + cnyEsc(p.nm) + '</b><div class="cny-note">花信深處用 ' + p.need + ' 朵花換。</div></div></div>' }).join('') +
     '<div class="cny-out"><div class="cny-big">不限</div><div><b>🏮 小島裝飾</b><div class="cny-note">遊戲裡的東西，不用成本，最常抽到的就是它。</div></div></div>' +
     (over ? '<div class="cny-tip"><b>要注意</b><ul>' + over + '</ul></div>' : '') +
     '<div class="cny-note" style="margin-top:12px">這是往多的算，實際不會每個人都天天來。天宮集滿龍珠換的升級券要看上課次數，沒有算在裡面。</div>');
