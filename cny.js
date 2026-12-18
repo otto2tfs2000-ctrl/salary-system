@@ -15,9 +15,12 @@ var CNY_DEFAULT = {
     { id:'up', ic:'🖼️', nm:'畫布升級券（限選圖繪畫）', type:'ticket', w:1, per:1, qty:10 } ] },
   lamps:[150,400,700,1050,1500], lampPts:[0,0,0,0,3], lampDay:10,
   sky:{ days:3, rolls:3, balls:3, per:1 }, gameDay:1, bossDay:1, gacha:{ day:1, book:1 }, riddle:{ from:'2027-02-14', q:'', a:'', pts:0 },
+  name:'過年小鎮', jumpPts:3,
+  garden:{ gacha:20, game:10, grow:1, day:1, until:'2027-03-31', expiry:'2027-04-30', prizes:[] },
   free:{ on:true, winners:1, date:'2027-02-20', perClass:1, perPlan:3, courses:'', weekday:true, join:true }
 };
 var CNY_ZONE = ['牌樓前','布莊街','茶樓街','熱鬧夜市','池塘公園'];
+var CNY_NAMES = ['年年有島','燈火人家','島上有人家','畫裡的小島','春暖小島','過年小鎮'];
 var cnyDraft = null, cnyMeta = null, cnyStock = {}, cnyLamps = 0, cnyTk = null, cnyDirty = false, cnyTab = 'sum', cnyPeople = 100;
 
 function cnyEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return '&#' + c.charCodeAt(0) + ';' }) }
@@ -79,6 +82,8 @@ function cnySumHtml(){
     '<div class="cny-line">假設有 <input type="number" min="1" max="5000" value="' + N + '" aria-label="幾位會員天天來玩" style="width:84px" onchange="cnyPeople=Math.max(1,Math.min(5000,Math.round(+this.value)||1));renderCny()"> 位會員，' + days + ' 天都來</div>' +
     '<div class="cny-out"><div class="cny-big">' + (c.free.on ? c.free.winners : 0) + '<small> 位</small></div><div><b>🎨 免費課</b><div class="cny-note">整個活動只在元宵抽，扭蛋和財神爺都抽不到。</div></div></div>' + rows +
     '<div class="cny-out"><div class="cny-big">' + (cap * N).toLocaleString() + '<small> 點</small></div><div><b>💰 紅利</b><div class="cny-note">每位最多 ' + cap + ' 點，所有遊戲加起來算。光財神爺，天天來的人平均就有 ' + cnyF(god) + ' 點，所以要有上限。</div></div></div>' +
+    c.garden.prizes.filter(function(p){ return p.type === 'ticket' }).map(function(p){
+      return '<div class="cny-out"><div class="cny-big">' + (p.qty === '' || p.qty == null ? '不限' : p.qty + '<small> 個</small>') + '</div><div><b>' + p.ic + ' ' + cnyEsc(p.nm) + '</b><div class="cny-note">過年花園用 ' + p.need + ' 朵花換。</div></div></div>' }).join('') +
     '<div class="cny-out"><div class="cny-big">不限</div><div><b>🏮 小島裝飾</b><div class="cny-note">遊戲裡的東西，不用成本，最常抽到的就是它。</div></div></div>' +
     (over ? '<div class="cny-tip"><b>要注意</b><ul>' + over + '</ul></div>' : '') +
     '<div class="cny-note" style="margin-top:12px">這是往多的算，實際不會每個人都天天來。天宮集滿龍珠換的升級券要看上課次數，沒有算在裡面。</div>');
@@ -104,7 +109,26 @@ function cnyGodHtml(){
     '<div class="cny-note" style="margin-top:12px">「每人最多」和「全部」空白就是不限。送完或拿滿了，會自動改送小島裝飾，不會多送。<span data-live>整個活動每人最多可以抽 ' + n + ' 次。</span></div>');
 }
 function cnyAdd(t){ cnyDraft.god.prizes.push(t === 'bonus' ? { id:'x' + Date.now(), ic:'💰', nm:'紅利 1 點', type:t, v:1, w:1 } : { id:'x' + Date.now(), ic:'🎟️', nm:'新票券', type:t, w:1, per:1, qty:10 }); cnyTouch(); renderCny() }
-function cnyDel(i){ if (confirm('要刪掉「' + cnyDraft.god.prizes[i].nm + '」嗎？')) { cnyDraft.god.prizes.splice(i, 1); cnyTouch(); renderCny() } }
+function cnyDel(i, g){ var l = cnyDraft[g || 'god'].prizes; if (confirm('要刪掉「' + l[i].nm + '」嗎？')) { l.splice(i, 1); cnyTouch(); renderCny() } }
+
+/* ── 過年花園：肥料從哪裡拿、開的花換什麼 ── */
+function cnyGardenHtml(){
+  var g = cnyDraft.garden;
+  return cnyCard('肥料（遊戲裡的道具）', cnyRow('扭蛋', '每扭一次，有 ' + cnyNum('garden.gacha', '扭蛋掉肥料機率', 'max="100"') + ' % 會多送一包') +
+      cnyRow('小遊戲', '過關拿獎時，有 ' + cnyNum('garden.game', '小遊戲掉肥料機率', 'max="100"') + ' % 會多送一包', '跟著小島裝飾一起送，所以每款遊戲一天有機會的次數，跟「燈籠・天宮」那頁的小遊戲次數一樣。填 0 就不送。') +
+      cnyRow('效果', '一包多長 ' + cnyNum('garden.grow', '一包肥料多長幾天', 'max="10"') + ' 天，每盆每天最多用 ' + cnyNum('garden.day', '每盆每天最多幾包', 'max="20"') + ' 包', '施肥之後，黃掉的葉子會馬上變綠。')) +
+    cnyCard('開的花可以換什麼', (g.prizes.length ? '' : '<div class="cny-tip">還沒放禮物，客人現在看不到「換禮物」。按下面加第一個。</div>') + g.prizes.map(function(p, i){
+      var k = 'garden.prizes.' + i + '.', t = p.type === 'ticket';
+      return '<div class="cny-pz"><div class="cny-pz-h"><span>' + p.ic + '</span>' + cnyIn(k + 'nm', p.nm, 'text', '100%', '禮物名稱', 'maxlength="30"') + '</div><div class="cny-line"><label>要 ' + cnyNum(k + 'need', p.nm + ' 要幾朵花', 'max="48"') + ' 朵花</label>' +
+        (t ? '<label>每人最多 ' + cnyNum(k + 'per', p.nm + ' 每人最多幾個') + ' 個</label><label>全部 ' + cnyNum(k + 'qty', p.nm + ' 全部幾個') + ' 個</label><span class="cny-note">已換走 ' + (cnyStock[p.id] || 0) + ' 個</span>'
+           : '<label>送 ' + cnyNum(k + 'v', p.nm + ' 點數', 'max="20"') + ' 點</label>') +
+        '<button class="btn btn-del btn-sm" onclick="cnyDel(' + i + ',\'garden\')">刪除</button></div></div>' }).join('') +
+      '<div class="row" style="margin-top:14px"><button class="btn btn-outline btn-sm" onclick="cnyGAdd(\'ticket\')">＋ 加禮物</button><button class="btn btn-outline btn-sm" onclick="cnyGAdd(\'bonus\')">＋ 加紅利</button></div>' +
+      '<div class="cny-note" style="margin-top:12px">一盆開花那天有 3 朵，之後每天多一朵，最多 12 朵，四盆全開是 48 朵。換掉的花只是扣數字，盆子裡的花不會不見。「每人最多」和「全部」空白就是不限。<br>禮物會變成一張票券，放進會員的票券，客人來店裡再核銷。紅利也算在每人紅利上限裡。</div>') +
+    cnyCard('期限', cnyRow('換禮物到', cnyIn('garden.until', g.until, 'date', '170px', '換禮物期限'), '活動結束後，花園還會開到這天，讓大家慢慢換。') + cnyRow('票券用到', cnyIn('garden.expiry', g.expiry, 'date', '170px', '花園票券期限')));
+}
+function cnyGAdd(t){ cnyDraft.garden.prizes.push(t === 'bonus' ? { id:'g' + Date.now(), ic:'💰', nm:'紅利 1 點', type:t, v:1, need:3 } : { id:'g' + Date.now(), ic:'🎁', nm:'新禮物', type:t, need:12, per:1, qty:10 }); cnyTouch(); renderCny() }
+function cnyName(n){ cnyDraft.name = n; cnyTouch(); renderCny() }
 
 /* ── 燈籠、天宮、遊戲 ── */
 function cnyTownHtml(){
@@ -114,11 +138,11 @@ function cnyTownHtml(){
       cnyRow('每天', '每人最多點 ' + cnyNum('lampDay', '每人每天幾盞') + ' 盞', '盞數是全部人加起來的。有點過燈的人才有獎，一段領一次。紅利填 0 就是送小島裝飾。客人點一下，就把今天的份一次點完。')) +
     cnyCard('貔貅上天宮', cnyRow('誰能玩', '上課當天起 ' + cnyNum('sky.days', '上課當天起幾天') + ' 天，每次預約擲 ' + cnyNum('sky.rolls', '每次預約擲幾次') + ' 次') +
       cnyRow('龍珠', '集滿 ' + cnyNum('sky.balls', '集滿幾顆') + ' 顆換 1 張畫布升級券，每人最多 ' + cnyNum('sky.per', '天宮升級券每人最多') + ' 張', '有來上課才拿得到。目前送出 ' + (cnyStock.skyup || 0) + ' 張。標「未到」的不能玩。')) +
-    cnyCard('過年扭蛋', cnyRow('每天', '每人免費扭 ' + cnyNum('gacha.day', '每天免費扭幾次', 'max="20"') + ' 次，當天線上約課再多 ' + cnyNum('gacha.book', '線上約課多扭幾次', 'max="20"') + ' 次', '只會扭到小島裝飾，不扣紅利。')) +
+    cnyCard('過年扭蛋', cnyRow('每天', '每人免費扭 ' + cnyNum('gacha.day', '每天免費扭幾次', 'max="20"') + ' 次，當天線上約課再多 ' + cnyNum('gacha.book', '線上約課多扭幾次', 'max="20"') + ' 次', '扭到的是小島裝飾，有時多一包肥料（機率在「花園」那頁改），不扣紅利。')) +
     cnyCard('元宵猜燈謎', cnyRow('哪天開始', cnyIn('riddle.from', cnyDraft.riddle.from, 'date', '170px', '燈謎開始日期'), '每天自動換 3 題，跟畫畫有關，不用出題。員工隨時都能先玩。') +
       cnyRow('店裡的題目', cnyIn('riddle.q', cnyDraft.riddle.q, 'text', '100%', '店裡的題目', 'placeholder="例如：吧台上那隻貔貅是什麼顏色？" maxlength="80"') + cnyIn('riddle.a', cnyDraft.riddle.a, 'text', '100%', '答案', 'placeholder="答案。兩種寫法都算對就用 / 隔開，例如：藍色/藍" maxlength="60"'), '答案要來店裡才找得到，客人在手機看不到答案。題目空著就不會出現。') +
       cnyRow('答對送', '紅利 ' + cnyNum('riddle.pts', '店裡題答對送幾點', 'max="20"') + ' 點', '每人整個活動送一次，也算在每人紅利上限裡。填 0 就送小島裝飾。')) +
-    cnyCard('小遊戲和老闆', cnyRow('小遊戲', '每款每天送 ' + cnyNum('gameDay', '每款遊戲每天送幾樣') + ' 樣小島裝飾', '貔貅跳跳路上撿到的紅利（最多 3 點）一天只算第一次，也算在每人紅利上限裡。') + cnyRow('四位老闆', '每位每天送 ' + cnyNum('bossDay', '每位老闆每天送幾樣') + ' 樣小島裝飾'));
+    cnyCard('小遊戲和老闆', cnyRow('小遊戲', '每款每天送 ' + cnyNum('gameDay', '每款遊戲每天送幾樣') + ' 樣小島裝飾', '填 0 就不送。') + cnyRow('貔貅跳跳', '路上撿到的紅利最多給 ' + cnyNum('jumpPts', '貔貅跳跳最多幾點', 'max="20"') + ' 點', '一天只算第一次，也算在每人紅利上限裡。') + cnyRow('四位老闆', '每位每天送 ' + cnyNum('bossDay', '每位老闆每天送幾樣') + ' 樣小島裝飾'));
 }
 
 /* ── 元宵抽免費課 ── */
@@ -161,14 +185,16 @@ async function cnyDrawGo(b, test){
 /* ── 活動設定 ── */
 function cnySetHtml(){
   var c = cnyDraft, days = cnyDays(c.start, c.end);
-  return cnyCard('活動時間', cnyRow('開始', cnyIn('start', c.start, 'date', '170px', '開始日期')) + cnyRow('結束', cnyIn('end', c.end, 'date', '170px', '結束日期'), '<span data-live>' + (days ? '共 ' + days + ' 天' : '<b style="color:var(--red)">結束日要在開始日之後</b>') + '</span>') +
+  return cnyCard('小鎮的名字', '<div class="cny-tabs">' + CNY_NAMES.map(function(n){ return '<button class="store-btn' + (n === c.name ? ' active' : '') + '" aria-pressed="' + (n === c.name) + '" onclick="cnyName(\'' + n + '\')">' + n + '</button>' }).join('') + '</div>' +
+      cnyRow('或自己取', cnyIn('name', c.name, 'text', '100%', '小鎮的名字', 'maxlength="10"'), '最多 10 個字。儲存後，小鎮最上面的大標題和歡迎詞就會換成這個名字。')) +
+    cnyCard('活動時間', cnyRow('開始', cnyIn('start', c.start, 'date', '170px', '開始日期')) + cnyRow('結束', cnyIn('end', c.end, 'date', '170px', '結束日期'), '<span data-live>' + (days ? '共 ' + days + ' 天' : '<b style="color:var(--red)">結束日要在開始日之後</b>') + '</span>') +
       cnyRow('票券用到', cnyIn('expiry', c.expiry, 'date', '170px', '票券期限'), '抽到的券在這天以前要用掉，過期就不能用。')) +
     cnyCard('每人最多拿多少紅利', cnyRow('會員', '每天 ' + cnyNum('pointDay', '會員每天紅利') + ' 點，整個活動 ' + cnyNum('pointCap', '會員整個活動紅利') + ' 點') +
       cnyRow('非會員', '每天 ' + cnyNum('pointDayNew', '非會員每天紅利') + ' 點，整個活動 ' + cnyNum('pointCapNew', '非會員整個活動紅利') + ' 點', '財神爺、燈籠、遊戲全部加起來算。拿滿後改送小島裝飾，客人不會看到「領滿了」。聖誕是會員 50、非會員 25。')) +
     cnyCard('員工測試', '<div class="cny-note" style="margin-bottom:12px">員工玩過年遊戲全部算測試：次數、上限照這裡的設定算，但不會進會員帳，也不會用掉正式的張數。點燈籠測試時一次點 150 盞、不限次數，扭蛋和天宮也不限次數，很快就能看完全部。次數用完想再試，按下面清空。</div><button class="btn btn-outline" onclick="cnyResetTest(this)">清空測試紀錄</button>');
 }
 
-var CNY_TABS = { sum:['會送出多少', cnySumHtml], god:['財神爺', cnyGodHtml], town:['燈籠・天宮', cnyTownHtml], free:['元宵抽課', cnyFreeHtml], set:['活動設定', cnySetHtml] };
+var CNY_TABS = { sum:['會送出多少', cnySumHtml], god:['財神爺', cnyGodHtml], town:['燈籠・天宮', cnyTownHtml], garden:['花園', cnyGardenHtml], free:['元宵抽課', cnyFreeHtml], set:['活動設定', cnySetHtml] };
 function cnyGo(t){ cnyTab = t; renderCny() }
 function cnyMsg(s, bad){ var m = document.getElementById('cny-msg'); if (m) { m.textContent = s; m.style.color = bad ? 'var(--red)' : '' } }
 function cnyTouch(){ cnyDirty = true }
@@ -181,6 +207,7 @@ function cnyLive(){
 function cnyUse(cfg){
   var d = JSON.parse(JSON.stringify(CNY_DEFAULT));
   cnyMeta = cfg; cnyDraft = cfg ? Object.assign(d, JSON.parse(JSON.stringify(cfg))) : d;
+  cnyDraft.garden.prizes = cnyDraft.garden.prizes || [];
   if (cfg) cnyDraft.god.prizes = cnyDraft.god.prizes || [];   /* 獎品全刪掉時，資料庫不會留空清單 */
   cnyDirty = false;
 }
