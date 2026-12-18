@@ -2,7 +2,7 @@
    🎲 餐敘遊戲（2026-12-17，「坐下，聊花」起用）：活動卡片「🎲 餐敘遊戲」進來。
    全部在客人自己手機上玩：第一關・開場（認識教室問答，每題可設分數）、第二關・中場（疊花比高，畫的形狀就是接花的身體）。
    這裡設兩關的時間（活動當天，時間到自動打開，存 events/partyplan/{活動id}）、編題目（events/quiz/{活動id}）、拿客人連結／QR、開成績大螢幕、看結果。
-   客人連結 = otto2-notify /party/p/{活動id}，輸入報名手機號碼對名單；試玩 /party/p/{活動id}-try 兩關直接打開、不記成績。
+   客人連結 = otto2-notify /party/p/{活動id}，直接打名字加入（12-18 起不用輸入電話）；試玩 /party/p/{活動id}-try 兩關直接打開、不記成績。
    成績 events/game/{活動id}/board（全名＋電話）。程式在 otto2-notify party.js；活動進行中不要部署 otto2-notify（成績會接回來，但畫的角色會不見）。
    ══════════════════════════════════════════════════════════ */
 var pgEv = null, pgData = null, pgQs = null, pgDirty = false, pgMsg = '', pgPlanMsg = '';
@@ -26,7 +26,7 @@ function pgHtml(){
     '<button class="btn btn-outline btn-sm" onclick="pgBack()">← 活動公告</button><span>🎲 餐敘遊戲・' + E(e.title) + '</span></div>';
   if (!pgData) return h + '<div class="empty">載入中…</div></div>';
   var link = AUTH_API + '/party/p/' + e.id;
-  h += '<div class="muted" style="font-size:var(--fs-sm);line-height:1.8;margin-bottom:12px">全部在客人自己的手機上玩，不用主持人按。把下面的連結或 QR 給客人（LINE 群、桌卡都可以），他們輸入報名的手機號碼就加入；攜伴、貴賓對不到就自己打名字。' +
+  h += '<div class="muted" style="font-size:var(--fs-sm);line-height:1.8;margin-bottom:12px">全部在客人自己的手機上玩，不用主持人按。把下面的連結或 QR 給客人（LINE 群、桌卡都可以），他們打上自己的名字就能加入。' +
     '兩關到了下面設的時間會自動打開。最後要公布時再按「📺 成績大螢幕」投影。</div>' +
     '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">' +
     '<img src="' + AUTH_API + '/party/qr.svg?u=' + encodeURIComponent(link) + '" alt="客人加入的 QR code" style="width:150px;height:150px;border:1px solid var(--border);border-radius:10px;padding:6px;background:#fff">' +
@@ -37,6 +37,7 @@ function pgHtml(){
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px">' +
     '<button class="btn btn-outline" onclick="window.open(\'' + link + '-try\')">🧪 先試玩看看（兩關直接打開、不記成績）</button>' +
     '<button class="btn btn-gold" onclick="pgScreen()">📺 成績大螢幕</button>' +
+    '<button class="btn btn-outline" onclick="pgScreen(1)">🧪 試玩房大螢幕</button>' +
     '<button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="pgOpen(pgEv.id)">↻ 重新讀取</button></div></div>';
   var pl = pgData.plan || {}, dr = pgData.planDraft || pl, tin = 'padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-md,16px);font-family:inherit';
   var lvRow = function(n, when, name, f, v){
@@ -124,10 +125,10 @@ function pgCopy(){
   if (navigator.clipboard) navigator.clipboard.writeText(link).then(ok, bad); else bad();
 }
 /* 先開空白分頁再填網址：等伺服器回來才開，手機瀏覽器會當成彈窗擋掉 */
-async function pgScreen(){
+async function pgScreen(test){
   var w = window.open('', '_blank');
   try {
-    var j = await staffApi('/staff/party/open', { id: pgEv.id });
+    var j = await staffApi('/staff/party/open', test ? { id: pgEv.id, test: 1 } : { id: pgEv.id });
     var u = AUTH_API + '/party/host#c=' + encodeURIComponent(j.code) + '&k=' + encodeURIComponent(j.host);
     if (w) w.location.href = u; else location.href = u;
   } catch(e) { if (w) w.close(); alert('開不了成績大螢幕：' + e.message) }
