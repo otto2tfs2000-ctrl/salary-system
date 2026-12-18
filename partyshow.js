@@ -9,7 +9,7 @@
    ══════════════════════════════════════════════════════════ */
 var PS_SHOWS = {
   /* 坐下，聊花（2026-12-19）。'board' = 成績大螢幕；'video' = YouTube 循環播放（開場等候、用餐中；第 1、14 張投影片換成影片；第 11 張是萬神殿） */
-  evmv3x0tr3: { n: 19, ver: '20261218f', steps: ['video',2,3,4,5,6,7,8,9,10,11,12,'board',13,'video',15,16,'board',17,18,19] }
+  evmv3x0tr3: { n: 19, ver: '20261218g', steps: ['video',2,3,4,5,6,7,8,9,10,11,12,'board',13,'video',15,16,'board',17,18,19] }
 };
 var ps = null;
 function psHas(id){ return !!PS_SHOWS[id] }
