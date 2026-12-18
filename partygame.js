@@ -37,7 +37,6 @@ function pgHtml(){
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px">' +
     '<button class="btn btn-outline" onclick="window.open(\'' + link + '-try\')">🧪 先試玩看看（兩關直接打開、不記成績）</button>' +
     '<button class="btn btn-gold" onclick="pgScreen()">📺 成績大螢幕</button>' +
-    '<button class="btn btn-outline" onclick="pgScreen(1)">🧪 試玩房大螢幕</button>' +
     '<button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="pgOpen(pgEv.id)">↻ 重新讀取</button></div></div>';
   var pl = pgData.plan || {}, dr = pgData.planDraft || pl, tin = 'padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-md,16px);font-family:inherit';
   var lvRow = function(n, when, name, f, v){
@@ -45,8 +44,12 @@ function pgHtml(){
       '<b style="min-width:120px">第' + n + '關・' + when + '</b><span style="flex:1;min-width:110px">' + name + '</span>' +
       '<label style="display:flex;align-items:center;gap:6px">幾點開始 <input type="time" id="pg-' + f + '" value="' + E(v || '') + '" oninput="pgPlanDirty()" style="' + tin + '"></label></div>';
   };
+  var dd = dr.d || e.date || '', moved = e.date && dd && dd !== e.date;
   h += '<div class="card"><div class="card-title">🕐 今晚流程</div>' +
-    '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:4px">只填幾點幾分就好，日期就是活動那天（' + E(e.date || '活動日期') + '）。時間到客人手機上那一關會<b>自動打開</b>，打開後誰都可以玩，不會關。還沒到的時候，客人看得到「幾點打開」。</div>' +
+    '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:4px">時間到客人手機上那一關會<b>自動打開</b>，打開後誰都可以玩。還沒到的時候，客人看得到「幾點打開」。日期平常就是活動那天（' + E(e.date || '活動日期') + '）；想先完整彩排，就把日期改成今天、時間改成幾分鐘後。</div>' +
+    '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0"><b style="min-width:120px">哪一天開</b>' +
+    '<input type="date" id="pg-d" value="' + E(dd) + '" oninput="pgPlanDirty()" style="' + tin + '"></div>' +
+    (moved ? '<div style="background:#FFF1E6;border:1px solid #E8A87C;border-radius:8px;padding:10px 12px;font-size:var(--fs-sm);line-height:1.7;margin-bottom:6px"><b>⚠ 現在是彩排設定（' + E(dd) + '）。</b>彩排完要做兩件事：<br>① 日期改回 ' + E(e.date) + '、時間改回正式的，按「儲存時間」<br>② 拉到最下面按「清空成績重來」，不然彩排的成績會留到正式那天</div>' : '') +
     lvRow('一', '開場', '認識教室問答', 't1', dr.t1) + lvRow('二', '中場', '疊花比高', 't2', dr.t2) +
     '<div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="btn btn-gold" id="pg-plan-save" onclick="pgPlanSave()">儲存時間</button>' +
     '<span id="pg-plan-msg" style="font-size:var(--fs-sm)">' + E(pgPlanMsg) + '</span></div></div>';
@@ -63,14 +66,15 @@ function pgHtml(){
     '畫好按「開始玩」就直接開始：<b>先試玩 12 秒（不算分）</b>，接著自動進入正式局 30 秒。手指按住畫面左右滑就能移動。小人砸下來會把附近的花炸飛。<br>每人最多 2 局（第二局可以不玩），算每一局<b>疊到最高的高度</b>、取最好的那一局，一個人大約 1 分鐘玩完。前三名記在下面的遊戲結果。這一關不用設定。</div></div>';
   return h + pgResultHtml();
 }
-function pgPlanDirty(){ pgData.planDraft = { t1: document.getElementById('pg-t1').value, t2: document.getElementById('pg-t2').value }; pgPlanMsg = '還沒儲存'; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = pgPlanMsg }
+function pgPlanDirty(){ pgData.planDraft = { d: document.getElementById('pg-d').value, t1: document.getElementById('pg-t1').value, t2: document.getElementById('pg-t2').value }; pgPlanMsg = '還沒儲存'; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = pgPlanMsg }
 async function pgPlanSave(){
-  var t1 = document.getElementById('pg-t1').value, t2 = document.getElementById('pg-t2').value;
+  var t1 = document.getElementById('pg-t1').value, t2 = document.getElementById('pg-t2').value, d = document.getElementById('pg-d').value;
+  if (d === pgEv.date) d = '';
   var msg = function(t){ pgPlanMsg = t; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = t };
   if (t1 && t2 && t2 <= t1) return msg('第二關（中場）的時間要比第一關晚');
   var b = document.getElementById('pg-plan-save'); b.disabled = true; msg('儲存中…');
   try {
-    var j = await staffApi('/staff/party/plan/save', { id: pgEv.id, t1: t1, t2: t2 });
+    var j = await staffApi('/staff/party/plan/save', { id: pgEv.id, d: d, t1: t1, t2: t2 });
     pgData.plan = j.plan; pgData.planDraft = null; pgPlanMsg = '✅ 存好了，客人手機半分鐘內會更新'; pgRedraw();
   } catch(e) { msg('❌ 沒存成功：' + e.message) }
   b = document.getElementById('pg-plan-save'); if (b) b.disabled = false;
@@ -125,10 +129,10 @@ function pgCopy(){
   if (navigator.clipboard) navigator.clipboard.writeText(link).then(ok, bad); else bad();
 }
 /* 先開空白分頁再填網址：等伺服器回來才開，手機瀏覽器會當成彈窗擋掉 */
-async function pgScreen(test){
+async function pgScreen(){
   var w = window.open('', '_blank');
   try {
-    var j = await staffApi('/staff/party/open', test ? { id: pgEv.id, test: 1 } : { id: pgEv.id });
+    var j = await staffApi('/staff/party/open', { id: pgEv.id });
     var u = AUTH_API + '/party/host#c=' + encodeURIComponent(j.code) + '&k=' + encodeURIComponent(j.host);
     if (w) w.location.href = u; else location.href = u;
   } catch(e) { if (w) w.close(); alert('開不了成績大螢幕：' + e.message) }
