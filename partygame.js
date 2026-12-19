@@ -65,7 +65,7 @@ function pgHtml(){
   h += '<div class="card"><div class="card-title">第二關・中場：疊花比高' + (pl.t2 ? '・' + E(pl.t2) + ' 開始' : '') + '</div>' +
     '<div style="font-size:var(--fs-sm);line-height:1.9">時間到自動打開。每個人先在手機上畫一個角色：<b>畫的線就是身體</b>，花會真的掉在線上，畫盆子、U 形接得比較多；角色有慣性，急停花會滑出去。<br>' +
     '畫好按「開始玩」就直接開始：<b>先試玩 12 秒（不算分）</b>，接著自動進入正式局 30 秒。手指按住畫面左右滑就能移動。小人砸下來會把附近的花炸飛。<br>每人最多 2 局（第二局可以不玩），算每一局<b>疊到最高的高度</b>、取最好的那一局，一個人大約 1 分鐘玩完。得獎人數在上面「今晚流程」設定，名次記在下面的遊戲結果。這一關不用設定。</div></div>';
-  return h + pgResultHtml();
+  return h + pgSurveyHtml() + pgResultHtml();
 }
 function pgPlanDirty(){ pgData.planDraft = { d: document.getElementById('pg-d').value, t1: document.getElementById('pg-t1').value, t2: document.getElementById('pg-t2').value, w1: +document.getElementById('pg-w1').value, w2: +document.getElementById('pg-w2').value }; pgPlanMsg = '還沒儲存'; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = pgPlanMsg }
 async function pgPlanSave(){
@@ -139,9 +139,39 @@ async function pgScreen(){
   } catch(e) { if (w) w.close(); alert('開不了成績大螢幕：' + e.message) }
 }
 async function pgReset(){
-  if (!confirm('清掉所有人的成績重來？（舊的成績會另外備份，不會真的刪掉）')) return;
+  if (!confirm('清掉所有人的成績和問卷重來？（舊的會另外備份，不會真的刪掉）')) return;
   if (!confirm('再確認一次：活動當天正式玩過之後不要按。確定清空？')) return;
   try { await staffApi('/staff/party/reset', { id: pgEv.id }); pgOpen(pgEv.id) } catch(e) { alert('清不掉：' + e.message) }
+}
+/* ── 今晚的問卷（客人在遊戲頁最下面「📝 今晚的感想」填的） ── */
+var PG_NEXT = { call: '想，請跟我聯絡', self: '想，我自己約', maybe: '先看看', no: '暫時不用' }, PG_MOOD = ['', '😞 不太好', '😐 普通', '🙂 不錯', '😊 很好', '🤩 超棒'];
+function pgSurveyList(){ return Object.values(pgData.survey || {}).filter(function(x){ return x && x.mood }).sort(function(a, b){ return String(a.at).localeCompare(String(b.at)) }) }
+function pgSurveyHtml(){
+  var E = gcEsc, L = pgSurveyList(), n = L.length;
+  var h = '<div class="card"><div class="card-title">📝 今晚的問卷（' + n + ' 份）</div>';
+  if (!n) return h + '<div class="muted" style="font-size:var(--fs-sm);line-height:1.8">客人打開遊戲頁，最下面有「📝 今晚的感想」，填完會出現在這裡（試玩房填的不會記）。結束前在台上提醒大家填就好。按上面「↻ 重新讀取」看最新的。</div></div>';
+  var cnt = function(k){ var m = {}; L.forEach(function(x){ (x[k] || []).forEach(function(v){ m[v] = (m[v] || 0) + 1 }) }); return Object.keys(m).map(function(v){ return [v, m[v]] }).sort(function(a, b){ return b[1] - a[1] }) };
+  var bars = function(t, list){
+    if (!list.length) return '';
+    var mx = list[0][1];
+    return '<div style="margin-bottom:14px"><b>' + t + '</b>' + list.map(function(r){ return '<div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:var(--fs-sm)"><span style="width:190px;flex:none">' + E(r[0]) + '</span><span style="flex:1;background:#f1ece2;border-radius:6px;height:14px;overflow:hidden"><i style="display:block;height:100%;width:' + Math.round(r[1] / mx * 100) + '%;background:#2F6F75"></i></span><b style="width:44px;text-align:right">' + r[1] + '</b></div>' }).join('') + '</div>';
+  };
+  var avg = L.reduce(function(t, x){ return t + (+x.mood || 0) }, 0) / n, moods = [5, 4, 3, 2, 1].map(function(m){ return [PG_MOOD[m], L.filter(function(x){ return +x.mood === m }).length] }).filter(function(r){ return r[1] });
+  var nx = ['call', 'self', 'maybe', 'no'].map(function(k){ return [PG_NEXT[k], L.filter(function(x){ return x.next === k }).length] }).filter(function(r){ return r[1] });
+  var call = L.filter(function(x){ return x.next === 'call' || x.next === 'self' }), says = L.filter(function(x){ return x.say });
+  h += '<div style="font-size:var(--fs-lg,20px);font-weight:700;margin-bottom:12px">整體感覺平均 ' + avg.toFixed(1) + ' / 5</div>' +
+    bars('整體感覺', moods) + bars('最喜歡的時刻', cnt('like')) + bars('明年想一起做', cnt('want')) + bars('接下來想來上課嗎', nx) + bars('方便的時段', cnt('when'));
+  if (call.length) h += '<div style="margin-bottom:14px"><b>想上課的人（' + call.length + '）</b><div class="muted" style="font-size:var(--fs-xs)">「請跟我聯絡」的排前面，業務可以直接照這張打電話</div><table style="width:100%;border-collapse:collapse;font-size:var(--fs-sm);margin-top:6px">' +
+    call.sort(function(a, b){ return (a.next === 'call' ? 0 : 1) - (b.next === 'call' ? 0 : 1) }).map(function(x){ return '<tr style="border-top:1px solid var(--line,#eee);' + (x.next === 'call' ? 'background:#fbf6e8' : '') + '"><td style="padding:5px">' + E(x.name) + '</td><td style="padding:5px">' + E(x.phone || '') + '</td><td style="padding:5px">' + E(PG_NEXT[x.next]) + '</td><td style="padding:5px">' + E((x.when || []).join('、')) + '</td><td style="padding:5px">' + E((x.want || []).join('、')) + '</td></tr>' }).join('') + '</table></div>';
+  if (says.length) h += '<div style="margin-bottom:14px"><b>想對我們說的話（' + says.length + '）</b>' + says.map(function(x){ return '<div style="border-left:3px solid #2F6F75;padding:4px 10px;margin-top:8px;font-size:var(--fs-sm);line-height:1.7;white-space:pre-wrap">' + E(x.say) + '<div class="muted" style="font-size:var(--fs-xs)">— ' + E(x.name) + '</div></div>' }).join('') + '</div>';
+  return h + '<button class="btn btn-outline" onclick="pgSurveyCsv()">⬇ 下載問卷（Excel 打得開）</button></div>';
+}
+function pgSurveyCsv(){
+  var q = function(v){ return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"' };
+  var rows = [['填寫時間', '名字', '整體感覺(1-5)', '最喜歡的時刻', '明年想一起做', '想來上課嗎', '方便的時段', '電話', '想說的話']].concat(pgSurveyList().map(function(x){
+    return [new Date(x.at).toLocaleString('zh-TW', { hour12: false }), x.name, x.mood, (x.like || []).join('、'), (x.want || []).join('、'), PG_NEXT[x.next] || '', (x.when || []).join('、'), x.phone || '', x.say || ''] }));
+  var blob = new Blob(['\ufeff' + rows.map(function(r){ return r.map(q).join(',') }).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = ((pgEv && pgEv.title) || '餐敘') + '-問卷.csv'; document.body.appendChild(a); a.click(); a.remove();
 }
 function pgResultHtml(){
   var E = gcEsc, ps = pgData.live || Object.values((pgData.board && pgData.board.players) || {});
@@ -161,5 +191,5 @@ function pgResultHtml(){
     tbl('第一關・認識教室問答', q, +((pgData.plan || {}).w1) || 2, '分數', function(p){ return p.score + ' 分・對 ' + p.right + ' 題' + (p.qdone ? '' : ' <span class="muted">（作答中）</span>') }, '還沒有人作答。') +
     tbl('第二關・疊花比高', st, +((pgData.plan || {}).w2) || 3, '最高', function(p){ return (+p.best || 0).toFixed(2) + ' m <span class="muted">(' + p.tries + ' 局)</span>' }, '還沒有人玩。') +
     '<div class="muted" style="font-size:var(--fs-xs)">問答同分時，答對那幾題花的時間少的排前面。成績大螢幕和客人手機上名字中間會變〇（邱〇洲），這裡才看得到全名和電話。</div>' +
-    '<div style="margin-top:12px"><button class="btn btn-del btn-sm" onclick="pgReset()">清空成績重來</button></div></div>';
+    '<div style="margin-top:12px"><button class="btn btn-del btn-sm" onclick="pgReset()">清空成績重來</button> <span class="muted" style="font-size:var(--fs-xs)">問卷也會一起清掉</span></div></div>';
 }
