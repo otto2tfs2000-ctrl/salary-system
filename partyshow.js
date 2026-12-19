@@ -76,14 +76,54 @@ function psYtEmbed(u){
   if (vid) return 'https://www.youtube.com/embed/' + vid + '?playlist=' + vid + '&' + q;
   return '';
 }
+var psYtApi = null, psYtTok = 0;
+function psYtList(u){ return (/[?&]list=([A-Za-z0-9_-]+)/.exec(String(u || '')) || [])[1] || '' }
+function psYtLoad(){
+  if (window.YT && YT.Player) return Promise.resolve(true);
+  if (psYtApi) return psYtApi;
+  psYtApi = new Promise(function(res){
+    var done = false, prev = window.onYouTubeIframeAPIReady;
+    function fin(ok){ if (done) return; done = true; if (!ok) psYtApi = null; res(ok) }
+    window.onYouTubeIframeAPIReady = function(){ if (prev) try { prev() } catch (e) {} fin(true) };
+    var sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api';
+    sc.onerror = function(){ fin(false) }; document.head.appendChild(sc);
+    setTimeout(function(){ fin(!!(window.YT && YT.Player)) }, 5000);
+  });
+  return psYtApi;
+}
+function psYtFrame(box, src){
+  box.innerHTML = '<iframe src="' + gcEsc(src) + '" title="影片" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen style="border:0;width:100%;height:100%"></iframe>';
+}
+/* 播放清單：用 YouTube 的播放器打開「隨機播放」，再從隨機一部開始；載不到播放器就照原本順序播 */
+function psYtShuffle(p, tries){
+  var list = null; try { list = p.getPlaylist() } catch (e) {}
+  if ((!list || !list.length) && tries < 12) return setTimeout(function(){ psYtShuffle(p, tries + 1) }, 500);
+  try {
+    p.setLoop(true); p.setShuffle(true);
+    var n = list ? list.length : 0;
+    if (n > 1) p.playVideoAt(Math.floor(Math.random() * n)); else p.playVideo();
+  } catch (e) {}
+}
 function psVideo(on){
   var box = document.getElementById('ps-video');
-  if (!on){ if (box.innerHTML) box.innerHTML = ''; box.style.display = 'none'; return }
+  if (!on){ psYtTok++; if (box.innerHTML) box.innerHTML = ''; box.style.display = 'none'; return }
   box.style.display = '';
-  var src = psYtEmbed(localStorage.getItem(psYtKey()));
+  var raw = localStorage.getItem(psYtKey()), src = psYtEmbed(raw);
   if (!src) return psYtAsk();
-  if (box.querySelector('iframe')) return;
-  box.innerHTML = '<iframe src="' + gcEsc(src) + '" title="影片" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen style="border:0;width:100%;height:100%"></iframe>';
+  if (box.querySelector('iframe') || box.querySelector('#ps-ytp')) return;
+  var list = psYtList(raw);
+  if (!list) return psYtFrame(box, src);
+  var tok = ++psYtTok;
+  box.innerHTML = '<div id="ps-ytp" style="width:100%;height:100%"></div>';
+  psYtLoad().then(function(ok){
+    if (tok !== psYtTok || !box.querySelector('#ps-ytp')) return;
+    if (!ok) return psYtFrame(box, src);
+    try {
+      new YT.Player('ps-ytp', { width: '100%', height: '100%',
+        playerVars: { listType: 'playlist', list: list, autoplay: 1, loop: 1, rel: 0, playsinline: 1, modestbranding: 1 },
+        events: { onReady: function(e){ psYtShuffle(e.target, 0) } } });
+    } catch (e) { psYtFrame(box, src) }
+  });
 }
 function psYtAsk(){
   var box = document.getElementById('ps-video'); if (!box) return;
