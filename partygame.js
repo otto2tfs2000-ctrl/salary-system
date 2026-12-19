@@ -192,7 +192,10 @@ function pgSvEditHtml(){
       '<input value="' + E(q.sub || '') + '" maxlength="30" placeholder="小字說明（可以空著，例如：可以複選）" oninput="pgSvSet(' + i + ',\'sub\',this.value)" style="width:100%;max-width:520px;display:block;margin-bottom:6px;' + inp + '">';
     if (q.type === 'next') h += '<div class="muted" style="font-size:var(--fs-xs);margin:4px 0">四個選項的順序固定：第 1 個＝請我們聯絡（會出現在「想上課的人」名單、問電話）、第 2 個＝自己約、第 3 個＝先看看、第 4 個＝不用。只改字就好。</div>' +
       q.o.map(function(o, k){ return '<input value="' + E(o) + '" maxlength="30" oninput="pgSvOpt(' + i + ',' + k + ',this.value)" style="width:100%;max-width:360px;display:block;margin-bottom:4px;' + inp + '">' }).join('');
-    else if (q.o) h += '<textarea rows="' + Math.max(3, q.o.length + 1) + '" placeholder="選項，一行一個" oninput="pgSvSet(' + i + ',\'o\',this.value)" style="width:100%;max-width:520px;display:block;line-height:1.7;' + inp + '">' + E(q.o.join('\n')) + '</textarea>';
+    else if (q.o) h += '<div style="font-size:var(--fs-sm);margin:8px 0 4px"><b>選項</b>：每一格就是客人手機上的一顆按鈕，' + (q.type === 'multi' || q.type === 'when' ? '客人可以<b>點好幾顆</b>' : '客人<b>只能點一顆</b>') + '</div>' +
+      q.o.map(function(o, k){ return '<div style="display:flex;gap:6px;align-items:center;margin-bottom:4px;max-width:420px"><span class="muted" style="width:22px;font-size:var(--fs-xs)">' + (k + 1) + '</span><input value="' + E(o) + '" maxlength="30" placeholder="按鈕上的字" oninput="pgSvOpt(' + i + ',' + k + ',this.value)" style="flex:1;' + inp + '"><button class="btn btn-del btn-sm" title="刪掉這個選項" onclick="pgSvOptDel(' + i + ',' + k + ')">×</button></div>' }).join('') +
+      '<button class="btn btn-outline btn-sm" style="margin:2px 0 0 28px" onclick="pgSvOptAdd(' + i + ')">＋ 加一個選項</button>' +
+      '<div class="muted" style="font-size:var(--fs-xs);margin:10px 0 4px">客人看到的樣子：</div><div id="pg-sv-pv' + i + '" style="display:flex;flex-wrap:wrap;gap:6px">' + pgSvPv(q) + '</div>';
     h += '</div>';
   });
   h += '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-outline" onclick="pgSvAdd(\'multi\')">＋ 複選題</button><button class="btn btn-outline" onclick="pgSvAdd(\'one\')">＋ 單選題</button><button class="btn btn-outline" onclick="pgSvAdd(\'text\')">＋ 簡答題</button>' +
@@ -204,7 +207,10 @@ function pgSvEditHtml(){
 }
 function pgSvMark(){ pgSvDirty = true; pgSvMsg = ''; var m = document.getElementById('pg-sv-msg'); if (m) m.textContent = '還沒儲存' }
 function pgSvSet(i, f, v){ pgSv[i][f] = f === 'o' ? v.split('\n').map(function(x){ return x.trim() }).filter(Boolean) : v; pgSvMark() }
-function pgSvOpt(i, k, v){ pgSv[i].o[k] = v; pgSvMark() }
+function pgSvOpt(i, k, v){ pgSv[i].o[k] = v; pgSvMark() ; if (pgSv[i].type !== 'next') { var e = document.getElementById('pg-sv-pv' + i); if (e) e.innerHTML = pgSvPv(pgSv[i]) } }
+function pgSvPv(q){ var o = q.o.filter(function(x){ return String(x).trim() }); return o.length ? o.map(function(x){ return '<span style="padding:7px 14px;border:1.5px solid #EBC9D4;border-radius:999px;background:#fff;color:#7a3550;font-size:var(--fs-sm)">' + gcEsc(x) + '</span>' }).join('') : '<span class="muted" style="font-size:var(--fs-xs)">（還沒有選項）</span>' }
+function pgSvOptAdd(i){ if (pgSv[i].o.length >= 12) return alert('最多 12 個選項'); pgSv[i].o.push(''); pgSvMark(); pgRedraw() }
+function pgSvOptDel(i, k){ pgSv[i].o.splice(k, 1); pgSvMark(); pgRedraw() }
 function pgSvMove(i, d){ var j = i + d, t = pgSv[i]; pgSv[i] = pgSv[j]; pgSv[j] = t; pgSvMark(); pgRedraw() }
 function pgSvDel(i){
   var q = pgSv[i];
@@ -222,7 +228,7 @@ function pgSvAdd(type){
 async function pgSvSave(){
   var msg = function(t){ pgSvMsg = t; var m = document.getElementById('pg-sv-msg'); if (m) m.textContent = t };
   var b = document.getElementById('pg-sv-save'); b.disabled = true; msg('儲存中…');
-  try { var j = await staffApi('/staff/party/survey/save', { id: pgEv.id, survey: pgSv }); pgData.surveyQ = j.surveyQ; pgSv = null; pgSvDirty = false; pgSvMsg = '✅ 存好了，客人重新整理遊戲頁就會看到'; pgRedraw() }
+  try { pgSv.forEach(function(q){ if (q.o && q.type !== 'next') q.o = q.o.map(function(x){ return String(x).trim() }).filter(Boolean) }); var j = await staffApi('/staff/party/survey/save', { id: pgEv.id, survey: pgSv }); pgData.surveyQ = j.surveyQ; pgSv = null; pgSvDirty = false; pgSvMsg = '✅ 存好了，客人重新整理遊戲頁就會看到'; pgRedraw() }
   catch(e) { msg('❌ 沒存成功：' + e.message) }
   b = document.getElementById('pg-sv-save'); if (b) b.disabled = false;
 }
