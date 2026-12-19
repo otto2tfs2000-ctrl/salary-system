@@ -50,11 +50,14 @@ function pgHtml(){
     '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:4px">時間到客人手機上那一關會<b>自動打開</b>，打開後誰都可以玩。還沒到的時候，客人看得到「幾點打開」。日期平常就是活動那天（' + E(e.date || '活動日期') + '）；想先完整彩排，就把日期改成今天、時間改成幾分鐘後。</div>' +
     '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0"><b style="min-width:120px">哪一天開</b>' +
     '<input type="date" id="pg-d" value="' + E(dd) + '" oninput="pgPlanDirty()" style="' + tin + '"></div>' +
-    (moved ? '<div style="background:#FFF1E6;border:1px solid #E8A87C;border-radius:8px;padding:10px 12px;font-size:var(--fs-sm);line-height:1.7;margin-bottom:6px"><b>⚠ 現在是彩排設定（' + E(dd) + '）。</b>彩排完要做兩件事：<br>① 日期改回 ' + E(e.date) + '、時間改回正式的，按「儲存時間和得獎人數」<br>② 拉到最下面按「清空成績重來」，不然彩排的成績會留到正式那天</div>' : '') +
+    (moved ? '<div style="background:#FFF1E6;border:1px solid #E8A87C;border-radius:8px;padding:10px 12px;font-size:var(--fs-sm);line-height:1.7;margin-bottom:6px"><b>⚠ 現在是彩排設定（' + E(dd) + '）。</b>彩排完要做兩件事：<br>① 日期改回 ' + E(e.date) + '、時間改回正式的，按「儲存今晚流程」<br>② 拉到最下面按「清空成績重來」，不然彩排的成績會留到正式那天</div>' : '') +
     lvRow('一', '開場', '認識教室問答', 't1', dr.t1, 'w1', +dr.w1 || 2) + lvRow('二', '中場', '疊花比高', 't2', dr.t2, 'w2', +dr.w2 || 3) +
     '<label style="display:flex;align-items:flex-start;gap:10px;padding:12px;margin-top:6px;border-radius:8px;cursor:pointer;' + (dr.off ? 'background:#FFF1E6;border:1px solid #E8A87C' : 'background:var(--bg2,#f7f4ee)') + '"><input type="checkbox" id="pg-off"' + (dr.off ? ' checked' : '') + ' onchange="pgPlanDirty()" style="width:20px;height:20px;margin-top:2px">' +
     '<span><b>遊戲結束，客人頁面只留問卷</b><br><span class="muted" style="font-size:var(--fs-sm)">勾起來按儲存：客人手機上的第一關、第二關會收起來，只剩「📝 今晚的感想」。成績都還在，成績大螢幕照常能看。取消勾選就恢復。</span></span></label>' +
-    '<div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="btn btn-gold" id="pg-plan-save" onclick="pgPlanSave()">儲存時間和得獎人數</button>' +
+    '<div style="padding:12px 0 4px;border-top:1px solid var(--line,#eee);margin-top:10px"><b>📷 今晚的照片連結</b><div class="muted" style="font-size:var(--fs-sm);margin:4px 0 8px;line-height:1.7">照片先傳到 Google 相簿（建立共享相簿 → 分享 → 複製連結）或 Google 雲端硬碟資料夾（共用 →「知道連結的任何人」可檢視），把連結貼在這裡按儲存。客人遊戲頁就會多一個「📷 今晚的照片」按鈕，點進去可以看、可以下載。空著就不會出現。</div>' +
+    '<input id="pg-photos" type="url" value="' + E(dr.photos || '') + '" placeholder="https://photos.app.goo.gl/…" oninput="pgPlanDirty()" style="width:100%;max-width:560px;' + tin + '">' +
+    (pl.photos ? '<div style="margin-top:6px;font-size:var(--fs-sm)">目前的連結：<a href="' + E(pl.photos) + '" target="_blank" rel="noopener" style="word-break:break-all">' + E(pl.photos) + '</a></div>' : '') + '</div>' +
+    '<div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="btn btn-gold" id="pg-plan-save" onclick="pgPlanSave()">儲存今晚流程</button>' +
     '<span id="pg-plan-msg" style="font-size:var(--fs-sm)">' + E(pgPlanMsg) + '</span></div></div>';
   h += '<div class="card"><div class="card-title">第一關・開場：認識教室問答（' + pgQs.length + ' 題）' + (pl.t1 ? '・' + E(pl.t1) + ' 開始' : '') + '</div>' +
     '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:10px">每題 2～4 個選項，點左邊的字母選正確答案（變綠色）。難的題目分數給高一點（例如 20、30 分），大家都答對時才分得出名次。存好後半分鐘內客人那邊就換成新題目（已經有人開始作答就不會換，避免答到一半題目變了）。' +
@@ -86,15 +89,15 @@ function pgFold(h){
 }
 function pgFoldT(el){ var c = el.parentNode, k = c.getAttribute('data-fk'), f = pgFoldSet(); c.classList.toggle('pg-fold'); if (c.classList.contains('pg-fold')) f[k] = 1; else delete f[k]; localStorage.setItem('pg-fold', JSON.stringify(f)) }
 function pgFoldAll(on){ var f = {}; document.querySelectorAll('.card[data-fk]').forEach(function(c){ c.classList.toggle('pg-fold', !!on); if (on) f[c.getAttribute('data-fk')] = 1 }); localStorage.setItem('pg-fold', JSON.stringify(f)) }
-function pgPlanDirty(){ pgData.planDraft = { d: document.getElementById('pg-d').value, t1: document.getElementById('pg-t1').value, t2: document.getElementById('pg-t2').value, w1: +document.getElementById('pg-w1').value, w2: +document.getElementById('pg-w2').value, off: document.getElementById('pg-off').checked }; pgPlanMsg = '還沒儲存'; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = pgPlanMsg }
+function pgPlanDirty(){ pgData.planDraft = { d: document.getElementById('pg-d').value, t1: document.getElementById('pg-t1').value, t2: document.getElementById('pg-t2').value, w1: +document.getElementById('pg-w1').value, w2: +document.getElementById('pg-w2').value, off: document.getElementById('pg-off').checked, photos: document.getElementById('pg-photos').value.trim() }; pgPlanMsg = '還沒儲存'; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = pgPlanMsg }
 async function pgPlanSave(){
-  var t1 = document.getElementById('pg-t1').value, t2 = document.getElementById('pg-t2').value, d = document.getElementById('pg-d').value, w1 = +document.getElementById('pg-w1').value, w2 = +document.getElementById('pg-w2').value, off = document.getElementById('pg-off').checked;
+  var t1 = document.getElementById('pg-t1').value, t2 = document.getElementById('pg-t2').value, d = document.getElementById('pg-d').value, w1 = +document.getElementById('pg-w1').value, w2 = +document.getElementById('pg-w2').value, off = document.getElementById('pg-off').checked, photos = document.getElementById('pg-photos').value.trim();
   if (d === pgEv.date) d = '';
   var msg = function(t){ pgPlanMsg = t; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = t };
   if (t1 && t2 && t2 <= t1) return msg('第二關（中場）的時間要比第一關晚');
   var b = document.getElementById('pg-plan-save'); b.disabled = true; msg('儲存中…');
   try {
-    var j = await staffApi('/staff/party/plan/save', { id: pgEv.id, d: d, t1: t1, t2: t2, w1: w1, w2: w2, off: off });
+    var j = await staffApi('/staff/party/plan/save', { id: pgEv.id, d: d, t1: t1, t2: t2, w1: w1, w2: w2, off: off, photos: photos });
     pgData.plan = j.plan; pgData.planDraft = null; pgPlanMsg = '✅ 存好了，客人手機半分鐘內會更新' + (j.plan && j.plan.off ? '（現在只顯示問卷）' : ''); pgRedraw();
   } catch(e) { msg('❌ 沒存成功：' + e.message) }
   b = document.getElementById('pg-plan-save'); if (b) b.disabled = false;
