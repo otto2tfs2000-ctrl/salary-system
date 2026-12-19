@@ -259,6 +259,28 @@ function pgSurveyHtml(){
       if (says.length) h += '<div style="margin-bottom:14px"><b>' + E(q.t) + '（' + says.length + '）</b>' + says.map(function(x){ return '<div style="border-left:3px solid #2F6F75;padding:4px 10px;margin-top:8px;font-size:var(--fs-sm);line-height:1.7;white-space:pre-wrap">' + E(x[q.k]) + '<div class="muted" style="font-size:var(--fs-xs)">— ' + E(x.name) + '</div></div>' }).join('') + '</div>';
     }
   });
+  /* 2027 畫展 */
+  var EXPO = { join: '想報名，請跟我聯絡', info: '想先了解', no: '先不用' };
+  var ex = ['join', 'info', 'no'].map(function(k){ return [EXPO[k], L.filter(function(x){ return x.expo === k }).length] }).filter(function(r){ return r[1] });
+  if (ex.length) {
+    h += bars('🎨 2027 年度藝術聯展：想參加嗎', ex);
+    var sz = {}; L.forEach(function(x){ (x.expoSize || []).forEach(function(v){ sz[v] = (sz[v] || 0) + 1 }) });
+    h += bars('想畫的尺寸', Object.keys(sz).map(function(k){ return [k, sz[k]] }));
+    var ej = L.filter(function(x){ return x.expo === 'join' });
+    if (ej.length) h += '<div style="margin-bottom:14px"><b>想報名畫展的人（' + ej.length + '）</b><table style="width:100%;border-collapse:collapse;font-size:var(--fs-sm);margin-top:6px">' +
+      ej.map(function(x){ return '<tr style="border-top:1px solid var(--line,#eee);background:#fbf6e8"><td style="padding:5px">' + E(x.name) + '</td><td style="padding:5px">' + E(x.tel || x.phone || '') + '</td><td style="padding:5px">' + E((x.expoSize || []).join('、')) + '</td></tr>' }).join('') + '</table></div>';
+  }
+  /* 周邊訂購 */
+  var od = L.filter(function(x){ return x.order && x.order.total });
+  if (od.length) {
+    var sum = { coffee: 0, s55: 0, s70: 0, total: 0 };
+    od.forEach(function(x){ ['coffee', 's55', 's70', 'total'].forEach(function(k){ sum[k] += +x.order[k] || 0 }) });
+    var items = function(o){ return [o.coffee ? '咖啡包 ' + o.coffee + ' 包' : '', o.s55 ? '絲巾 55cm × ' + o.s55 : '', o.s70 ? '絲巾 70cm × ' + o.s70 : ''].filter(Boolean).join('、') };
+    h += '<div style="margin-bottom:14px"><b>🛍 周邊訂購（' + od.length + ' 筆，合計 NT$' + sum.total.toLocaleString() + '）</b>' +
+      '<div class="muted" style="font-size:var(--fs-xs)">咖啡包共 ' + sum.coffee + ' 包、絲巾 55cm 共 ' + sum.s55 + ' 條、絲巾 70cm 共 ' + sum.s70 + ' 條。金額是系統照單價算的（咖啡包 60 包以上每包 40），付款、取貨要另外跟客人確認。</div>' +
+      '<table style="width:100%;border-collapse:collapse;font-size:var(--fs-sm);margin-top:6px">' +
+      od.map(function(x){ return '<tr style="border-top:1px solid var(--line,#eee)"><td style="padding:5px">' + E(x.name) + '</td><td style="padding:5px">' + E(x.tel || x.phone || '') + '</td><td style="padding:5px">' + E(items(x.order)) + '</td><td style="padding:5px;text-align:right;white-space:nowrap">NT$' + (+x.order.total).toLocaleString() + '</td><td style="padding:5px">' + E(x.order.note || '') + '</td></tr>' }).join('') + '</table></div>';
+  }
   var call = L.filter(function(x){ return x.next === 'call' || x.next === 'self' });
   if (call.length) h += '<div style="margin-bottom:14px"><b>想上課的人（' + call.length + '）</b><div class="muted" style="font-size:var(--fs-xs)">「' + E(pgNextLabel('call')) + '」的排前面、有底色，業務可以直接照這張打電話</div><table style="width:100%;border-collapse:collapse;font-size:var(--fs-sm);margin-top:6px">' +
     call.sort(function(a, b){ return (a.next === 'call' ? 0 : 1) - (b.next === 'call' ? 0 : 1) }).map(function(x){ return '<tr style="border-top:1px solid var(--line,#eee);' + (x.next === 'call' ? 'background:#fbf6e8' : '') + '"><td style="padding:5px">' + E(x.name) + '</td><td style="padding:5px">' + E(x.phone || '') + '</td><td style="padding:5px">' + E(pgNextLabel(x.next)) + '</td><td style="padding:5px">' + E((x.when || []).join('、')) + '</td></tr>' }).join('') + '</table></div>';
@@ -267,8 +289,11 @@ function pgSurveyHtml(){
 function pgSurveyCsv(){
   var q = function(v){ return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"' }, Q = pgSvQs();
   var val = function(x, s){ var v = x[s.k]; return s.type === 'next' ? pgNextLabel(v) : Array.isArray(v) ? v.join('、') : (v == null ? '' : v) };
-  var rows = [['填寫時間', '名字'].concat(Q.map(function(s){ return s.type === 'mood' ? s.t + '(1-5)' : s.t }))].concat(pgSurveyList().map(function(x){
-    return [new Date(x.at).toLocaleString('zh-TW', { hour12: false }), x.name].concat(Q.map(function(s){ return val(x, s) })) }));
+  var EXPO = { join: '想報名，請跟我聯絡', info: '想先了解', no: '先不用' };
+  var extraH = ['2027 畫展', '想畫的尺寸', '咖啡包(包)', '絲巾55cm(條)', '絲巾70cm(條)', '訂購金額', '訂購備註', '聯絡電話（訂購／報名）'];
+  var extra = function(x){ var o = x.order || {}; return [EXPO[x.expo] || '', (x.expoSize || []).join('、'), o.coffee || '', o.s55 || '', o.s70 || '', o.total || '', o.note || '', x.tel || ''] };
+  var rows = [['填寫時間', '名字'].concat(Q.map(function(s){ return s.type === 'mood' ? s.t + '(1-5)' : s.t })).concat(extraH)].concat(pgSurveyList().map(function(x){
+    return [new Date(x.at).toLocaleString('zh-TW', { hour12: false }), x.name].concat(Q.map(function(s){ return val(x, s) })).concat(extra(x)) }));
   var blob = new Blob(['\ufeff' + rows.map(function(r){ return r.map(q).join(',') }).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = ((pgEv && pgEv.title) || '餐敘') + '-問卷.csv'; document.body.appendChild(a); a.click(); a.remove();
 }
