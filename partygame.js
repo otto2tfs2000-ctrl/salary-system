@@ -7,7 +7,7 @@
    ══════════════════════════════════════════════════════════ */
 var pgEv = null, pgData = null, pgQs = null, pgDirty = false, pgMsg = '', pgPlanMsg = '';
 async function pgOpen(id){
-  pgEv = evData.list[id]; pgData = null; pgQs = null; pgDirty = false; pgMsg = ''; pgPlanMsg = '';
+  pgEv = evData.list[id]; pgData = null; pgQs = null; pgDirty = false; pgMsg = ''; pgPlanMsg = ''; pgSv = null; pgSvDirty = false; pgSvMsg = '';
   renderEvents();
   try { pgData = await staffApi('/staff/party/quiz', { id: id }) }
   catch(e) { alert('讀不到餐敘遊戲：' + e.message); pgEv = null; renderEvents(); return }
@@ -65,7 +65,7 @@ function pgHtml(){
   h += '<div class="card"><div class="card-title">第二關・中場：疊花比高' + (pl.t2 ? '・' + E(pl.t2) + ' 開始' : '') + '</div>' +
     '<div style="font-size:var(--fs-sm);line-height:1.9">時間到自動打開。每個人先在手機上畫一個角色：<b>畫的線就是身體</b>，花會真的掉在線上，畫盆子、U 形接得比較多；角色有慣性，急停花會滑出去。<br>' +
     '畫好按「開始玩」就直接開始：<b>先試玩 12 秒（不算分）</b>，接著自動進入正式局 30 秒。手指按住畫面左右滑就能移動。小人砸下來會把附近的花炸飛。<br>每人最多 2 局（第二局可以不玩），算每一局<b>疊到最高的高度</b>、取最好的那一局，一個人大約 1 分鐘玩完。得獎人數在上面「今晚流程」設定，名次記在下面的遊戲結果。這一關不用設定。</div></div>';
-  return h + pgSurveyHtml() + pgResultHtml();
+  return h + pgSvEditHtml() + pgSurveyHtml() + pgResultHtml();
 }
 function pgPlanDirty(){ pgData.planDraft = { d: document.getElementById('pg-d').value, t1: document.getElementById('pg-t1').value, t2: document.getElementById('pg-t2').value, w1: +document.getElementById('pg-w1').value, w2: +document.getElementById('pg-w2').value }; pgPlanMsg = '還沒儲存'; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = pgPlanMsg }
 async function pgPlanSave(){
@@ -144,32 +144,108 @@ async function pgReset(){
   try { await staffApi('/staff/party/reset', { id: pgEv.id }); pgOpen(pgEv.id) } catch(e) { alert('清不掉：' + e.message) }
 }
 /* ── 今晚的問卷（客人在遊戲頁最下面「📝 今晚的感想」填的） ── */
-var PG_NEXT = { call: '想，請跟我聯絡', self: '想，我自己約', maybe: '先看看', no: '暫時不用' }, PG_MOOD = ['', '😞 不太好', '😐 普通', '🙂 不錯', '😊 很好', '🤩 超棒'];
+var PG_NEXTK = ['call', 'self', 'maybe', 'no'], PG_MOOD = ['', '😞 不太好', '😐 普通', '🙂 不錯', '😊 很好', '🤩 超棒'];
+var PG_SVT = { mood: '整體感覺（5 個表情，必填）', multi: '複選題', one: '單選題', text: '簡答題', next: '上課意願', when: '方便的時段（選「想」才出現）', phone: '留電話（選「請跟我聯絡」才出現）' };
+var pgSv = null, pgSvDirty = false, pgSvMsg = '';
+function pgSvQs(){ return pgData.surveyQ || pgData.surveyDefault || [] }
+function pgNextLabel(k){ var q = pgSvQs().filter(function(x){ return x.type === 'next' })[0], i = PG_NEXTK.indexOf(k); return q && i >= 0 ? q.o[i] : (k || '') }
 function pgSurveyList(){ return Object.values(pgData.survey || {}).filter(function(x){ return x && x.mood }).sort(function(a, b){ return String(a.at).localeCompare(String(b.at)) }) }
+/* 問卷題目編輯 */
+function pgSvEditHtml(){
+  var E = gcEsc, inp = 'padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);box-sizing:border-box;font-family:inherit';
+  if (!pgSv) pgSv = JSON.parse(JSON.stringify(pgSvQs()));
+  var hasNext = pgSv.some(function(q){ return q.type === 'next' }), n = pgSv.length;
+  var h = '<div class="card"><div class="card-title">📝 問卷題目（客人在遊戲頁最下面「今晚的感想」看到的）</div>' +
+    '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:10px;line-height:1.8">直接改字，改完按「儲存問卷」。選項一行一個。存好後客人<b>重新整理</b>遊戲頁就會看到新的題目；已經收到的答案不會不見。' +
+    (pgSurveyList().length ? '<br><b>已經有 ' + pgSurveyList().length + ' 人填了</b>，改選項的字，舊答案會照舊的字統計。' : '') + '</div>';
+  pgSv.forEach(function(q, i){
+    var fixed = q.type === 'mood';
+    h += '<div style="border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:12px">' +
+      '<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><b>第 ' + (i + 1) + ' 題</b><span class="muted" style="flex:1;font-size:var(--fs-sm)">' + E(PG_SVT[q.type] || '') + '</span>' +
+      '<button class="btn btn-outline btn-sm" onclick="pgSvMove(' + i + ',-1)"' + (i ? '' : ' disabled') + '>↑</button>' +
+      '<button class="btn btn-outline btn-sm" onclick="pgSvMove(' + i + ',1)"' + (i < n - 1 ? '' : ' disabled') + '>↓</button>' +
+      (fixed ? '' : '<button class="btn btn-del btn-sm" onclick="pgSvDel(' + i + ')">刪除</button>') + '</div>' +
+      '<input value="' + E(q.t) + '" maxlength="60" placeholder="題目" oninput="pgSvSet(' + i + ',\'t\',this.value)" style="width:100%;max-width:520px;display:block;margin-bottom:6px;font-weight:600;' + inp + '">' +
+      '<input value="' + E(q.sub || '') + '" maxlength="30" placeholder="小字說明（可以空著，例如：可以複選）" oninput="pgSvSet(' + i + ',\'sub\',this.value)" style="width:100%;max-width:520px;display:block;margin-bottom:6px;' + inp + '">';
+    if (q.type === 'next') h += '<div class="muted" style="font-size:var(--fs-xs);margin:4px 0">四個選項的順序固定：第 1 個＝請我們聯絡（會出現在「想上課的人」名單、問電話）、第 2 個＝自己約、第 3 個＝先看看、第 4 個＝不用。只改字就好。</div>' +
+      q.o.map(function(o, k){ return '<input value="' + E(o) + '" maxlength="30" oninput="pgSvOpt(' + i + ',' + k + ',this.value)" style="width:100%;max-width:360px;display:block;margin-bottom:4px;' + inp + '">' }).join('');
+    else if (q.o) h += '<textarea rows="' + Math.max(3, q.o.length + 1) + '" placeholder="選項，一行一個" oninput="pgSvSet(' + i + ',\'o\',this.value)" style="width:100%;max-width:520px;display:block;line-height:1.7;' + inp + '">' + E(q.o.join('\n')) + '</textarea>';
+    h += '</div>';
+  });
+  h += '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-outline" onclick="pgSvAdd(\'multi\')">＋ 複選題</button><button class="btn btn-outline" onclick="pgSvAdd(\'one\')">＋ 單選題</button><button class="btn btn-outline" onclick="pgSvAdd(\'text\')">＋ 簡答題</button>' +
+    (hasNext ? '' : '<button class="btn btn-outline" onclick="pgSvAdd(\'next\')">＋ 上課意願（含時段、電話）</button>') + '</div>' +
+    '<div style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap"><button class="btn btn-gold" id="pg-sv-save" onclick="pgSvSave()">儲存問卷</button>' +
+    '<button class="btn btn-outline btn-sm" onclick="pgSvReset()">恢復成原本的題目</button>' +
+    '<span id="pg-sv-msg" style="font-size:var(--fs-sm)">' + E(pgSvMsg || (pgSvDirty ? '還沒儲存' : '')) + '</span></div></div>';
+  return h;
+}
+function pgSvMark(){ pgSvDirty = true; pgSvMsg = ''; var m = document.getElementById('pg-sv-msg'); if (m) m.textContent = '還沒儲存' }
+function pgSvSet(i, f, v){ pgSv[i][f] = f === 'o' ? v.split('\n').map(function(x){ return x.trim() }).filter(Boolean) : v; pgSvMark() }
+function pgSvOpt(i, k, v){ pgSv[i].o[k] = v; pgSvMark() }
+function pgSvMove(i, d){ var j = i + d, t = pgSv[i]; pgSv[i] = pgSv[j]; pgSv[j] = t; pgSvMark(); pgRedraw() }
+function pgSvDel(i){
+  var q = pgSv[i];
+  if (q.type === 'next') { if (!confirm('刪掉「上課意願」，後面的「方便的時段」「留電話」也會一起刪掉。確定？')) return; pgSv = pgSv.filter(function(x){ return ['next', 'when', 'phone'].indexOf(x.type) < 0 }) }
+  else { if (!confirm('刪掉第 ' + (i + 1) + ' 題「' + q.t + '」？')) return; pgSv.splice(i, 1) }
+  pgSvMark(); pgRedraw();
+}
+function pgSvAdd(type){
+  if (pgSv.length >= 13 && type === 'next' || pgSv.length >= 15) return alert('最多 15 題');
+  var k = 'c' + Date.now().toString(36).slice(-6);
+  if (type === 'next') { var d = pgData.surveyDefault || []; d.filter(function(x){ return ['next', 'when', 'phone'].indexOf(x.type) >= 0 }).forEach(function(x){ pgSv.push(JSON.parse(JSON.stringify(x))) }) }
+  else pgSv.push(type === 'text' ? { k: k, type: type, t: '', sub: '可以不填' } : { k: k, type: type, t: '', sub: type === 'multi' ? '可以複選' : '', o: [] });
+  pgSvMark(); pgRedraw();
+}
+async function pgSvSave(){
+  var msg = function(t){ pgSvMsg = t; var m = document.getElementById('pg-sv-msg'); if (m) m.textContent = t };
+  var b = document.getElementById('pg-sv-save'); b.disabled = true; msg('儲存中…');
+  try { var j = await staffApi('/staff/party/survey/save', { id: pgEv.id, survey: pgSv }); pgData.surveyQ = j.surveyQ; pgSv = null; pgSvDirty = false; pgSvMsg = '✅ 存好了，客人重新整理遊戲頁就會看到'; pgRedraw() }
+  catch(e) { msg('❌ 沒存成功：' + e.message) }
+  b = document.getElementById('pg-sv-save'); if (b) b.disabled = false;
+}
+async function pgSvReset(){
+  if (!confirm('把問卷恢復成原本的 7 題？你改過的題目會不見。')) return;
+  try { var j = await staffApi('/staff/party/survey/save', { id: pgEv.id, reset: true }); pgData.surveyQ = j.surveyQ; pgSv = null; pgSvDirty = false; pgSvMsg = '✅ 已恢復原本的題目'; pgRedraw() }
+  catch(e) { alert('沒成功：' + e.message) }
+}
+/* 問卷結果：照現在的題目一題一題統計 */
 function pgSurveyHtml(){
-  var E = gcEsc, L = pgSurveyList(), n = L.length;
-  var h = '<div class="card"><div class="card-title">📝 今晚的問卷（' + n + ' 份）</div>';
-  if (!n) return h + '<div class="muted" style="font-size:var(--fs-sm);line-height:1.8">客人打開遊戲頁，最下面有「📝 今晚的感想」，填完會出現在這裡（試玩房填的不會記）。結束前在台上提醒大家填就好。按上面「↻ 重新讀取」看最新的。</div></div>';
-  var cnt = function(k){ var m = {}; L.forEach(function(x){ (x[k] || []).forEach(function(v){ m[v] = (m[v] || 0) + 1 }) }); return Object.keys(m).map(function(v){ return [v, m[v]] }).sort(function(a, b){ return b[1] - a[1] }) };
+  var E = gcEsc, L = pgSurveyList(), n = L.length, Q = pgSvQs();
+  var h = '<div class="card"><div class="card-title">📊 問卷結果（' + n + ' 份）</div>';
+  if (!n) return h + '<div class="muted" style="font-size:var(--fs-sm);line-height:1.8">客人填完會出現在這裡（試玩房填的不會記）。結束前在台上提醒大家：遊戲頁拉到最下面「📝 今晚的感想」。按上面「↻ 重新讀取」看最新的。</div></div>';
   var bars = function(t, list){
     if (!list.length) return '';
-    var mx = list[0][1];
-    return '<div style="margin-bottom:14px"><b>' + t + '</b>' + list.map(function(r){ return '<div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:var(--fs-sm)"><span style="width:190px;flex:none">' + E(r[0]) + '</span><span style="flex:1;background:#f1ece2;border-radius:6px;height:14px;overflow:hidden"><i style="display:block;height:100%;width:' + Math.round(r[1] / mx * 100) + '%;background:#2F6F75"></i></span><b style="width:44px;text-align:right">' + r[1] + '</b></div>' }).join('') + '</div>';
+    var mx = Math.max.apply(null, list.map(function(r){ return r[1] }));
+    return '<div style="margin-bottom:14px"><b>' + E(t) + '</b>' + list.map(function(r){ return '<div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:var(--fs-sm)"><span style="width:190px;flex:none">' + E(r[0]) + '</span><span style="flex:1;background:#f1ece2;border-radius:6px;height:14px;overflow:hidden"><i style="display:block;height:100%;width:' + Math.round(r[1] / mx * 100) + '%;background:#2F6F75"></i></span><b style="width:44px;text-align:right">' + r[1] + '</b></div>' }).join('') + '</div>';
   };
-  var avg = L.reduce(function(t, x){ return t + (+x.mood || 0) }, 0) / n, moods = [5, 4, 3, 2, 1].map(function(m){ return [PG_MOOD[m], L.filter(function(x){ return +x.mood === m }).length] }).filter(function(r){ return r[1] });
-  var nx = ['call', 'self', 'maybe', 'no'].map(function(k){ return [PG_NEXT[k], L.filter(function(x){ return x.next === k }).length] }).filter(function(r){ return r[1] });
-  var call = L.filter(function(x){ return x.next === 'call' || x.next === 'self' }), says = L.filter(function(x){ return x.say });
-  h += '<div style="font-size:var(--fs-lg,20px);font-weight:700;margin-bottom:12px">整體感覺平均 ' + avg.toFixed(1) + ' / 5</div>' +
-    bars('整體感覺', moods) + bars('最喜歡的時刻', cnt('like')) + bars('明年想一起做', cnt('want')) + bars('接下來想來上課嗎', nx) + bars('方便的時段', cnt('when'));
-  if (call.length) h += '<div style="margin-bottom:14px"><b>想上課的人（' + call.length + '）</b><div class="muted" style="font-size:var(--fs-xs)">「請跟我聯絡」的排前面，業務可以直接照這張打電話</div><table style="width:100%;border-collapse:collapse;font-size:var(--fs-sm);margin-top:6px">' +
-    call.sort(function(a, b){ return (a.next === 'call' ? 0 : 1) - (b.next === 'call' ? 0 : 1) }).map(function(x){ return '<tr style="border-top:1px solid var(--line,#eee);' + (x.next === 'call' ? 'background:#fbf6e8' : '') + '"><td style="padding:5px">' + E(x.name) + '</td><td style="padding:5px">' + E(x.phone || '') + '</td><td style="padding:5px">' + E(PG_NEXT[x.next]) + '</td><td style="padding:5px">' + E((x.when || []).join('、')) + '</td><td style="padding:5px">' + E((x.want || []).join('、')) + '</td></tr>' }).join('') + '</table></div>';
-  if (says.length) h += '<div style="margin-bottom:14px"><b>想對我們說的話（' + says.length + '）</b>' + says.map(function(x){ return '<div style="border-left:3px solid #2F6F75;padding:4px 10px;margin-top:8px;font-size:var(--fs-sm);line-height:1.7;white-space:pre-wrap">' + E(x.say) + '<div class="muted" style="font-size:var(--fs-xs)">— ' + E(x.name) + '</div></div>' }).join('') + '</div>';
+  var tally = function(q){
+    var m = {};
+    L.forEach(function(x){ var v = x[q.k]; (Array.isArray(v) ? v : v ? [v] : []).forEach(function(o){ m[o] = (m[o] || 0) + 1 }) });
+    var order = (q.o || []).filter(function(o){ return m[o] }).concat(Object.keys(m).filter(function(o){ return (q.o || []).indexOf(o) < 0 }));
+    return order.map(function(o){ return [o, m[o]] });
+  };
+  Q.forEach(function(q){
+    if (q.type === 'mood') {
+      var avg = L.reduce(function(t, x){ return t + (+x.mood || 0) }, 0) / n;
+      h += '<div style="font-size:var(--fs-lg,20px);font-weight:700;margin-bottom:12px">' + E(q.t) + '　平均 ' + avg.toFixed(1) + ' / 5</div>' +
+        bars('', [5, 4, 3, 2, 1].map(function(m){ return [PG_MOOD[m], L.filter(function(x){ return +x.mood === m }).length] }).filter(function(r){ return r[1] }));
+    } else if (q.type === 'next') h += bars(q.t, PG_NEXTK.map(function(k, i){ return [q.o[i], L.filter(function(x){ return x.next === k }).length] }).filter(function(r){ return r[1] }));
+    else if (q.type === 'multi' || q.type === 'one' || q.type === 'when') h += bars(q.t, tally(q));
+    else if (q.type === 'text') {
+      var says = L.filter(function(x){ return x[q.k] });
+      if (says.length) h += '<div style="margin-bottom:14px"><b>' + E(q.t) + '（' + says.length + '）</b>' + says.map(function(x){ return '<div style="border-left:3px solid #2F6F75;padding:4px 10px;margin-top:8px;font-size:var(--fs-sm);line-height:1.7;white-space:pre-wrap">' + E(x[q.k]) + '<div class="muted" style="font-size:var(--fs-xs)">— ' + E(x.name) + '</div></div>' }).join('') + '</div>';
+    }
+  });
+  var call = L.filter(function(x){ return x.next === 'call' || x.next === 'self' });
+  if (call.length) h += '<div style="margin-bottom:14px"><b>想上課的人（' + call.length + '）</b><div class="muted" style="font-size:var(--fs-xs)">「' + E(pgNextLabel('call')) + '」的排前面、有底色，業務可以直接照這張打電話</div><table style="width:100%;border-collapse:collapse;font-size:var(--fs-sm);margin-top:6px">' +
+    call.sort(function(a, b){ return (a.next === 'call' ? 0 : 1) - (b.next === 'call' ? 0 : 1) }).map(function(x){ return '<tr style="border-top:1px solid var(--line,#eee);' + (x.next === 'call' ? 'background:#fbf6e8' : '') + '"><td style="padding:5px">' + E(x.name) + '</td><td style="padding:5px">' + E(x.phone || '') + '</td><td style="padding:5px">' + E(pgNextLabel(x.next)) + '</td><td style="padding:5px">' + E((x.when || []).join('、')) + '</td></tr>' }).join('') + '</table></div>';
   return h + '<button class="btn btn-outline" onclick="pgSurveyCsv()">⬇ 下載問卷（Excel 打得開）</button></div>';
 }
 function pgSurveyCsv(){
-  var q = function(v){ return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"' };
-  var rows = [['填寫時間', '名字', '整體感覺(1-5)', '最喜歡的時刻', '明年想一起做', '想來上課嗎', '方便的時段', '電話', '想說的話']].concat(pgSurveyList().map(function(x){
-    return [new Date(x.at).toLocaleString('zh-TW', { hour12: false }), x.name, x.mood, (x.like || []).join('、'), (x.want || []).join('、'), PG_NEXT[x.next] || '', (x.when || []).join('、'), x.phone || '', x.say || ''] }));
+  var q = function(v){ return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"' }, Q = pgSvQs();
+  var val = function(x, s){ var v = x[s.k]; return s.type === 'next' ? pgNextLabel(v) : Array.isArray(v) ? v.join('、') : (v == null ? '' : v) };
+  var rows = [['填寫時間', '名字'].concat(Q.map(function(s){ return s.type === 'mood' ? s.t + '(1-5)' : s.t }))].concat(pgSurveyList().map(function(x){
+    return [new Date(x.at).toLocaleString('zh-TW', { hour12: false }), x.name].concat(Q.map(function(s){ return val(x, s) })) }));
   var blob = new Blob(['\ufeff' + rows.map(function(r){ return r.map(q).join(',') }).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = ((pgEv && pgEv.title) || '餐敘') + '-問卷.csv'; document.body.appendChild(a); a.click(); a.remove();
 }
