@@ -65,8 +65,25 @@ function pgHtml(){
   h += '<div class="card"><div class="card-title">第二關・中場：疊花比高' + (pl.t2 ? '・' + E(pl.t2) + ' 開始' : '') + '</div>' +
     '<div style="font-size:var(--fs-sm);line-height:1.9">時間到自動打開。每個人先在手機上畫一個角色：<b>畫的線就是身體</b>，花會真的掉在線上，畫盆子、U 形接得比較多；角色有慣性，急停花會滑出去。<br>' +
     '畫好按「開始玩」就直接開始：<b>先試玩 12 秒（不算分）</b>，接著自動進入正式局 30 秒。手指按住畫面左右滑就能移動。小人砸下來會把附近的花炸飛。<br>每人最多 2 局（第二局可以不玩），算每一局<b>疊到最高的高度</b>、取最好的那一局，一個人大約 1 分鐘玩完。得獎人數在上面「今晚流程」設定，名次記在下面的遊戲結果。這一關不用設定。</div></div>';
-  return h + pgSvEditHtml() + pgSurveyHtml() + pgResultHtml();
+  return pgFold(h + pgSvEditHtml() + pgSurveyHtml() + pgResultHtml());
 }
+/* 每一張卡片點標題就能收起／打開，記在這台電腦（12-19 加的） */
+function pgFoldSet(){ try { return JSON.parse(localStorage.getItem('pg-fold') || '{}') } catch(e) { return {} } }
+function pgFold(h){
+  var f = pgFoldSet(), n = 0;
+  if (!document.getElementById('pg-fold-css')) { var st = document.createElement('style'); st.id = 'pg-fold-css';
+    st.textContent = '.card.pg-fold>:not(.card-title){display:none!important}.pg-ft{cursor:pointer;user-select:none;display:flex!important;align-items:center;gap:8px}.pg-ft .pg-ar{flex:none;width:1.4em;text-align:center;color:var(--muted,#888);transition:transform .15s}.card.pg-fold .pg-ar{transform:rotate(-90deg)}.card.pg-fold{padding-bottom:12px}';
+    document.head.appendChild(st); }
+  h = h.replace(/<div class="card"( id="[^"]*")?><div class="card-title">([\s\S]*?)<\/div>/g, function(m, id, t){
+    var k = t.replace(/<[^>]*>/g, '').replace(/[（(][^）)]*[）)]/g, '').replace(/[\d\s]/g, '').slice(0, 6);
+    n++; return '<div class="card' + (f[k] ? ' pg-fold' : '') + '"' + (id || '') + ' data-fk="' + gcEsc(k) + '"><div class="card-title pg-ft" onclick="pgFoldT(this)"><span class="pg-ar">▾</span><span style="flex:1">' + t + '</span></div>';
+  });
+  var bar = '<div style="display:flex;gap:8px;justify-content:flex-end;margin:-4px 0 8px"><button class="btn btn-outline btn-sm" onclick="pgFoldAll(1)">全部收起</button><button class="btn btn-outline btn-sm" onclick="pgFoldAll(0)">全部打開</button></div>';
+  var i = h.indexOf('<div class="card pg-fold') >= 0 || h.indexOf('<div class="card"') >= 0 ? h.search(/<div class="card( pg-fold)?"( id="[^"]*")? data-fk=/) : -1;
+  return i > 0 ? h.slice(0, i) + bar + h.slice(i) : h;
+}
+function pgFoldT(el){ var c = el.parentNode, k = c.getAttribute('data-fk'), f = pgFoldSet(); c.classList.toggle('pg-fold'); if (c.classList.contains('pg-fold')) f[k] = 1; else delete f[k]; localStorage.setItem('pg-fold', JSON.stringify(f)) }
+function pgFoldAll(on){ var f = {}; document.querySelectorAll('.card[data-fk]').forEach(function(c){ c.classList.toggle('pg-fold', !!on); if (on) f[c.getAttribute('data-fk')] = 1 }); localStorage.setItem('pg-fold', JSON.stringify(f)) }
 function pgPlanDirty(){ pgData.planDraft = { d: document.getElementById('pg-d').value, t1: document.getElementById('pg-t1').value, t2: document.getElementById('pg-t2').value, w1: +document.getElementById('pg-w1').value, w2: +document.getElementById('pg-w2').value }; pgPlanMsg = '還沒儲存'; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = pgPlanMsg }
 async function pgPlanSave(){
   var t1 = document.getElementById('pg-t1').value, t2 = document.getElementById('pg-t2').value, d = document.getElementById('pg-d').value, w1 = +document.getElementById('pg-w1').value, w2 = +document.getElementById('pg-w2').value;
@@ -153,6 +170,7 @@ function pgSurveyList(){ return Object.values(pgData.survey || {}).filter(functi
 /* 問卷題目編輯 */
 function pgSvEditHtml(){
   var E = gcEsc, inp = 'padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);box-sizing:border-box;font-family:inherit';
+  if (!pgData.surveyQ) return '<div class="card"><div class="card-title">📝 問卷題目</div><div class="muted" style="font-size:var(--fs-sm)">遊戲伺服器還在更新，等一兩分鐘按最上面「↻ 重新讀取」。</div></div>';
   if (!pgSv) pgSv = JSON.parse(JSON.stringify(pgSvQs()));
   var hasNext = pgSv.some(function(q){ return q.type === 'next' }), n = pgSv.length;
   var h = '<div class="card"><div class="card-title">📝 問卷題目（客人在遊戲頁最下面「今晚的感想」看到的）</div>' +
