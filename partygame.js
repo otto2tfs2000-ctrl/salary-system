@@ -39,19 +39,20 @@ function pgHtml(){
     '<button class="btn btn-gold" onclick="pgScreen()">📺 成績大螢幕</button>' +
     '<button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="pgOpen(pgEv.id)">↻ 重新讀取</button></div></div>';
   var pl = pgData.plan || {}, dr = pgData.planDraft || pl, tin = 'padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-md,16px);font-family:inherit';
-  var lvRow = function(n, when, name, f, v){
+  var winSel = function(f, v){ var o = ''; for (var i = 1; i <= 10; i++) o += '<option value="' + i + '"' + (i === v ? ' selected' : '') + '>' + i + ' 人</option>'; return '<label style="display:flex;align-items:center;gap:6px">得獎人數 <select id="pg-' + f + '" onchange="pgPlanDirty()" style="' + tin + '">' + o + '</select></label>'; };
+  var lvRow = function(n, when, name, f, v, wf, wv){
     return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line,#eee)">' +
       '<b style="min-width:120px">第' + n + '關・' + when + '</b><span style="flex:1;min-width:110px">' + name + '</span>' +
-      '<label style="display:flex;align-items:center;gap:6px">幾點開始 <input type="time" id="pg-' + f + '" value="' + E(v || '') + '" oninput="pgPlanDirty()" style="' + tin + '"></label></div>';
+      '<label style="display:flex;align-items:center;gap:6px">幾點開始 <input type="time" id="pg-' + f + '" value="' + E(v || '') + '" oninput="pgPlanDirty()" style="' + tin + '"></label>' + winSel(wf, wv) + '</div>';
   };
   var dd = dr.d || e.date || '', moved = e.date && dd && dd !== e.date;
   h += '<div class="card"><div class="card-title">🕐 今晚流程</div>' +
     '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:4px">時間到客人手機上那一關會<b>自動打開</b>，打開後誰都可以玩。還沒到的時候，客人看得到「幾點打開」。日期平常就是活動那天（' + E(e.date || '活動日期') + '）；想先完整彩排，就把日期改成今天、時間改成幾分鐘後。</div>' +
     '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0"><b style="min-width:120px">哪一天開</b>' +
     '<input type="date" id="pg-d" value="' + E(dd) + '" oninput="pgPlanDirty()" style="' + tin + '"></div>' +
-    (moved ? '<div style="background:#FFF1E6;border:1px solid #E8A87C;border-radius:8px;padding:10px 12px;font-size:var(--fs-sm);line-height:1.7;margin-bottom:6px"><b>⚠ 現在是彩排設定（' + E(dd) + '）。</b>彩排完要做兩件事：<br>① 日期改回 ' + E(e.date) + '、時間改回正式的，按「儲存時間」<br>② 拉到最下面按「清空成績重來」，不然彩排的成績會留到正式那天</div>' : '') +
-    lvRow('一', '開場', '認識教室問答', 't1', dr.t1) + lvRow('二', '中場', '疊花比高', 't2', dr.t2) +
-    '<div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="btn btn-gold" id="pg-plan-save" onclick="pgPlanSave()">儲存時間</button>' +
+    (moved ? '<div style="background:#FFF1E6;border:1px solid #E8A87C;border-radius:8px;padding:10px 12px;font-size:var(--fs-sm);line-height:1.7;margin-bottom:6px"><b>⚠ 現在是彩排設定（' + E(dd) + '）。</b>彩排完要做兩件事：<br>① 日期改回 ' + E(e.date) + '、時間改回正式的，按「儲存時間和得獎人數」<br>② 拉到最下面按「清空成績重來」，不然彩排的成績會留到正式那天</div>' : '') +
+    lvRow('一', '開場', '認識教室問答', 't1', dr.t1, 'w1', +dr.w1 || 2) + lvRow('二', '中場', '疊花比高', 't2', dr.t2, 'w2', +dr.w2 || 3) +
+    '<div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="btn btn-gold" id="pg-plan-save" onclick="pgPlanSave()">儲存時間和得獎人數</button>' +
     '<span id="pg-plan-msg" style="font-size:var(--fs-sm)">' + E(pgPlanMsg) + '</span></div></div>';
   h += '<div class="card"><div class="card-title">第一關・開場：認識教室問答（' + pgQs.length + ' 題）' + (pl.t1 ? '・' + E(pl.t1) + ' 開始' : '') + '</div>' +
     '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:10px">每題 2～4 個選項，點左邊的字母選正確答案（變綠色）。難的題目分數給高一點（例如 20、30 分），大家都答對時才分得出名次。存好後半分鐘內客人那邊就換成新題目（已經有人開始作答就不會換，避免答到一半題目變了）。' +
@@ -63,18 +64,18 @@ function pgHtml(){
   if (typeof pbHtml === 'function') h += pbHtml();   /* 📚 題庫 */
   h += '<div class="card"><div class="card-title">第二關・中場：疊花比高' + (pl.t2 ? '・' + E(pl.t2) + ' 開始' : '') + '</div>' +
     '<div style="font-size:var(--fs-sm);line-height:1.9">時間到自動打開。每個人先在手機上畫一個角色：<b>畫的線就是身體</b>，花會真的掉在線上，畫盆子、U 形接得比較多；角色有慣性，急停花會滑出去。<br>' +
-    '畫好按「開始玩」就直接開始：<b>先試玩 12 秒（不算分）</b>，接著自動進入正式局 30 秒。手指按住畫面左右滑就能移動。小人砸下來會把附近的花炸飛。<br>每人最多 2 局（第二局可以不玩），算每一局<b>疊到最高的高度</b>、取最好的那一局，一個人大約 1 分鐘玩完。前三名記在下面的遊戲結果。這一關不用設定。</div></div>';
+    '畫好按「開始玩」就直接開始：<b>先試玩 12 秒（不算分）</b>，接著自動進入正式局 30 秒。手指按住畫面左右滑就能移動。小人砸下來會把附近的花炸飛。<br>每人最多 2 局（第二局可以不玩），算每一局<b>疊到最高的高度</b>、取最好的那一局，一個人大約 1 分鐘玩完。得獎人數在上面「今晚流程」設定，名次記在下面的遊戲結果。這一關不用設定。</div></div>';
   return h + pgResultHtml();
 }
-function pgPlanDirty(){ pgData.planDraft = { d: document.getElementById('pg-d').value, t1: document.getElementById('pg-t1').value, t2: document.getElementById('pg-t2').value }; pgPlanMsg = '還沒儲存'; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = pgPlanMsg }
+function pgPlanDirty(){ pgData.planDraft = { d: document.getElementById('pg-d').value, t1: document.getElementById('pg-t1').value, t2: document.getElementById('pg-t2').value, w1: +document.getElementById('pg-w1').value, w2: +document.getElementById('pg-w2').value }; pgPlanMsg = '還沒儲存'; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = pgPlanMsg }
 async function pgPlanSave(){
-  var t1 = document.getElementById('pg-t1').value, t2 = document.getElementById('pg-t2').value, d = document.getElementById('pg-d').value;
+  var t1 = document.getElementById('pg-t1').value, t2 = document.getElementById('pg-t2').value, d = document.getElementById('pg-d').value, w1 = +document.getElementById('pg-w1').value, w2 = +document.getElementById('pg-w2').value;
   if (d === pgEv.date) d = '';
   var msg = function(t){ pgPlanMsg = t; var m = document.getElementById('pg-plan-msg'); if (m) m.textContent = t };
   if (t1 && t2 && t2 <= t1) return msg('第二關（中場）的時間要比第一關晚');
   var b = document.getElementById('pg-plan-save'); b.disabled = true; msg('儲存中…');
   try {
-    var j = await staffApi('/staff/party/plan/save', { id: pgEv.id, d: d, t1: t1, t2: t2 });
+    var j = await staffApi('/staff/party/plan/save', { id: pgEv.id, d: d, t1: t1, t2: t2, w1: w1, w2: w2 });
     pgData.plan = j.plan; pgData.planDraft = null; pgPlanMsg = '✅ 存好了，客人手機半分鐘內會更新'; pgRedraw();
   } catch(e) { msg('❌ 沒存成功：' + e.message) }
   b = document.getElementById('pg-plan-save'); if (b) b.disabled = false;
@@ -157,8 +158,8 @@ function pgResultHtml(){
   var q = ps.filter(function(p){ return p.qi >= 0 || p.qdone }).sort(function(a, b){ return b.score - a.score || a.time - b.time || a.joined - b.joined });
   var st = ps.filter(function(p){ return p.tries > 0 }).sort(function(a, b){ return b.best - a.best || a.joined - b.joined });
   return '<div class="card"><div class="card-title">🏆 遊戲結果</div><div class="muted" style="font-size:var(--fs-sm);margin-bottom:10px">' + ps.length + ' 人加入。這裡是即時的，按「↻ 重新讀取」更新。</div>' +
-    tbl('第一關・認識教室問答', q, 2, '分數', function(p){ return p.score + ' 分・對 ' + p.right + ' 題' + (p.qdone ? '' : ' <span class="muted">（作答中）</span>') }, '還沒有人作答。') +
-    tbl('第二關・疊花比高', st, 3, '最高', function(p){ return (+p.best || 0).toFixed(2) + ' m <span class="muted">(' + p.tries + ' 局)</span>' }, '還沒有人玩。') +
+    tbl('第一關・認識教室問答', q, +((pgData.plan || {}).w1) || 2, '分數', function(p){ return p.score + ' 分・對 ' + p.right + ' 題' + (p.qdone ? '' : ' <span class="muted">（作答中）</span>') }, '還沒有人作答。') +
+    tbl('第二關・疊花比高', st, +((pgData.plan || {}).w2) || 3, '最高', function(p){ return (+p.best || 0).toFixed(2) + ' m <span class="muted">(' + p.tries + ' 局)</span>' }, '還沒有人玩。') +
     '<div class="muted" style="font-size:var(--fs-xs)">問答同分時，答對那幾題花的時間少的排前面。成績大螢幕和客人手機上名字中間會變〇（邱〇洲），這裡才看得到全名和電話。</div>' +
     '<div style="margin-top:12px"><button class="btn btn-del btn-sm" onclick="pgReset()">清空成績重來</button></div></div>';
 }
