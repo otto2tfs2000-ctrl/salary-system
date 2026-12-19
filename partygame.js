@@ -279,12 +279,28 @@ function pgSurveyHtml(){
     h += '<div style="margin-bottom:14px"><b>🛍 周邊訂購（' + od.length + ' 筆，合計 NT$' + sum.total.toLocaleString() + '）</b>' +
       '<div class="muted" style="font-size:var(--fs-xs)">咖啡包共 ' + sum.coffee + ' 包、絲巾 55cm 共 ' + sum.s55 + ' 條、絲巾 70cm 共 ' + sum.s70 + ' 條。金額是系統照單價算的（咖啡包 60 包以上每包 40），付款、取貨要另外跟客人確認。</div>' +
       '<table style="width:100%;border-collapse:collapse;font-size:var(--fs-sm);margin-top:6px">' +
-      od.map(function(x){ return '<tr style="border-top:1px solid var(--line,#eee)"><td style="padding:5px">' + E(x.name) + '</td><td style="padding:5px">' + E(x.tel || x.phone || '') + '</td><td style="padding:5px">' + E(items(x.order)) + '</td><td style="padding:5px;text-align:right;white-space:nowrap">NT$' + (+x.order.total).toLocaleString() + '</td><td style="padding:5px">' + E(x.order.note || '') + '</td></tr>' }).join('') + '</table></div>';
+      od.map(function(x){ return '<tr style="border-top:1px solid var(--line,#eee)"><td style="padding:5px">' + E(x.name) + '</td><td style="padding:5px">' + E(x.tel || x.phone || '') + '</td><td style="padding:5px">' + E(items(x.order)) + '</td><td style="padding:5px;text-align:right;white-space:nowrap">NT$' + (+x.order.total).toLocaleString() + '</td><td style="padding:5px">' + E(x.order.note || '') + '</td></tr>' }).join('') + '</table>' +
+      ((sum.s55 + sum.s70) ? '<div style="margin-top:10px"><button class="btn btn-outline btn-sm" onclick="pgScarfImgs()">🧣 看絲巾參考圖</button><div id="pg-scarf-imgs"></div></div>' : '') + '</div>';
   }
   var call = L.filter(function(x){ return x.next === 'call' || x.next === 'self' });
   if (call.length) h += '<div style="margin-bottom:14px"><b>想上課的人（' + call.length + '）</b><div class="muted" style="font-size:var(--fs-xs)">「' + E(pgNextLabel('call')) + '」的排前面、有底色，業務可以直接照這張打電話</div><table style="width:100%;border-collapse:collapse;font-size:var(--fs-sm);margin-top:6px">' +
     call.sort(function(a, b){ return (a.next === 'call' ? 0 : 1) - (b.next === 'call' ? 0 : 1) }).map(function(x){ return '<tr style="border-top:1px solid var(--line,#eee);' + (x.next === 'call' ? 'background:#fbf6e8' : '') + '"><td style="padding:5px">' + E(x.name) + '</td><td style="padding:5px">' + E(x.phone || '') + '</td><td style="padding:5px">' + E(pgNextLabel(x.next)) + '</td><td style="padding:5px">' + E((x.when || []).join('、')) + '</td></tr>' }).join('') + '</table></div>';
   return h + '<button class="btn btn-outline" onclick="pgSurveyCsv()">⬇ 下載問卷（Excel 打得開）</button></div>';
+}
+/* 絲巾參考圖：按了才去拿（圖比較大），照人分組 */
+async function pgScarfImgs(){
+  var box = document.getElementById('pg-scarf-imgs'); if (!box) return;
+  box.innerHTML = '<div class="muted" style="font-size:var(--fs-sm);margin-top:8px">讀取中…</div>';
+  try {
+    var j = await staffApi('/staff/party/scarfimgs', { id: pgEv.id }), E = gcEsc, sv = pgData.survey || {};
+    var who = Object.keys(j.imgs || {}).filter(function(pid){ return j.imgs[pid] && Object.keys(j.imgs[pid]).length });
+    if (!who.length) { box.innerHTML = '<div class="muted" style="font-size:var(--fs-sm);margin-top:8px">還沒有人傳參考圖。</div>'; return }
+    box.innerHTML = who.map(function(pid){
+      var L = Object.values(j.imgs[pid]).filter(function(x){ return x && x.img }), nm = (sv[pid] && sv[pid].name) || (L[0] && L[0].name) || '', tel = sv[pid] ? (sv[pid].tel || sv[pid].phone || '') : '';
+      return '<div style="margin-top:12px"><b>' + E(nm) + '</b> <span class="muted" style="font-size:var(--fs-sm)">' + E(tel) + '・' + L.length + ' 張（點圖可以放大、右鍵另存）</span><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">' +
+        L.map(function(x){ return '<a href="' + x.img + '" download="' + E(nm || '參考圖') + '.jpg" onclick="this.firstChild.style.height=this.firstChild.style.height===\'360px\'?\'120px\':\'360px\';return false"><img src="' + x.img + '" style="height:120px;border-radius:8px;border:1px solid #eee;cursor:zoom-in"></a>' }).join('') + '</div></div>';
+    }).join('');
+  } catch(e) { box.innerHTML = '<div style="color:#c94d4d;margin-top:8px">讀不到：' + gcEsc(e.message) + '</div>' }
 }
 function pgSurveyCsv(){
   var q = function(v){ return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"' }, Q = pgSvQs();
