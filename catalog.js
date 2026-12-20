@@ -67,6 +67,9 @@ function catTierRows(r){
   return { base: same.find(catIsBase) || null, first: same.find(function(x){ return /體驗價/.test(x.spec) }) || null, member: same.find(function(x){ return /會員價/.test(x.spec) }) || null };
 }
 function catToday(){ return new Date(Date.now() + 288e5).toISOString().slice(0, 10) }
+/* 本月主打的結束日（2026-12-20 大熊）：featUntil＝最後一天（含當天），過了就自動不算主打；沒填＝一直是主打，要手動取消。
+   伺服器 catalogNormalize 是同一條，改這裡要一起改。 */
+function catFeatOn(r){ return r.feat === true && !(/^\d{4}-\d{2}-\d{2}$/.test(r.featUntil || '') && catToday() > r.featUntil) }
 function catMd(d){ return d ? (+d.slice(5, 7)) + '/' + (+d.slice(8, 10)) : '' }
 function catBy(){
   try { var m = window.ME || {}; return (m.staff && (m.staff.name || m.staff.displayName)) || m.displayName || '' } catch (e) { return '' }
@@ -306,7 +309,8 @@ function catListHtml(){
     h += '<tr data-k="course" data-cat="' + ec + '" data-course="' + en + '"' + (off ? ' style="opacity:.55"' : '') + '><td style="text-align:center">' +
       (canDrag && firstOfCourse ? '<span class="cat-h" draggable="true" title="按住拖移，換這門課的順序" ondragstart="catDragStart(event,\'course\',\'' + en + '\',\'' + ec + '\')" ondragend="catDragEnd()">⠿</span>' : '') + '</td><td>' + catEsc(r.name) + (catIsBase(r) ? '<span class="muted" style="font-size:var(--fs-sm)">（體驗／會員／原價三種價格）</span>' : (r.spec ? '<span class="muted" style="font-size:var(--fs-sm)">（' + catEsc(r.spec) + '）</span>' : '')) +
       (r.src === 'new' ? ' <span style="font-size:var(--fs-xs);color:var(--gold2)">新增</span>' : '') +
-      (r.feat === true ? ' <span style="font-size:var(--fs-xs);padding:1px 6px;border-radius:8px;background:#FFF4E0;color:#8A5A00;white-space:nowrap">⭐ 本月主打</span>' : '') +
+      (r.feat === true ? (catFeatOn(r) ? ' <span style="font-size:var(--fs-xs);padding:1px 6px;border-radius:8px;background:#FFF4E0;color:#8A5A00;white-space:nowrap">⭐ 本月主打' + (r.featUntil ? '・到 ' + catMd(r.featUntil) : '') + '</span>'
+        : ' <span style="font-size:var(--fs-xs);padding:1px 6px;border-radius:8px;background:var(--bg3);color:var(--text3);white-space:nowrap">主打已在 ' + catMd(r.featUntil) + ' 結束</span>') : '') +
       '<div style="white-space:nowrap;margin-top:4px">' + CAT_STORES.map(function(s){ var y = catHasStore(r, s[0]);
         return '<button type="button" class="btn-sm" aria-pressed="' + y + '" style="margin-right:4px;' + (y ? 'background:var(--green-soft);color:var(--green2);border-color:var(--green-line)' : 'background:var(--bg3);color:var(--text3);border-color:var(--border)') + '" onclick="catToggleStore(\'' + r.id + '\',\'' + s[0] + '\')">' + (y ? '✓' : '') + s[1] + '</button>' }).join('') + '</div></td>' +
       (catIsLegacy(r) ? '<td colspan="4" class="muted" style="font-size:var(--fs-xs)">舊的價格別列（試算表 ' + (r.price ? r.price.toLocaleString() : '—') + '）・價格請看「單次原價」那一列</td>' :
@@ -353,7 +357,7 @@ async function catToggleOn(id){
 }
 /* 簡易版（廣告用預約頁 ?go=ad，2026-12-14）：rows/{id}/ad，整門課一起開關，只影響簡易版，不動正式預約頁和價格。
    還沒點過的課照預設：本月主打＋選圖繪畫。伺服器 catalogNormalize 的 ad 是同一條，改這裡要一起改。 */
-function catInAd(r){ return typeof r.ad === 'boolean' ? r.ad : (r.feat === true || r.cat === '每月主打' || /選圖/.test(r.name || '')) }
+function catInAd(r){ return typeof r.ad === 'boolean' ? r.ad : (catFeatOn(r) || r.cat === '每月主打' || /選圖/.test(r.name || '')) }
 async function catToggleAd(id){
   if (catBusy) return;
   var r = catRows.find(function(x){ return x.id === id }); if (!r) return;
@@ -518,7 +522,9 @@ function catDrawModal(){
   var h = CAT_CSS + '<h3 style="margin:0 0 10px">' + (e._new ? '新增課程' : catEsc(r.name) + (catIsBase(r) ? '' : (r.spec ? '（' + catEsc(r.spec) + '）' : ''))) + '</h3>' +
     '<label style="display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--bg3);font-size:var(--fs-md);cursor:pointer"><input type="checkbox" id="cf-on" style="width:18px;height:18px"' + (r.on !== false ? ' checked' : '') + '> <b>上架</b><span class="muted" style="font-size:var(--fs-sm)">（勾起來客人才看得到、才能預約）</span></label>' +
     /* 2026-10-25 本月主打：勾了就搬到預約頁「每月主打」那區顯示，沒買方案的人一律收會員價（不看上過沒），取消勾就回原本分類 */
-    (kind === 'legacy' || r.cat === '每月主打' ? '' : '<label style="display:flex;align-items:center;gap:10px;margin:-6px 0 14px;padding:10px 12px;border-radius:10px;background:#FFF4E0;font-size:var(--fs-md);cursor:pointer"><input type="checkbox" id="cf-feat" style="width:18px;height:18px"' + (r.feat === true ? ' checked' : '') + '> <b>本月主打</b><span class="muted" style="font-size:var(--fs-sm)">（放到預約頁「每月主打」、沒方案的人都收會員價）</span></label>');
+    (kind === 'legacy' || r.cat === '每月主打' ? '' : '<label style="display:flex;align-items:center;gap:10px;margin:-6px 0 14px;padding:10px 12px;border-radius:10px;background:#FFF4E0;font-size:var(--fs-md);cursor:pointer"><input type="checkbox" id="cf-feat" style="width:18px;height:18px"' + (r.feat === true ? ' checked' : '') + '> <b>本月主打</b><span class="muted" style="font-size:var(--fs-sm)">（放到預約頁「每月主打」、沒方案的人都收會員價）</span></label>' +
+      '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-8px 0 14px;padding:0 12px 10px;background:#FFF4E0;border-radius:0 0 10px 10px;font-size:var(--fs-sm)">主打到 ' +
+        catIn('cf-featuntil', r.featUntil || '', 'date', '170px') + '<span class="muted">最後一天（含當天），過了自動恢復原本價格；不填就一直是主打</span></div>');
   h += catGrid(
     catCell('分類', '<select id="cf-catsel" onchange="catCatSel()" style="' + sty + '">' +
       (!r.cat ? '<option value="" selected disabled>請選擇分類…</option>' : '') +
@@ -653,7 +659,8 @@ function catFormGet(){
   return { cat: cat, name: catStr(g('cf-name')), spec: catStr(g('cf-spec')), desc: catStr(g('cf-desc')), dur: catStr(g('cf-dur')),
     pMember: num('cf-pm', 'pMember'), pFirst: num('cf-pf', 'pFirst'), pOrig: num('cf-po', 'pOrig'), early: num('cf-early', 'early'),
     earlyUntil: has('cf-until') ? catDay(g('cf-until')) : (o.earlyUntil || ''), pair: num('cf-pair', 'pair'), img: catStr(g('cf-img')),
-    on: !!(document.getElementById('cf-on') || {}).checked, feat: has('cf-feat') ? !!document.getElementById('cf-feat').checked : (o.feat === true), sort: +o.sort || 99, minAge: parseInt(g('cf-age'), 10) || 0,
+    on: !!(document.getElementById('cf-on') || {}).checked, feat: has('cf-feat') ? !!document.getElementById('cf-feat').checked : (o.feat === true),
+    featUntil: has('cf-featuntil') ? catDay(g('cf-featuntil')) : (o.featUntil || ''), sort: +o.sort || 99, minAge: parseInt(g('cf-age'), 10) || 0,
     multi: g('cf-multi') === 'Y', addon: has('cf-addon') ? catStr(g('cf-addon')) : (o.addon || ''), seats: catNum(g('cf-seats')), hourly: catNum(g('cf-hourly')) };
 }
 /* 用料掛在「課程名|規格」上。改名時把舊的用料複製到新名稱（舊的留著，不刪、不覆蓋新名稱已經有的）。
@@ -1216,7 +1223,7 @@ function catAddonCheckHtml(){
    價格規則（跟客人端／伺服器／後台同一條）：會員→會員價；第一次來的新客→初次體驗價（沒填用會員價／優惠價）；其他→原價；早鳥期間所有人早鳥價。 */
 function catPriceOf(r, st, today){
   var orig = r.pOrig || r.price || 0, price = orig, tier = 'orig';
-  if (!st.member && (r.feat === true || r.cat === '每月主打') && r.pMember) { price = r.pMember; tier = 'feat' }
+  if (!st.member && (catFeatOn(r) || r.cat === '每月主打') && r.pMember) { price = r.pMember; tier = 'feat' }
   else if (catIsBase(r)) {
     if (st.member && r.pMember) { price = r.pMember; tier = 'member' }
     else if (!st.member && st.first && r.pFirst) { price = r.pFirst; tier = 'first' }
