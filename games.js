@@ -177,6 +177,7 @@ function mgCard(g, isFirst){
         mgTable(['名字','電話','分數','會員','時間'], miss.map(function(r){ return [mgEsc(r.nm || '（沒有名字）'), mgEsc(r.ph), r.s, r.mem ? '是' : '否', mgTime(r.at)] }));
       h += '<div style="height:14px"></div>';
     }
+    if (g.xtWin) h += mgXtWin(g.xtWin);
     (g.tables || []).forEach(function(t){ h += '<div style="font-weight:600;margin:6px 0">' + mgEsc(t.title) + '</div>' + mgTable(t.head.map(mgEsc), t.rows.map(function(r){ return r.map(mgEsc) })) + '<div style="height:14px"></div>' });
     h += '<div style="font-weight:600;margin:6px 0">🏆 排行榜（' + g.stats.board + ' 人上榜，前 30 名）</div>' +
       mgTable(['名次','名字','電話',mgEsc(g.rankLabel || '禮物'),'送出時間'], g.rank.map(function(r, i){ return [(r.sp ? '✨ 特別獎' : r.pl ? ['🥇','🥈','🥉'][r.pl - 1] : i + 1), mgEsc(r.nm || '（沒有名字）') + (r.staff ? ' <span class="muted">（員工）</span>' : ''), mgEsc(r.ph), r.s, mgTime(r.at)] })) + (g.special ? '<div class="muted" style="font-size:var(--fs-xs);margin-top:4px">✨＝特別獎得主；特別獎得主和員工不列入前三名，🥇🥈🥉往下遞補給客人</div>' : '');
@@ -184,4 +185,53 @@ function mgCard(g, isFirst){
       mgTable(['名字','電話','玩了幾局',mgEsc(g.listLabel || '最好一局'),'拿到禮物','拿到紅利'], g.list.map(function(p){ return [mgEsc(p.nm || '（沒有名字）'), mgEsc(p.ph), p.plays, p.hi, p.best, p.bbest] }));
     h += '</div>';
     return h;
+}
+
+/* ── 2026-12-20 大熊：庫斯馬斯小鎮得獎名單，分數、獎品都要能自己改 ──
+   改的存在伺服器 xt/adj（/staff/xt/adj），原本的成績不動；客人在遊戲裡看到的得獎名單會跟著變。
+   分數改 0＝拿掉這個人、後面往前補；獎品空白＝照名次給。 */
+var mgXtEd = null;
+function mgXtWin(w){
+  var h = '<div style="font-weight:600;margin:6px 0">🏆 得獎名單（看 ' + mgEsc(w.cut) + ' 當天結束前的最高分，沒綁電話的跳過，' + (w.closed ? '已結算' : '現在是暫定、還會變') + '）</div>' +
+    '<div class="muted" style="font-size:var(--fs-xs);margin-bottom:6px">按「改」可以改分數和獎品，客人在遊戲裡看到的得獎名單會一起變。分數改成 0＝拿掉這個人，後面的往前補；獎品空白＝照名次給。前 ' + w.n + ' 名才有獎，後面灰色的是候補。</div>';
+  if (!w.rows.length) return h + '<div class="muted" style="font-size:var(--fs-sm)">還沒有資料。</div><div style="height:14px"></div>';
+  var IN = 'style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;font-size:16px;background:#fff"';
+  w.rows.forEach(function(r){
+    var win = r.rk && r.rk <= w.n, ed = mgXtEd === r.k, k = mgEsc(r.k);
+    var sAdj = r.adj && r.adj.s !== undefined && r.adj.s !== null && r.adj.s !== '';
+    h += '<div style="border:1px solid ' + (ed ? 'var(--gold,#c9a54a)' : 'var(--line,#eee)') + ';border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:var(--fs-sm)' + (win ? '' : ';color:#999;background:#fafafa') + '">' +
+      '<div style="display:flex;align-items:center;gap:8px"><b style="min-width:2.2em">' + (r.rk ? r.rk + '.' : '拿掉') + '</b>' +
+      '<div style="flex:1;min-width:0"><b>' + mgEsc(r.nm) + '</b> <span class="muted">' + mgEsc(r.ph) + '</span></div>' +
+      (ed ? '' : '<button class="btn btn-outline btn-sm" style="flex:none" onclick="mgXtEd=\'' + k + '\';renderGames(true)">改</button>') + '</div>';
+    if (ed) {
+      h += '<label style="display:block;margin-top:8px"><div class="muted" style="font-size:var(--fs-xs)">分數（原本 ' + r.s0 + '，改 0＝拿掉）</div><input id="xt-s-' + k + '" type="number" min="0" inputmode="numeric" value="' + r.s + '" ' + IN + '></label>' +
+        '<label style="display:block;margin-top:8px"><div class="muted" style="font-size:var(--fs-xs)">獎品（空白＝照名次' + (r.p0 ? '：' + mgEsc(r.p0) : '') + '）</div><input id="xt-p-' + k + '" maxlength="40" value="' + mgEsc(r.p) + '" placeholder="' + mgEsc(r.p0 || '照名次') + '" ' + IN + '></label>' +
+        '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn btn-gold btn-sm" id="xt-sv-' + k + '" onclick="mgXtSave(\'' + k + '\')">💾 存</button><button class="btn btn-outline btn-sm" onclick="mgXtEd=null;renderGames(true)">取消</button>' +
+        (r.adj || r.p ? '<button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="mgXtSave(\'' + k + '\',1)">↺ 還原</button>' : '') + '</div>';
+    } else {
+      var pTxt = win ? (r.p ? mgEsc(r.p) + ' ✏️' : mgEsc(r.p0)) : (r.p ? '（' + mgEsc(r.p) + '，不在前 ' + w.n + ' 名不會發）' : '沒有獎');
+      h += '<div style="margin-top:4px;padding-left:calc(2.2em + 8px)">分數 ' + r.s + (sAdj ? ' <span class="muted">✏️ 原本 ' + r.s0 + '</span>' : '') + '・' + pTxt + '</div>' +
+        (r.adj && r.adj.by ? '<div class="muted" style="font-size:var(--fs-xs);padding-left:calc(2.2em + 8px)">' + mgEsc(r.adj.by) + ' 改的' + (r.adj.at ? '・' + mgTime(r.adj.at) : '') + '</div>' : '');
+    }
+    h += '</div>';
+  });
+  return h + '<div style="height:6px"></div>';
+}
+async function mgXtSave(k, reset){
+  var sEl = document.getElementById('xt-s-' + k), pEl = document.getElementById('xt-p-' + k), b = document.getElementById('xt-sv-' + k);
+  var body = { key: k, s: '', p: '' };
+  if (!reset) {
+    var row = null; (mgData.games || []).forEach(function(g){ if (g.xtWin) g.xtWin.rows.forEach(function(r){ if (r.k === k) row = r }) });
+    var sv = String(sEl ? sEl.value : '').trim();
+    if (sv !== '' && !/^\d+$/.test(sv)) { alert('分數要填 0 以上的整數'); return }
+    body.s = row && sv !== '' && +sv === row.s0 ? '' : sv;   /* 跟原本一樣就不算改 */
+    body.p = String(pEl ? pEl.value : '').trim();
+    if (body.s === '0' && !confirm('分數改成 0，這個人會從得獎名單拿掉，後面的人往前補。確定？')) return;
+  } else if (!confirm('清掉這個人的調整，回到原本的分數和獎品？')) return;
+  if (b) { b.disabled = true; b.textContent = '存…' }
+  try {
+    var j = await staffApi('/staff/xt/adj', body);
+    if (!j || !j.ok) throw new Error((j && j.error) || '存不進去');
+    mgXtEd = null; await renderGames();
+  } catch(e) { alert('存不進去：' + e.message); if (b) { b.disabled = false; b.textContent = '存' } }
 }
