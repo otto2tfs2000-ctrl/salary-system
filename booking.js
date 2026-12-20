@@ -942,6 +942,8 @@ async function bkLoad(strict){
     .sort(function(a,b){ return String(a.slot).localeCompare(String(b.slot)) });
   bkAllWeb=arr.filter(function(b){ return b.source==="web" });
   bkBuildHist(arr);
+  /* 國圖的紀錄另外抓（伺服器 /staff/guotu op:hist），抓到了才補進來重畫，不擋排課板 */
+  bkLoadGtHist().then(function(changed){ if(changed){ bkBuildHist(arr); bkRender(true) } });
   bkUpdateNewBadge();
   bkStartLiveWatch();
 }
@@ -964,6 +966,28 @@ function bkBuildHist(arr){
     if(!(b.checkout||b.attend==="in"))return;
     bkKeysOf(b).forEach(function(k){ (bkHist[k]=bkHist[k]||[]).push(b) });
   });
+  bkGtHist.forEach(function(v){ var k=bkNorm(v.customer.phone); if(k)(bkHist[k]=bkHist[k]||[]).push(v) });
+}
+/* 國圖店的來店紀錄（2026-12-20 大熊：體驗價一人一次，不分哪一店）。
+   國圖沒有報到／核銷，所以「上課日已經過了、沒取消」就當作來過。
+   國圖的單只有一行課程文字「課名（規格）×1＋加購、課名…」，切成跟旗艦一樣的 items。 */
+var bkGtHist=[], bkGtAt=0, bkGtP=null;
+function bkGtItems(course){
+  return String(course||"").split("、").map(function(t){
+    var nm=t.replace(/[（(×＋].*$/,"").trim(), sp=(t.match(/[（(]([^）)]*)[）)]/)||[])[1]||"";
+    return nm?{name:nm,spec:sp}:null }).filter(Boolean);
+}
+function bkLoadGtHist(){
+  if(bkGtP)return bkGtP.then(function(){ return false });
+  if(Date.now()-bkGtAt<5*60000||typeof staffApi!=="function")return Promise.resolve(false);
+  var today=ds(new Date()).replace(/\//g,"-");
+  bkGtP=staffApi("/staff/guotu",{op:"hist",date:today}).then(function(j){
+    if(!j||!j.ok||!Array.isArray(j.list))return false;
+    bkGtHist=j.list.filter(function(x){ return x.date<today&&x.phone }).map(function(x){
+      return {id:"gt:"+x.date+":"+x.id, gt:1, date:x.date.replace(/-/g,"/"), customer:{name:x.name||"",phone:x.phone}, items:bkGtItems(x.course)} });
+    bkGtAt=Date.now(); return true;
+  }).catch(function(){ return false }).then(function(r){ bkGtP=null; return r });
+  return bkGtP;
 }
 /* 這筆預約之前（日期更早）的來店紀錄，新的排前面 */
 function bkPastVisits(b){
@@ -3710,9 +3734,9 @@ function bkCard(b){
       (function(){
         if(!bkIndexReady||bkIsMember(b))return "";
         var pv=bkPastVisits(b); if(!pv.length)return "";
-        var tip=pv.map(function(v){ return v.date+" "+bkVisitWho(v,b)+bkVisitItems(v) }).join("\n");
+        var tip=pv.map(function(v){ return v.date+" "+(v.gt?"【國圖】":"")+bkVisitWho(v,b)+bkVisitItems(v) }).join("\n");
         var lv=pv[0], paint=bkIsPainting(lv);
-        return '<span class="bk-tag '+(paint?"vp":"vm")+'" title="'+esc(tip)+'">二次體驗・上次 '+
+        return '<span class="bk-tag '+(paint?"vp":"vm")+'" title="'+esc(tip)+'">二次體驗・上次 '+(lv.gt?'國圖 ':'')+
           esc(String(lv.date).slice(5))+' '+(paint?"繪畫":"多媒材")+'・'+esc(bkVisitWho(lv,b)+bkVisitItems(lv))+
           (pv.length>1?'（來過 '+pv.length+' 次）':'')+
           ((function(){
