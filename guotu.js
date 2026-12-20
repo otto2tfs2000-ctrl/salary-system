@@ -5,7 +5,7 @@
    顏色換粉紅色系，一眼看得出是國圖。核銷、座位表、訂金這些旗艦功能國圖沒有，所以不放。 */
 (function(){
 var SLOTS = ['10:00–12:00', '13:30–15:30', '16:00–18:00'];
-var store = 'flagship', day = null, date = ymd(new Date()), err = '', busy = false, seq = 0, q = '', shut = {};
+var homeAsked = false, store = 'flagship', day = null, date = ymd(new Date()), err = '', busy = false, seq = 0, q = '', shut = {};
 try { if (localStorage.getItem('todayStore') === 'guotu') store = 'guotu' } catch (e) {}
 
 function ymd(d){ return new Date(d.getTime() + 288e5).toISOString().slice(0, 10) }
@@ -18,7 +18,10 @@ async function call(body, d){
     var j = await staffApi('/staff/guotu', Object.assign({ date: d }, body));
     if (!j || !j.ok) throw new Error((j && j.error) || '伺服器沒有回應');
     if (mine !== seq || d !== date) return true;
-    day = j.day; err = ''; draw(); return true;
+    day = j.day; err = ''; draw();
+    /* 旗艦會員標記要等會員名單（booking.js 那份）讀好，讀好再畫一次 */
+    if (window.bkHomeLoad && !homeAsked) { homeAsked = true; window.bkHomeLoad().then(draw) }
+    return true;
   } catch (e) {
     if (mine !== seq) return false;
     err = e.message;
@@ -79,6 +82,7 @@ function card(b){
   return '<div class="bk-card' + (b.deposit && !/不用|免/.test(b.deposit) ? ' dep' : '') + '">' +
     '<div class="bk-who"><b class="bk-nm">' + esc(b.name || '—') + '</b>' +
       (b.childName ? '<span class="bk-childname">・小朋友 ' + esc(b.childName) + '</span>' : '') + ' ' + pplText(b) +
+      (window.bkHomeTag && b.phone ? window.bkHomeTag(b.phone, 'guotu') : '') +
       (online ? '<span class="bk-tag ai">線上預約</span>' : '<span class="bk-tag s">現場登記</span>') +
       (two ? '<span class="bk-tag t">連堂 ' + SLOTS[b.slot].slice(0, 5) + '–' + SLOTS[b.slot2].slice(-5) + '</span>' : '') +
       (+b.seats > +b.people ? '<span class="bk-tag">佔 ' + b.seats + ' 位</span>' : '') + '</div>' +

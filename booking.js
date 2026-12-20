@@ -2585,10 +2585,21 @@ function bkBuildIndex(j){
       if(typeof mbExpEff==="function"){ var ee=mbExpEff(m); if(ee.date&&ee.date<today)ex=ee.date }
     }catch(e){}
     var gi=m.gifts?bkGiftInfo(m):null;
-    bkMemBal[p]={points:+c.points||0,sessions:+c.sessions||0,tkt:tkt,pz:pz,ex:ex,gift:gi&&gi.bal>0?bkGiftText(gi):""};
+    bkMemBal[p]={points:+c.points||0,sessions:+c.sessions||0,tkt:tkt,pz:pz,ex:ex,gift:gi&&gi.bal>0?bkGiftText(gi):"",
+      store:m.store==="guotu"||m.store==="both"?m.store:"flagship"};
   });
   bkIndexReady=true; bkIndexAt=Date.now();
 }
+/* 會員歸屬店（2026-12-20 大熊）：約到「不是自己那一店」的課，卡片要標是哪一店的會員。
+   members/{電話}/store 沒填＝旗艦，both＝兩店都是（不標）。國圖預約表（guotu.js）也借這份名單查，不用再抓一次。 */
+var BK_HOME={flagship:"旗艦會員",guotu:"國圖會員"};
+function bkHomeTag(phone,here){
+  var p=bkIndex[bkNorm(phone)], x=p&&bkMemBal[p];
+  if(!x||x.store===here||!BK_HOME[x.store])return "";
+  return '<span class="bk-tag" style="background:'+(x.store==="guotu"?"#FCE4EC;color:#AD1457;border:1.5px solid #E91E63":"#E3F2FD;color:#1565C0;border:1.5px solid #1E88E5")+';font-weight:700" title="這位是'+BK_HOME[x.store].slice(0,2)+'店的會員">'+BK_HOME[x.store]+'</span>';
+}
+window.bkHomeTag=function(phone,here){ return bkIndexReady?bkHomeTag(phone,here):"" };
+window.bkHomeLoad=function(){ return bkLoadIndex().catch(function(){}) };
 async function bkLoadIndex(){
   if(bkIndexReady&&Date.now()-bkIndexAt<BK_INDEX_TTL)return;
   bkBuildIndex(await staffMembers(false)||{});
@@ -3681,6 +3692,7 @@ function bkCard(b){
       ' '+bkPplText(b)+
       /* 卡片上不再標 NEW（2026-09-23 老闆要求），分頁旁的紅點提醒照舊 */
       (!bkIndexReady?'':bkIsMember(b)?'<span class="bk-tag m">會員</span>':'<span class="bk-tag nc">新客</span>')+
+      (bkIndexReady?bkHomeTag(bkResolvedPhone(b),"flagship"):"")+
       /* 🎁 贈送金（2026-11-13）：還有沒用完、沒過期的就掛金色標籤，核銷時記得問要不要用 */
       (function(){
         var x=bkIndexReady&&bkMemBal[bkResolvedPhone(b)];
