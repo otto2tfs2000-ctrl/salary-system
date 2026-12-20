@@ -3717,6 +3717,11 @@ function bkCard(b){
       /* 卡片上不再標 NEW（2026-09-23 老闆要求），分頁旁的紅點提醒照舊 */
       (!bkIndexReady?'':bkIsMember(b)?'<span class="bk-tag m">會員</span>':'<span class="bk-tag nc">新客</span>')+
       (bkIndexReady?bkHomeTag(bkResolvedPhone(b),"flagship"):"")+
+      /* 從哪裡來的（2026-12-20）：廣告簡易版帶的代號 adLink，或預約頁記下的 App（via）。看廣告實際帶來幾筆預約用 */
+      (function(){
+        var t=b.adLink?"📣 廣告 "+b.adLink:b.via==="fb"?"📣 臉書進來":b.via==="ig"?"📣 IG 進來":"";
+        return t?'<span class="bk-tag" style="background:#FFF3E0;color:#E65100;border:1.5px solid #FB8C00" title="客人是從這裡打開預約頁的">'+esc(t)+'</span>':"";
+      })()+
       /* 🎁 贈送金（2026-11-13）：還有沒用完、沒過期的就掛金色標籤，核銷時記得問要不要用 */
       (function(){
         var x=bkIndexReady&&bkMemBal[bkResolvedPhone(b)];
