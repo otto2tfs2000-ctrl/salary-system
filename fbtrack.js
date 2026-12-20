@@ -5,6 +5,7 @@
    資料一律透過伺服器 /staff/fb/*（otto2-booking-f9ef7 fbTrack/，不公開）。所有登入的員工都看得到。
    ══════════════════════════════════════════════════════════ */
 var fbtData = null, fbtDays = 7, fbtPoll = null, fbtBusy = false, fbtMsg = '';
+var fbwData = null, fbwErr = '', fbwOpen = false;   /* 每週轉換卡（2026-12-20） */
 var FBT_RANGES = [[1, '最近 1 天'], [7, '最近 7 天'], [30, '最近 30 天'], [45, '最近 45 天']];
 var FBT_TWD = 32;   /* 美金換台幣，只用來顯示大約花費 */
 
@@ -25,6 +26,7 @@ function fbtClock(iso){
 async function renderFbTrack(){
   var el = document.getElementById('fbtrack-body'); if (!el) return;
   if (!fbtData) el.innerHTML = '<div class="empty">載入臉書追蹤中…</div>';
+  fbwLoad();
   await fbtLoad(true);
 }
 async function fbtLoad(quiet){
@@ -72,7 +74,7 @@ function fbtDraw(){
   var by = function(c){ return open.filter(function(x){ return x.cat === c }) };
   var done = all.filter(function(x){ return x.handled });
 
-  var h = '<div class="card"><div class="card-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">📣 臉書追蹤・旗艦店' +
+  var h = fbwCard() + '<div class="card"><div class="card-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">📣 臉書追蹤・旗艦店' +
     '<span style="margin-left:auto"></span>' +
     '<select onchange="fbtSetDays(this.value)" style="padding:5px 8px;border-radius:8px;border:1px solid var(--border2)">' +
     FBT_RANGES.map(function(r){ return '<option value="' + r[0] + '"' + (r[0] === fbtDays ? ' selected' : '') + '>' + r[1] + '</option>' }).join('') + '</select>' +
@@ -153,4 +155,63 @@ function fbtOpenInbox(id){
   var x = fbtData && fbtData.items && fbtData.items[id]; if (!x) return;
   fbtCopyOld(x.name || '');
   window.open('https://business.facebook.com/latest/inbox/all?asset_id=107976131727478', '_blank', 'noopener');
+}
+
+/* ══════════════════════════════════════════════════════════
+   📊 每週轉換（2026-12-20 大熊說「做出來」）
+   從廣告來的人，每週有幾個真的登記、付訂金、來上課。兩條路分開算，都不用多記東西：
+   ・私訊：那週第一次私訊的人，伺服器拿名字／電話對預約表（材料包詢問另外數）
+   ・廣告預約連結：客人從廣告精簡版預約頁自己送出的預約（連結 c= 的代號）
+   同一筆預約兩邊都對到只算一次。數字會一直補到 30 天後，所以看「兩週前」那列最準。
+   資料：伺服器 /staff/fb/weekly（只讀）
+   ══════════════════════════════════════════════════════════ */
+async function fbwLoad(){
+  try { var j = await staffApi('/staff/fb/weekly', {}); fbwData = j.weeks || []; fbwErr = j.spendError || '' }
+  catch (e) { fbwData = fbwData || []; fbwErr = '讀不到每週轉換：' + e.message }
+  if (fbtData) fbtDraw();
+}
+function fbwPct(a, b){ return b ? Math.round(a / b * 100) + '%' : '—' }
+function fbwMoney(v){ return v == null ? '—' : 'NT$ ' + Number(v).toLocaleString() }
+function fbwMD(ymd){ var p = String(ymd || '').split('-'); return p.length === 3 ? (+p[1]) + '/' + (+p[2]) : ymd }
+function fbwCard(){
+  if (!fbwData) return '<div class="card"><div class="card-title">📊 每週轉換・旗艦店</div><div class="muted">載入中…</div></div>';
+  if (!fbwData.length) return '<div class="card"><div class="card-title">📊 每週轉換・旗艦店</div><div style="color:#a33">' + fbtEsc(fbwErr || '還沒有資料') + '</div></div>';
+  var full = fbwData.filter(function(w){ return !w.partial });
+  var w = full[full.length - 1] || fbwData[fbwData.length - 1];
+  var cost = w.spend != null && w.booked ? Math.round(w.spend / w.booked) : null;
+  var tile = function(label, val, sub){
+    return '<div style="flex:1 1 130px;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fff">' +
+      '<div class="muted" style="font-size:12px">' + label + '</div><div style="font-size:22px;font-weight:700;margin-top:2px">' + val + '</div>' +
+      (sub ? '<div class="muted" style="font-size:11.5px;margin-top:2px">' + sub + '</div>' : '') + '</div>';
+  };
+  var h = '<div class="card"><div class="card-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">📊 每週轉換・旗艦店' +
+    '<span class="muted" style="font-weight:400;font-size:13px">上週 ' + fbwMD(w.from) + '–' + fbwMD(w.to) + '</span>' +
+    '<span style="margin-left:auto"></span><button class="btn btn-outline btn-sm" onclick="fbwData=null;fbtDraw();fbwLoad()">↻</button></div>';
+  h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">' +
+    tile('新詢問（私訊）', w.msg, (w.kit ? '另有材料包詢問 ' + w.kit + ' 位' : '') ) +
+    tile('詢問 → 登記', fbwPct(w.msgBk, w.msg), w.msgBk + ' 位登記' + (w.ad ? '・廣告連結另 ' + w.ad + ' 筆' : '') + (w.app ? '・臉書／IG 打開預約頁 ' + w.app + ' 筆' : '')) +
+    tile('登記 → 到課', fbwPct(w.came, w.booked), '已上課 ' + w.came + ' 位／登記 ' + w.booked + ' 位') +
+    tile('每筆登記廣告成本', cost == null ? '—' : 'NT$ ' + cost.toLocaleString(), '廣告花費 ' + fbwMoney(w.spend)) +
+    '</div>';
+  var codes = Object.keys(w.adCodes || {});
+  if (codes.length) h += '<div style="margin-top:8px;font-size:13px">廣告連結預約：' + codes.map(function(c){ var x = w.adCodes[c];
+    return '<span style="display:inline-block;border:1px solid var(--border2);border-radius:9px;padding:1px 8px;margin:2px 4px 2px 0">' + fbtEsc(c) + '：' + x.n + ' 筆・訂金 ' + x.paid + '・到課 ' + x.came + '</span>' }).join('') + '</div>';
+  h += '<details style="margin-top:10px"' + (fbwOpen ? ' open' : '') + ' ontoggle="fbwOpen=this.open"><summary style="cursor:pointer;font-size:13px">看最近 ' + fbwData.length + ' 週</summary>' +
+    '<div style="overflow-x:auto;margin-top:6px"><table style="border-collapse:collapse;font-size:12.5px;white-space:nowrap;width:100%">' +
+    '<tr style="text-align:left;color:var(--text3)"><th style="padding:4px 6px">週</th><th style="padding:4px 6px">私訊詢問</th><th style="padding:4px 6px">很想來</th><th style="padding:4px 6px">私訊登記</th><th style="padding:4px 6px">詢問→登記</th><th style="padding:4px 6px">廣告連結預約</th><th style="padding:4px 6px">臉書／IG 打開預約頁</th><th style="padding:4px 6px">付訂金</th><th style="padding:4px 6px">到課</th><th style="padding:4px 6px">廣告花費</th><th style="padding:4px 6px">每筆登記成本</th></tr>';
+  fbwData.slice().reverse().forEach(function(x){
+    var c = x.spend != null && x.booked ? 'NT$ ' + Math.round(x.spend / x.booked).toLocaleString() : '—';
+    h += '<tr style="border-top:1px solid var(--border)"><td style="padding:4px 6px">' + fbwMD(x.from) + '–' + fbwMD(x.to) + (x.partial ? '（本週）' : '') + '</td>' +
+      '<td style="padding:4px 6px">' + x.msg + '</td><td style="padding:4px 6px">' + x.hot + '</td><td style="padding:4px 6px">' + x.msgBk + '</td>' +
+      '<td style="padding:4px 6px">' + fbwPct(x.msgBk, x.msg) + '</td><td style="padding:4px 6px">' + x.ad + '</td><td style="padding:4px 6px">' + (x.app || 0) + '</td>' +
+      '<td style="padding:4px 6px">' + x.paid + '</td><td style="padding:4px 6px">' + x.came + '</td>' +
+      '<td style="padding:4px 6px">' + fbwMoney(x.spend) + '</td><td style="padding:4px 6px">' + c + '</td></tr>';
+  });
+  h += '</table></div></details>';
+  h += '<div class="muted" style="font-size:var(--fs-xs);line-height:1.8;margin-top:8px">' +
+    '每一列是「那週第一次私訊的人」和「那週從廣告連結送出的預約」，之後登記、付訂金、來上課都會自動補上，所以看兩週前那列最準。' +
+    '<br>只算旗艦店 Messenger，還沒有 IG；名字和電話都對不到的人會算成沒登記。同一筆預約兩條路都對到只算一次。' +
+    (fbwErr ? '<br>廣告花費：' + fbtEsc(fbwErr.indexOf('讀不到每週') === 0 ? fbwErr : '伺服器還讀不到廣告帳號，先顯示「—」') : '') +
+    '</div></div>';
+  return h;
 }
