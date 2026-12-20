@@ -2592,11 +2592,11 @@ function bkBuildIndex(j){
 }
 /* 會員歸屬店（2026-12-20 大熊）：約到「不是自己那一店」的課，卡片要標是哪一店的會員。
    members/{電話}/store 沒填＝旗艦，both＝兩店都是（不標）。國圖預約表（guotu.js）也借這份名單查，不用再抓一次。 */
-var BK_HOME={flagship:"旗艦會員",guotu:"國圖會員"};
+var BK_HOME={flagship:"旗",guotu:"國"};   /* 2026-12-20 大熊：只要一個字 */
 function bkHomeTag(phone,here){
   var p=bkIndex[bkNorm(phone)], x=p&&bkMemBal[p];
   if(!x||x.store===here||!BK_HOME[x.store])return "";
-  return '<span class="bk-tag" style="background:'+(x.store==="guotu"?"#FCE4EC;color:#AD1457;border:1.5px solid #E91E63":"#E3F2FD;color:#1565C0;border:1.5px solid #1E88E5")+';font-weight:700" title="這位是'+BK_HOME[x.store].slice(0,2)+'店的會員">'+BK_HOME[x.store]+'</span>';
+  return '<span class="bk-tag" style="background:'+(x.store==="guotu"?"#FCE4EC;color:#AD1457;border:1.5px solid #E91E63":"#E3F2FD;color:#1565C0;border:1.5px solid #1E88E5")+';font-weight:700" title="這位是'+(x.store==="guotu"?"國圖":"旗艦")+'店的會員">'+BK_HOME[x.store]+'</span>';
 }
 window.bkHomeTag=function(phone,here){ return bkIndexReady?bkHomeTag(phone,here):"" };
 window.bkHomeLoad=function(){ return bkLoadIndex().catch(function(){}) };
