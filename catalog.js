@@ -488,6 +488,20 @@ function catNew(){
       pair: 0, img: '', on: true, sort: 99, minAge: 0, multi: false, addon: '', seats: 0, hourly: 0 }, ord: mx + 10 };
   catDrawModal();
 }
+/* 加一個尺寸（2026-12-20 大熊）：以前要按「新增課程」再把課名打得一模一樣，很難發現。
+   這裡從正在編輯的那一列複製課名、分類、說明、時長、圖片、年齡、佔位、主打，只留尺寸和價格給人填；
+   店別、排序、簡易版在 catSave 裡照同名的課自動套。 */
+function catAddSize(){
+  var o = catEdit && catEdit.orig; if (!o || catIsTier(o)) return;
+  if (!String(o.spec || '').trim()) { alert('這門課現在只有一個尺寸，「規格」是空的。\n\n請先在「規格」填上這個尺寸（例：30x30cm）並儲存，再按「加一個尺寸」，客人才分得出要選哪一個。'); return }
+  var mx = 0; catRows.forEach(function(r){ if ((+r.ord || 0) > mx) mx = +r.ord });
+  catEdit = { id: 'n' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), _new: true, _size: o.name, orig: null,
+    row: { cat: o.cat || '', name: o.name, spec: '', desc: o.desc || '', dur: o.dur || '', price: 0, pMember: 0, pFirst: 0, pOrig: 0, early: 0, earlyUntil: '',
+      pair: 0, img: o.img || '', on: true, sort: +o.sort || 99, minAge: +o.minAge || 0, multi: !!o.multi, addon: '', seats: +o.seats || 0, hourly: +o.hourly || 0,
+      feat: o.feat === true, featUntil: o.featUntil || '' }, ord: mx + 10 };
+  catDrawModal();
+  var sp = document.getElementById('cf-spec'); if (sp) sp.focus();
+}
 function catOpen(id){
   var r = catRows.find(function(x){ return x.id === id }); if (!r) return;
   catEdit = { id: id, _new: false, orig: JSON.parse(JSON.stringify(r)), row: JSON.parse(JSON.stringify(r)) };
@@ -519,7 +533,7 @@ function catDrawModal(){
   var kind = !e._new && catIsLegacy(r) ? 'legacy' : !e._new && catIsBase(r) ? 'base' : 'normal';
   var sty = 'padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm)';
   var W = '100%';
-  var h = CAT_CSS + '<h3 style="margin:0 0 10px">' + (e._new ? '新增課程' : catEsc(r.name) + (catIsBase(r) ? '' : (r.spec ? '（' + catEsc(r.spec) + '）' : ''))) + '</h3>' +
+  var h = CAT_CSS + '<h3 style="margin:0 0 10px">' + (e._size ? catEsc(e._size) + '・加一個尺寸' : e._new ? '新增課程' : catEsc(r.name) + (catIsBase(r) ? '' : (r.spec ? '（' + catEsc(r.spec) + '）' : ''))) + '</h3>' +
     '<label style="display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--bg3);font-size:var(--fs-md);cursor:pointer"><input type="checkbox" id="cf-on" style="width:18px;height:18px"' + (r.on !== false ? ' checked' : '') + '> <b>上架</b><span class="muted" style="font-size:var(--fs-sm)">（勾起來客人才看得到、才能預約）</span></label>' +
     /* 2026-10-25 本月主打：勾了就搬到預約頁「每月主打」那區顯示，沒買方案的人一律收會員價（不看上過沒），取消勾就回原本分類 */
     (kind === 'legacy' || r.cat === '每月主打' ? '' : '<label style="display:flex;align-items:center;gap:10px;margin:-6px 0 14px;padding:10px 12px;border-radius:10px;background:#FFF4E0;font-size:var(--fs-md);cursor:pointer"><input type="checkbox" id="cf-feat" style="width:18px;height:18px"' + (r.feat === true ? ' checked' : '') + '> <b>本月主打</b><span class="muted" style="font-size:var(--fs-sm)">（放到預約頁「每月主打」、沒方案的人都收會員價）</span></label>' +
@@ -573,6 +587,7 @@ function catDrawModal(){
     catCell('計時', catIn('cf-hourly', r.hourly || '', 'number', W), '每小時多少錢（計時課才填）'));
   h += '<div style="position:sticky;bottom:0;background:#fff;padding:12px 0 4px;margin-top:14px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;z-index:5"><button class="btn btn-gold" id="cf-save" onclick="catSave()" style="min-width:110px">儲存</button>' +
     '<button class="btn btn-outline" onclick="catCloseModal()">取消</button>' +
+    (e._new || lockSpec ? '' : '<button class="btn btn-outline" onclick="catAddSize()">＋ 加一個尺寸</button>') +
     (e._new ? '' : (function(){
       var n = catRows.filter(function(x){ return x.name === e.orig.name }).length;
       var b1 = '<button class="btn btn-del" onclick="catDelete(false)">刪除這個規格</button>';
@@ -679,6 +694,7 @@ async function catSave(){
   var v = catFormGet(), e = catEdit;
   if (!v.name) { alert('請填課程名稱'); return }
   if (!v.cat) { alert('請填分類'); return }
+  if (catEdit._size && !v.spec) { alert('請填這個尺寸的「規格」（例：40x40cm）'); return }
   if (v.early && !v.earlyUntil) { alert('有填早鳥價，請也填早鳥截止日'); return }
   if (!v.early && v.earlyUntil) { alert('有填早鳥截止日，請也填早鳥價'); return }
   if ((v.pMember || v.pFirst) && !v.pOrig) { alert('有填會員價或初次體驗價，請先填原價（課程卡片要先顯示原價）'); return }
