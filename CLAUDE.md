@@ -9,12 +9,10 @@
 ## 零之一、08-13～08-18 又做了這些事（現行版本）
 
 ### 現在的版本號（改任何一支之前先確認手上這份對不對）
-- `otto2-notify/server.js`：`2026-08-18-mybookings`
-- `otto2artclub-booking/index.html`：`v4.24`
-- `salary-system/booking.js`：`20260818b`
-- `salary-system/inventory.js`：`20260815b`
-- `salary-system/consumables.js`：`20260817b`
-- `salary-system/app.js`、`finance.js`、`member.js`：版本號散在各自的 commit，改之前直接 `grep` `index.html` 裡對應的 `?v=`，不要用這份文件記的數字，這份不保證每次都同步更新。
+這份文件不記版本號（記了就過時），要用的時候直接查：
+- `otto2-notify/server.js`：`grep SERVER_VERSION server.js`，線上的看 `/health` 的 `version`
+- `otto2artclub-booking/index.html`：搜尋檔案裡最新的 `v4.` 標記
+- `salary-system` 每支 .js：`grep '?v=' index.html`
 
 ### 新增功能
 - **座位表**（`booking.js` `SEAT_AREAS`）：今日排課每個時段自動建議客人坐吧台／畫架／教室／臨時桌，5-7歲選圖小朋友優先吧台。**是「點兩下」不是拖曳**——拖曳在老闆手機上測了兩輪都失敗（Pointer Events 相容性問題），改成點卡片再點目標區塊。手動指定過的位置存在 `booking.seatArea`，不會被自動建議洗掉。「壩台」已經正名成「吧台」（含歷史資料一起改過，不會有殘留的舊名字對不起來）。
@@ -38,7 +36,7 @@
 ### 環境/踩坑筆記（給接手的人）
 - **Browser 測試工具偶爾會出現 `window.innerHeight===0`** 的假象（分頁沒真的 attach），導致座標點擊、`elementFromPoint` 之類的操作靜默失敗、卻不報錯。呼叫一次 `computer{action:"screenshot"}` 通常能讓分頁重新 attach。這是測試環境的問題，不是應用程式本身的 bug，遇到「明明程式碼看起來對，但測試結果是空的」要先懷疑這個。
 - **這個環境沒有 Node.js**，`booking.js`/`inventory.js` 這些都用 IIFE 包起來，內部函式不會掛在 `window` 上。要驗證邏輯，是把整支原始檔複製一份，用瀏覽器載入、mock 掉 `fetch`/`localStorage`/`Notification`/`EventSource` 等等，跑出真實的 DOM 結果來看——不是憑空猜邏輯對不對。
-- **`salary-system` 資料夾裡混進一份過期的 `server.js`**（38K，Aug 10 的舊版，938 行；正式的在 `otto2-notify` 裡，1700+ 行）。這份沒有被任何地方部署或引用，是無害的殘留檔案，但改東西之前**千萬不要誤改到這份**，先確認路徑是 `otto2-notify-main/server.js`。
+- **`salary-system` 裡那份過期的 `server.js` 已經刪掉了**（2026-12-22 確認）。正式的在 `otto2-notify/server.js`。
 
 ---
 
@@ -48,7 +46,7 @@
 
 | 倉庫 | 用途 | 上線位置 |
 |---|---|---|
-| `salary-system` | **後台**（老師與行政用）。index.html 只是外殼，功能都在那十支 .js | GitHub Pages |
+| `salary-system` | **後台**（老師與行政用）。index.html 只是外殼，功能都在各支 .js（以 `index.html` 載入的為準） | GitHub Pages |
 | `otto2artclub-booking` | **客人端預約頁**。整支程式都在 `index.html` 裡 | GitHub Pages |
 | `otto2-notify` | **Railway 後端**。LINE 推播、行事曆資料、客人端讀取端點 | Railway 自動部署 |
 
@@ -81,11 +79,11 @@ LINE 圖文選單已經指向這個網址（08-09 修正）。
 ## 二、踩過的坑（最重要，請先看這節）
 
 ### 1. 改錯檔案，三輪工作白做
-`otto2artclub-booking` 裡有 `index.html` 和 `liff-index.html` 兩支。
+`otto2artclub-booking` 以前有 `index.html` 和 `liff-index.html` 兩支。
 **GitHub Pages 服務的是 `index.html`**，但連續三輪都在改 `liff-index.html`，
 客人端從頭到尾沒生效，中間還測了好幾次都以為是別的問題。
 
-- `liff-index.html` 已經沒用了，**建議直接刪掉**（`salary-system` 裡也有一份舊的，一起刪）
+- `liff-index.html` 兩個倉庫都已經刪掉了（2026-12-22 確認）
 - 動客人端之前，先確認 GitHub Pages 到底服務哪一支
 
 ### 2. 版本號沒跳，等於沒上線
@@ -106,14 +104,14 @@ server.js 可以用 `/health` 的 `version` 比對。
 `booking.js` 則是自己 `rows.shift()` 砍標題。兩支行為不同，照抄會出錯。
 
 ### 5. 客人端有 localStorage 快取
-`SHEET_CACHE_KEY`（目前 `otto2_liff_sheets_v3`）。
+`SHEET_CACHE_KEY`（現值直接看 `index.html`）。
 改了解析邏輯要把這個鍵往下跳，否則所有客人讀的還是舊格式的暫存。
 
 ---
 
 ## 三、這三天完成的事
 
-### 後端 `server.js`（現行版本 `2026-08-10-multislot`）
+### 後端 `server.js`（當時版本 `2026-08-10-multislot`）
 `/health` 應該回傳這五個旗標，缺一個就代表部署有問題：
 `hasStaffList` `hasLiffRead` `hasCalendarFeed` `hasSeats`（外加 version）
 
@@ -226,9 +224,9 @@ server.js 可以用 `/health` 的 `version` 比對。
 
 先跑一次現況檢查，不要直接開始改：
 
-1. 開 `https://otto2-notify-production.up.railway.app/health`，確認 `version` 是 `2026-08-18-mybookings`（或更新）
-2. 確認 `otto2artclub-booking/index.html` 是不是 `v4.24`（或更新，右上角有版本標記）
-3. 確認 `salary-system/index.html` 裡每支 .js 的版本號跟檔案更新時間對得上（見最前面「零之一」列的版本號）
+1. 開 `https://otto2-notify-production.up.railway.app/health`，確認 `version` 跟 `server.js` 裡的 `SERVER_VERSION` 一樣
+2. 確認手上的 `otto2artclub-booking/index.html` 是 GitHub 上最新的那份
+3. 確認 `salary-system/index.html` 裡每支 .js 的版本號跟檔案更新時間對得上
 4. 問老闆「儲存失敗」那個紅字還在不在——**這個從 08-11 就沒查過，一直是最高優先但沒人碰過**
 5. 確認 Google Apps Script「Otto2 上課提醒」專案裡 `syncCalendar` 觸發器還在（08-18 曾經整個消失過一次，
    查了很久才發現，行事曆同步因此停擺好幾天沒人發現）
@@ -244,11 +242,7 @@ server.js 可以用 `/health` 的 `version` 比對。
 08-09～08-11 的歷史紀錄，架構背景還有效，但版本號、待辦清單已經過期。
 特別是這幾點常被搞錯：
 
-- `otto2artclub-booking/liff-index.html` **不是 index.html 的複本**，
-  它停留在舊版且已廢棄，客人端讀的是 `index.html`。建議刪除。
-- `otto2-notify/server.js` **有三十幾個端點**，不是三個。
+- `otto2-notify/server.js` **端點很多（2026-12 已超過兩百個）**，不是三個。
   完整清單以檔案內容為準，不要照 README 判斷。
 - 使用者手上的 ZIP 可能不是最新的。動任何檔案前，
   先用 `/health` 的 version 或 GitHub 的更新時間確認。
-- `salary-system` 資料夾裡有一份過期的 `server.js`（見「零之一」最後一條），
-  不是正式在跑的那份，正式的在 `otto2-notify-main/server.js`。
