@@ -941,6 +941,7 @@ async function bkLoad(strict){
   bkList=arr.filter(function(b){ return b.date===d })
     .sort(function(a,b){ return String(a.slot).localeCompare(String(b.slot)) });
   bkAllWeb=arr.filter(function(b){ return b.source==="web" });
+  bkUnpaid=bkUnpaidFrom(raw,todayK);
   bkBuildHist(arr);
   /* 國圖的紀錄另外抓（伺服器 /staff/guotu op:hist），抓到了才補進來重畫，不擋排課板 */
   bkLoadGtHist().then(function(changed){ if(changed){ bkBuildHist(arr); bkRender(true) } });
@@ -1032,6 +1033,40 @@ function bkVisitItems(v){
    有幾筆。用 ts（送出時間的 ISO 字串）比字典序就能判斷先後，
    不用額外存 id 對照表。 */
 var bkAllWeb=[];
+/* 待收訂金（2026-12-21 老闆要求：沒付訂金也要登記，但要在後台提醒）。
+   上課日是今天以後、還沒核銷、訂金狀態是「待收」的都算。
+   LINE Pay 超過時限沒付、被 /cron/release 標成 expired 的也列出來，不然人就不見了。 */
+var bkUnpaid=[];
+function bkUnpaidFrom(raw,todayK){
+  var live={};
+  raw.forEach(function(b){ if(b.status!=="cancelled"&&b.status!=="expired")
+    live[bkNorm((b.customer&&b.customer.phone)||"")+"|"+b.date]=1 });
+  return raw.filter(function(b){
+    if(b.status==="cancelled"||b.checkout||String(b.date||"")<todayK)return false;
+    if(bkDepState(b).s!=="wait")return false;
+    /* 放掉之後客人又重約同一天的，只留新的那筆 */
+    var ph=bkNorm((b.customer&&b.customer.phone)||"");
+    return !(b.status==="expired"&&ph&&live[ph+"|"+b.date]);
+  }).sort(function(a,c){ return String(a.date+a.slot).localeCompare(String(c.date+c.slot)) });
+}
+/* 登記超過一天（要提醒客人了）、兩天內就要上課、或名額已放掉 → 亮紅 */
+function bkUnpaidUrgent(b){
+  var soon=new Date(); soon.setDate(soon.getDate()+2);
+  return b.status==="expired"||String(b.date)<=ds(soon)||
+    (b.ts&&ds(new Date(b.ts))<ds(new Date()));
+}
+function bkUnpaidHtml(){
+  return bkUnpaid.map(function(b){
+    var c=b.customer||{}, dp=bkDepState(b), at=b.ts?new Date(b.ts):null;
+    return '<div class="bk-prow"><span><b>'+esc(c.name||"客人")+'</b>'+(c.phone?'　'+esc(c.phone):'')+
+      (bkUnpaidUrgent(b)?'　<b class="bk-shred">'+(b.status==="expired"?"名額已放掉":"要提醒")+'</b>':'')+
+      '<small>'+esc(b.date)+' '+esc(b.actualTime||b.slot||"")+'　'+(+b.people||1)+' 位・$'+dp.amt.toLocaleString()+
+      (at?'・'+(at.getMonth()+1)+'/'+at.getDate()+' 登記':'')+(b.createdBy?' '+esc(b.createdBy):'')+'</small></span>'+
+      '<button class="bk-shedit" data-upday="'+esc(b.date)+'">看當天</button>'+
+      (b.source==="manual"?'<button class="bk-shedit" data-upfree="'+esc(b.id)+'">不用收</button>':'')+
+      '<button class="bk-shgo" data-updep="'+esc(b.id)+'">收訂金</button></div>';
+  }).join("");
+}
 var bkCustCancels=[];
 function bkCancelBannerHtml(){
   if(!bkCustCancels.length)return "";
@@ -1576,7 +1611,10 @@ function bkTilesHtml(dsNow){
   /* 備料 */
   var sh=bkShort, shN=sh&&sh.list?sh.list.length:0;
   /* 2026-11-29 老闆在設計稿上排的順序：訂金 → 寄送 → 包班 → 備料 → 作品；包班按鈕從頂列搬到格子底部 */
+  var uN=bkUnpaid.length, uHot=bkUnpaid.filter(bkUnpaidUrgent).length;
   var T=[
+    {k:"unpaid",lb:"待收訂金",n:uN,
+      sub:uN?(uHot?'<strong>'+uHot+' 筆要提醒</strong>':'還沒付款'):'沒有',st:uHot?"warn":(uN?"attn":"")},
     {k:"hold",lb:"訂金待排時間",n:hN,
       sub:hN?'最早 '+esc(String(hOld).slice(5))+' 收':'沒有',st:hN?"attn":"",
       add:'<button type="button" class="bk-tadd" id="bkAddHold">＋ 先收訂金</button>'},
@@ -1602,7 +1640,8 @@ function bkTilesHtml(dsNow){
   }).join("")+'</div>';
   if(!bkTile)return h;
   var cur=T.filter(function(t){ return t.k===bkTile })[0], body="", act="";
-  if(bkTile==="hold")body=hN?bkHoldBannerHtml():'<div class="bk-pempty">沒有還沒約時間的訂金</div>';
+  if(bkTile==="unpaid")body=uN?bkUnpaidHtml():'<div class="bk-pempty">沒有待收的訂金</div>';
+  else if(bkTile==="hold")body=hN?bkHoldBannerHtml():'<div class="bk-pempty">沒有還沒約時間的訂金</div>';
   else if(bkTile==="bb")body=(window.bbDayHtml&&bbDayHtml(dsNow,false,"up"))||'<div class="bk-pempty">沒有接下來的包班</div>';
   else if(bkTile==="ship"){ body=live.length?bkShipBannerHtml():'<div class="bk-pempty">沒有寄送中的作品</div>';
     act='<span class="bk-plink" data-shhist="1">寄送紀錄 ›</span>' }
@@ -1643,6 +1682,18 @@ function bkMemoBind(root){
   root.querySelectorAll("[data-pkopen]").forEach(function(el){ el.onclick=function(){ bkPickOpen=!bkPickOpen; bkRender(true) } });
   root.querySelectorAll("[data-mark]").forEach(function(el){ el.onclick=function(){ bkMarkSheet(el.dataset.mark) } });
   root.querySelectorAll("[data-mmo]").forEach(function(el){ el.onclick=function(e){ e.stopPropagation(); bkMemoOpenSheet(el.dataset.mmo) } });
+  root.querySelectorAll("[data-updep]").forEach(function(el){ el.onclick=function(){ bkDeposit(el.dataset.updep) } });
+  root.querySelectorAll("[data-upday]").forEach(function(el){ el.onclick=function(){
+    bkDate=new Date(el.dataset.upday.replace(/\//g,"-")+"T00:00:00"); bkTile=""; bkRefresh() } });
+  root.querySelectorAll("[data-upfree]").forEach(function(el){ el.onclick=async function(){
+    if(!confirm("這筆不用收訂金嗎？\n會從待收清單拿掉，預約保留。"))return;
+    el.disabled=true;
+    try{
+      var r=await bkPatch("/bookings/"+el.dataset.upfree+".json",{deposit:null});
+      if(!r.ok)throw new Error("HTTP "+r.status);
+      bkRefresh();
+    }catch(e){ alert("沒有存成功："+e.message); el.disabled=false }
+  } });
   root.querySelectorAll("[data-tile]").forEach(function(el){ el.onclick=function(){ bkTile=bkTile===el.dataset.tile?"":el.dataset.tile; bkRender(true) } });
 }
 
@@ -3675,7 +3726,7 @@ function bkCard(b){
   /* 待收就把方式一起寫出來，行政才知道要去 LINE Pay 還是銀行對帳，不用點進去看 */
   var depTag="";
   if(dp.s==="wait")
-    depTag='<span class="bk-tag w">待收 $'+dp.amt.toLocaleString()+'・'+esc(bkWayName(dp.way))+'</span>';
+    depTag='<span class="bk-tag w">待收 $'+dp.amt.toLocaleString()+(dp.way?'・'+esc(bkWayName(dp.way)):'')+'</span>';
   else if(dp.s==="paid")
     depTag='<span class="bk-tag d">訂金 $'+dp.amt.toLocaleString()+'・'+esc(bkWayName(dp.way))+
       (dp.last5?'・末'+esc(dp.last5):'')+
@@ -4120,7 +4171,7 @@ function bkClose(){ var m=document.getElementById("bkMask"); if(m)m.classList.re
    日期可以改，因為客人昨天匯款、今天才對到帳的情況很常見，
    現金流要記在錢真的進來那天，不是行政按按鈕那天。 */
 async function bkDeposit(id){
-  var b=bkList.filter(function(x){return x.id===id})[0]; if(!b)return;
+  var b=bkList.concat(bkUnpaid).filter(function(x){return x.id===id})[0]; if(!b)return;
   var dp=bkDepState(b);
   if(dp.s!=="wait"&&dp.s!=="paid"&&dp.s!=="none")return;
   var amt=dp.amt||DEPOSIT_AMT;
@@ -4199,6 +4250,8 @@ async function bkDeposit(id){
     if(!way){ alert("請選收款方式"); return }
     var dstr=d.replace(/-/g,"/");
     if(dstr>ds(new Date())&&!confirm("收款日期比今天還晚，確定嗎？"))return;
+    var revive=b.status==="expired";
+    if(revive&&!confirm("這筆的名額已經放掉了，收款後會重新佔位。\n那個時段確定還有位子嗎？"))return;
 
     var btn=this; btn.disabled=true; btn.textContent="處理中…";
     var now=new Date().toISOString();
@@ -4223,6 +4276,7 @@ async function bkDeposit(id){
       await bkPatch("/bookings/"+id+"/deposit.json",{
         status:"paid",amount:a,paidWay:way,paidDate:dstr,paidAt:now,last5:l5,
         by:(typeof ME!=="undefined"&&ME&&ME.displayName)||"",logId:logId});
+      if(revive)await bkPatch("/bookings/"+id+".json",{status:"new",expiredAt:null});
       bkClose(); bkRefresh();
     }catch(e){
       alert("登記失敗："+e.message);
@@ -5197,6 +5251,11 @@ async function bkManual(editId,repeatId,holdId){
      '<div class="bk-left" id="mItemSum"></div></div>'+
    '<div class="bk-f"><label>金額</label><input id="mAmt" inputmode="numeric" value="'+(eb?(+eb.total||0):"")+'">'+
      '<div class="bk-left">選課程後自動帶入，不選也能直接手打</div></div>'+
+   (!hd&&(!eb||bkDepState(eb).s==="none"||(bkDepState(eb).s==="wait"&&eb.source==="manual"))
+     ?'<div class="bk-f"><label style="display:flex;gap:8px;align-items:center;cursor:pointer">'+
+      '<input type="checkbox" id="mWaitDep" style="width:auto"'+(!eb||bkDepState(eb).s==="wait"?' checked':'')+'>'+
+      '訂金 $'+DEPOSIT_AMT+' 還沒收（列入「待收訂金」提醒）</label>'+
+      '<div class="bk-left">現場當場結帳、用點數或堂數的客人，取消勾選</div></div>':'')+
    '<div class="bk-f"><label>備註</label><textarea id="mNote" rows="2" placeholder="例：想畫自己的貓">'+
        esc(tmpl&&tmpl.customer&&tmpl.customer.note||"")+'</textarea></div>'+
    '<div class="bk-f"><label>🖼 客人想畫的圖（選填，最多 3 張）</label>'+
@@ -6105,6 +6164,17 @@ async function bkManual(editId,repeatId,holdId){
     var btnLabel=eb?"儲存修改":(alsoDeposit?"登記＋收訂金":"登記");
     btn.disabled=true; btn.textContent=eb?"儲存中…":"登記中…";
     if(otherBtn)otherBtn.disabled=true;
+    /* 待收訂金：method 刻意用 "manual"，/cron/release 只放掉 linepay 的，這種不會被自動取消 */
+    var wd=document.getElementById("mWaitDep");
+    if(wd){
+      var hasBal=picked&&((+picked.points||0)>0||(+picked.sessions||0)>0);
+      var waitRec={method:"manual",name:"訂金",amount:DEPOSIT_AMT,status:"wait"};
+      if(eb){
+        var was=bkDepState(eb).s==="wait";
+        if(wd.checked&&!was)rec.deposit=waitRec;
+        else if(!wd.checked&&was)rec.deposit=null;
+      }else if(wd.checked&&!fxDates.length&&(alsoDeposit||wd.dataset.touched||!hasBal))rec.deposit=waitRec;
+    }
     var newId=null;
     try{
       if(eb){
@@ -6250,6 +6320,8 @@ async function bkManual(editId,repeatId,holdId){
     }
   }
   document.getElementById("mOK").onclick=function(){ submitManual(false) };
+  var wdBox=document.getElementById("mWaitDep");
+  if(wdBox)wdBox.onchange=function(){ wdBox.dataset.touched="1" };
   var mOKDepBtn=document.getElementById("mOKDep");
   if(mOKDepBtn)mOKDepBtn.onclick=function(){ submitManual(true) };
 }
@@ -6391,7 +6463,7 @@ css.textContent=
 ".bk-pkrow span{flex:1;min-width:0}"+
 ".bk-pkrow small{display:block;color:#8a6a2a;font-size:12px}"+
 /* 今日排課上方四個方塊＋展開的清單（2026-11-29） */
-".bk-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:14px}"+
+".bk-tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:14px}"+
 ".bk-tmain{font:inherit;color:inherit;text-align:left;background:none;border:0;padding:12px 14px 11px;cursor:pointer;"+
   "display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;width:100%}"+
 ".bk-tadd{font:inherit;font-size:13px;font-weight:700;cursor:pointer;min-height:38px;border:0;border-top:1px dashed #E2D6BA;"+
@@ -6452,7 +6524,7 @@ css.textContent=
 ".bk-tag.wk:hover{filter:brightness(.96)}"+
 ".bk-memo-i img.big{width:100%;height:auto;max-height:70vh;object-fit:contain}"+
 ".bk-memo-i:has(img.big){flex-direction:column;align-items:stretch}"+
-"@media(max-width:560px){.bk-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.bk-tiles>.bk-tile:last-child{grid-column:1/-1}"+
+"@media(max-width:560px){.bk-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.bk-tiles>.bk-tile:last-child:nth-child(odd){grid-column:1/-1}"+
   ".bk-barsp{display:none}.bk-topacts{width:100%}.bk-topacts .bk-add{flex:1 1 auto;padding:10px 8px}"+
   ".bk-stat .bk-tcard{flex:1 1 calc(50% - 10px)}"+
   ".bk-tmain{padding:10px 12px}.bk-tile .bk-tn{font-size:24px}.bk-panel{padding:2px 12px 6px}}"+
