@@ -261,7 +261,7 @@ async function stMakeMeOwner(){
    PUT 下去會連帶把對方的專屬連結金鑰洗掉，害他下次開 APP 進不來。
    改成 PATCH，只更新有帶的欄位，沒帶的原封不動。 */
 async function stSave(uid, obj){
-  await stApiOk("/staff/save", { uid: uid, data: obj });
+  return await stApiOk("/staff/save", { uid: uid, data: obj });
 }
 /* 2026-10-23 寫入也搬到 Railway：/staff、/staffInvites 在資料庫規則鎖起來了，瀏覽器直接寫會被擋 */
 async function stApiOk(path, body){
@@ -314,6 +314,13 @@ function stEdit(i){
        '<input type="checkbox" id="st-e-active"' + (s.active !== false ? " checked" : "") +
        ' style="width:16px;height:16px;min-width:16px;flex:0 0 16px;margin:0">' +
        '<span style="white-space:nowrap">啟用這個帳號</span></label>';
+  /* 2026-12-22 國圖的新預約／取消改傳給國圖店長（伺服器 pushGuotu 讀 gtNotify） */
+  h += '<label style="display:flex;align-items:flex-start;gap:8px;font-size:var(--fs-md);margin-top:14px;cursor:pointer">' +
+       '<input type="checkbox" id="st-e-gtnotify"' + (s.gtNotify === true ? " checked" : "") +
+       ' style="width:16px;height:16px;min-width:16px;flex:0 0 16px;margin:3px 0 0">' +
+       '<span style="flex:1;min-width:0">收國圖預約通知' +
+       '<span class="muted" style="display:block;font-size:var(--fs-xs);line-height:1.5;margin-top:2px">' +
+       '國圖有新預約或客人取消時，用官方帳號傳 LINE 給這個人。要先加官方帳號好友。沒有人勾就傳給老闆。</span></span></label>';
   h += '<div class="row" style="margin-top:20px;display:flex;gap:8px">' +
        '<button class="btn btn-outline" onclick="mbClose()">取消</button>' +
        '<button class="btn btn-gold" style="margin-left:auto" onclick="stSaveEdit(' + i + ')">儲存</button></div>';
@@ -393,7 +400,8 @@ async function stSaveEdit(i){
     role: document.getElementById("st-e-role").value,
     tabs: tabs,
     acts: acts,
-    active: document.getElementById("st-e-active").checked
+    active: document.getElementById("st-e-active").checked,
+    gtNotify: document.getElementById("st-e-gtnotify").checked
   });
   delete obj.uid;
   delete obj.hasKey;   /* 這是伺服器加的顯示欄位，不要寫回資料庫 */
@@ -403,8 +411,10 @@ async function stSaveEdit(i){
   if (ME && s.uid === ME.userId && (obj.role !== "owner" || !obj.active)){
     if (!confirm("你正在調降自己的權限。\n儲存後可能就進不了這一頁了，確定嗎？")) return;
   }
-  await stSave(s.uid, obj);
+  var saved = await stSave(s.uid, obj);
   mbClose(); await stLoad(1); renderStaff();
+  if (obj.gtNotify && obj.active && saved && saved.gtReach === false)
+    alert("已經存好，但 LINE 目前傳不到「" + obj.name + "」。\n請對方先加官方帳號好友（有封鎖要解除），再回來按一次儲存確認。\n在那之前，國圖通知會先傳給老闆。");
 }
 
 async function stRemove(i){
