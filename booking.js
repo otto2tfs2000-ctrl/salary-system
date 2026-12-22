@@ -1421,7 +1421,18 @@ function bkMarkSheet(id){
   document.getElementById("mkOK").onclick=function(){ if(!kind){ alert("請先選一種標記"); return } save(this,kind) };
   if(m)document.getElementById("mkDel").onclick=function(){ if(confirm("確定要拿掉這位客人的標記嗎？"))save(this,"") };
 }
-function bkMemoPhone(b){ return String(bkResolvedPhone(b)||"").replace(/\D/g,"") }
+/* 2026-12-22：家長不留電話也要能存作品。沒電話的掛在這筆預約上（b_預約編號），不用姓名認人，免得同名的混在一起。
+   讀的時候兩邊一起看（用 + 串起來），之後補了電話，當時存的那幾件還是看得到。 */
+function bkMemoSaveKey(b){
+  var p=String(bkResolvedPhone(b)||"").replace(/\D/g,"");
+  return /^\d{6,15}$/.test(p)?p:"b_"+b.id;
+}
+function bkMemoPhone(b){
+  var k=bkMemoSaveKey(b), own="b_"+b.id;
+  return k!==own&&bkMemos[own]?k+"+"+own:k;
+}
+function memoHasPhone(m){ return !/^b_/.test(m.phone) }
+function memoPhTxt(m){ return memoHasPhone(m)?m.phone:"沒留電話" }
 function bkMemoRec(phone,k,m){
   m=m||{};
   return {id:k,phone:phone,url:m.url||"",urls:Array.isArray(m.urls)&&m.urls.length?m.urls:(m.url?[m.url]:[]),link:m.link||"",text:m.text||"",name:m.name||"",at:m.at||"",by:m.by||"",
@@ -1433,8 +1444,12 @@ function bkMemoRec(phone,k,m){
 function isoDay(s){ var d=new Date(s||""); return isNaN(d)?"":ds(d) }
 function memoDay(m){ return m.date||isoDay(m.at) }
 function bkMemoList(phone){
-  var o=bkMemos[phone]||{};
-  return Object.keys(o).map(function(k){ return bkMemoRec(phone,k,o[k]) })
+  var out=[];
+  String(phone).split("+").forEach(function(ph){
+    var o=bkMemos[ph]||{};
+    Object.keys(o).forEach(function(k){ out.push(bkMemoRec(ph,k,o[k])) });
+  });
+  return out
     .sort(function(a,c){ return (memoDay(c)+c.at).localeCompare(memoDay(a)+a.at) });
 }
 /* 還要人處理的：未完成／舊備忘還沒處理好、留教室還沒取走 */
@@ -1523,7 +1538,7 @@ function bkMemoOpenBox(ph,open){
           memoMorePics(m)+memoLinkHtml(m)+
           '<span>'+esc(memoMD(memoDay(m)))+(m.name?'・'+esc(m.name):'')+(m.by?'・'+esc(m.by):'')+
             (keep&&m.readyDate?'・'+memoReadyText(m):'')+'</span></div>'+
-        '<button class="bk-memo-x" data-mmu="'+esc(ph)+'|'+esc(m.id)+'|'+(keep?"pickup":"resolve")+'">'+(keep?"已取走":"處理好了")+'</button></div>';
+        '<button class="bk-memo-x" data-mmu="'+esc(m.phone)+'|'+esc(m.id)+'|'+(keep?"pickup":"resolve")+'">'+(keep?"已取走":"處理好了")+'</button></div>';
     }).join("")+'</div>';
   }
   return h;
@@ -1562,12 +1577,12 @@ function memoPickRow(m){
   if(sh)return '<div class="bk-pkrow">'+memoImg(m)+
     '<span><b>'+esc(m.name||"學生")+'</b>　<b class="bk-shtdy">📦 '+(sh.status==="pending"?"待寄送":"已寄出")+'</b>'+
     '<small>'+esc(memoMD(memoDay(m)))+' 做的'+(m.course?'・'+esc(m.course):'')+(m.text?'・'+esc(m.text):'')+memoCountTxt(m)+
-      '・'+esc(m.phone)+'</small></span>'+
+      '・'+esc(memoPhTxt(m))+'</small></span>'+
     '<button class="bk-shedit" data-shed="'+esc(sh.id)+'">看寄送</button></div>';
   return '<div class="bk-pkrow">'+memoImg(m)+
     '<span><b>'+esc(m.name||"學生")+'</b>　'+memoReadyText(m)+
     '<small>'+esc(memoMD(memoDay(m)))+' 做的'+(m.course?'・'+esc(m.course):'')+(m.text?'・'+esc(m.text):'')+memoCountTxt(m)+
-      '・'+esc(m.phone)+(m.by?'・'+esc(m.by)+' 登記':'')+
+      '・'+esc(memoPhTxt(m))+(m.by?'・'+esc(m.by)+' 登記':'')+
       (m.notifiedAt?'・已通知 '+esc(memoMD(isoDay(m.notifiedAt)))+(m.notifiedBy?' '+esc(m.notifiedBy):''):'・<b class="bk-shred">還沒通知</b>')+
     '</small></span>'+
     (m.notifiedAt?'':'<button class="bk-shedit" data-mmu="'+esc(m.phone)+'|'+esc(m.id)+'|notified">已通知</button>')+
@@ -1578,7 +1593,7 @@ function memoWipRow(m){
   return '<div class="bk-pkrow">'+(m.url?memoImg(m):'<i class="bk-pkic">'+memoKindIc(m.kind)+'</i>')+
     '<span><b>'+esc(m.name||"學生")+'</b>　<span class="bk-shwhen">'+esc(memoMD(memoDay(m)))+' 上課</span>'+
     '<small>'+(m.course?esc(m.course)+'・':'')+esc(m.text||(m.url||m.link?"":"（沒有說明）"))+memoCountTxt(m)+
-      '・'+esc(m.phone)+(m.by?'・'+esc(m.by)+' 登記':'')+'</small></span>'+
+      '・'+esc(memoPhTxt(m))+(m.by?'・'+esc(m.by)+' 登記':'')+'</small></span>'+
     '<button class="bk-shedit" data-mmh="'+esc(m.phone)+'">履歷</button>'+
     '<button class="bk-shgo" data-mmu="'+esc(m.phone)+'|'+esc(m.id)+'|resolve">處理好了</button></div>';
 }
@@ -1720,7 +1735,7 @@ function bkMemoHist(phone){
           (m.course?'　'+esc(m.course):'')+(m.text?'<br>'+esc(m.text):'')+
           memoMorePics(m,"data-big")+memoLinkHtml(m)+
           '<span>'+(m.by?esc(m.by)+' 登記':'')+(st?'・'+st:'')+
-            '　<a href="#" class="bk-hdel" data-hdel="'+esc(m.id)+'">刪除</a></span></div></div>';
+            '　<a href="#" class="bk-hdel" data-hdel="'+esc(m.phone+"|"+m.id)+'">刪除</a></span></div></div>';
     }).join(""):'<div class="bk-shmsg">還沒有紀錄</div>')+'</div>'+
     '<div class="bk-act"><button class="bk-cancel" id="mmHX">關閉</button></div>');
   document.getElementById("mmHX").onclick=bkClose;
@@ -1731,10 +1746,11 @@ function bkMemoHist(phone){
     e.preventDefault();
     if(!confirm("確定要刪掉這筆作品紀錄嗎？\n照片會一起刪掉，不能復原。\n（只在拍錯人、拍錯照片時用；處理好了請按卡片上的按鈕）"))return;
     el.textContent="刪除中…";
+    var a=el.dataset.hdel.split("|");
     try{
-      var j=await staffApi("/staff/memos/done",{phone:phone,id:el.dataset.hdel});
+      var j=await staffApi("/staff/memos/done",{phone:a[0],id:a[1]});
       if(!j||!j.ok)throw new Error((j&&j.error)||"沒有刪成功");
-      if(bkMemos[phone])delete bkMemos[phone][el.dataset.hdel];
+      if(bkMemos[a[0]])delete bkMemos[a[0]][a[1]];
       bkRender(true); bkMemoHist(phone);
     }catch(err){ alert("沒有刪成功："+err.message); el.textContent="刪除" }
   } });
@@ -1743,14 +1759,13 @@ function bkMemoHist(phone){
 /* 課後登記作品：選狀態＋拍照＋一句話 */
 function bkMemoSheet(bid){
   var b=bkList.filter(function(x){ return x.id===bid })[0]; if(!b)return;
-  var ph=bkMemoPhone(b);
-  if(!ph){ alert("這筆預約沒有電話，作品紀錄沒辦法掛到學生身上。\n請先按「修改」補上電話。"); return }
+  var ph=bkMemoSaveKey(b), noPh=/^b_/.test(ph);
   var who=(b.customer&&(b.customer.childName||b.customer.name))||"";
   var course=(b.items||[]).filter(Boolean).map(function(i){ return i.name||"" }).filter(Boolean).join("、");
   var day=b.date||ds(new Date());
   var rd=(function(){ var p=String(day).split("/"); var d=new Date(+p[0],+p[1]-1,+p[2]); d.setDate(d.getDate()+MEMO_KEEP_DAYS); return ds(d) })();
   var pics=[], kind="";
-  bkSheet('<h3>作品紀錄</h3><div class="bk-sh2">'+esc(who)+'　'+esc(day)+(course?'・'+esc(course):'')+'<br>下次來上課，卡片上會看到這次的作品</div>'+
+  bkSheet('<h3>作品紀錄</h3><div class="bk-sh2">'+esc(who)+'　'+esc(day)+(course?'・'+esc(course):'')+'<br>'+(noPh?'沒留電話也可以存，會留在這一天的預約上':'下次來上課，卡片上會看到這次的作品')+'</div>'+
     '<div class="bk-mk">'+MEMO_KINDS.map(function(k){
       return '<button type="button" data-mk="'+k.k+'">'+k.ic+'<br>'+esc(k.n)+'</button>' }).join("")+'</div>'+
     '<div id="mmKeep" class="bk-mkeep" style="display:none">可以來拿的日期 <input type="date" id="mmReady" value="'+esc(rd.replace(/\//g,"-"))+'">'+
@@ -2008,7 +2023,7 @@ async function bkShipSheet(shipId,bookingId,memoRef){
     Object.keys(bkMemos||{}).forEach(function(ph){
       bkMemoList(ph).forEach(function(m){
         var n=String(m.name||"").replace(/\s+/g,"").toLowerCase();
-        var hit=(nm&&n&&(n.indexOf(nm)>=0||nm.indexOf(n)>=0))||(dg.length>=3&&String(ph).replace(/\D/g,"").indexOf(dg)>=0);
+        var hit=(nm&&n&&(n.indexOf(nm)>=0||nm.indexOf(n)>=0))||(dg.length>=3&&!/^b_/.test(ph)&&String(ph).replace(/\D/g,"").indexOf(dg)>=0);
         if(!hit)return;
         if(m.kind==="keep"&&!m.pickedAt)keep.push(m);
         else if(memoDay(m)>=since)other.push(m);
@@ -2025,7 +2040,7 @@ async function bkShipSheet(shipId,bookingId,memoRef){
       return '<div class="bk-shwk'+(on?" on":"")+'" data-wk="'+esc(workKey(m))+'">'+
         (m.url?'<img src="'+esc(bkMemoThumb(m.url))+'" alt="">':'<i>'+memoKindIc(m.kind)+'</i>')+
         '<span><b>'+esc(m.name||"學生")+'</b>'+(keep?'':'　<em>'+esc(memoKindName(m.kind))+'</em>')+
-        '<small>'+esc(memoMD(memoDay(m)))+(m.course?'・'+esc(m.course):'')+(m.text?'・'+esc(m.text):'')+'・'+esc(m.phone)+
+        '<small>'+esc(memoMD(memoDay(m)))+(m.course?'・'+esc(m.course):'')+(m.text?'・'+esc(m.text):'')+'・'+esc(memoPhTxt(m))+
           ((m.urls||[]).length?'・📷 '+m.urls.length+' 張':'')+'</small></span>'+
         '<b class="bk-shwkb">'+(on?"✓ 已帶入":"帶入")+'</b></div>';
     }).join("");
@@ -2040,7 +2055,8 @@ async function bkShipSheet(shipId,bookingId,memoRef){
     works.push({phone:m.phone,id:m.id});
     var nmEl=document.getElementById("shName"), phEl=document.getElementById("shPhone"), itEl=document.getElementById("shItems");
     if(m.name&&(!nmEl.value.trim()||works.length===1))nmEl.value=m.name;
-    if(m.phone&&!phEl.value.replace(/\D/g,""))phEl.value=m.phone;
+    if(!memoHasPhone(m)){}
+    else if(m.phone&&!phEl.value.replace(/\D/g,""))phEl.value=m.phone;
     else if(m.phone&&works.length===1)phEl.value=m.phone;
     var it=[m.course,m.text].filter(Boolean).join(" ").trim()||"作品";
     if(itEl.value.indexOf(it)<0)itEl.value=itEl.value.trim()?itEl.value.trim()+"、"+it:it;
