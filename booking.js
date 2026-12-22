@@ -163,6 +163,8 @@ function bkDepState(b){
   /* 現場登記寫的是 method:"other"、amount:0，那種不用收訂金 */
   if(!w&&!(+d.amount>0)&&d.status!=="paid")return {s:"none"};
   if(w==="points")return {s:"points"};
+  /* 行政手動登記的「待收訂金」，會員不用收（2026-12-22 老闆要求）：課費從點數、堂數扣 */
+  if(d.method==="manual"&&d.status==="wait"&&bkIndexReady&&bkIsMember(b))return {s:"none"};
   var amt=(+d.amount>0)?+d.amount:DEPOSIT_AMT;
   if(d.status==="paid")
     return {s:"paid",way:bkDepWay(d.paidWay)||w,amt:amt,date:d.paidDate||"",by:d.by||"",last5:d.last5||""};
@@ -178,8 +180,12 @@ var bonusOf = function(a){ return Math.floor((+a||0)/500) };
 /* 2026-12-11：3 萬、6 萬堂數方案每上 2 堂送 1 點紅利（其他堂數方案照舊不送）。
    用明細算這位付款人累計扣過幾堂，單數那堂留到下一次湊；redo＝修正核銷時要先扣掉的舊堂數 */
 var BK_SE_BONUS_PRICES=[30000,60000];
+function bkSeBonusOn(su){ return !!su&&!su.fromTicket&&BK_SE_BONUS_PRICES.indexOf(+su.price)>=0 }
 function bkSeBonus(m,su,useSe,redo){
-  if(!useSe||!su||su.fromTicket||BK_SE_BONUS_PRICES.indexOf(+su.price)<0)return 0;
+  if(!useSe||!su)return 0;
+  /* 一次扣到兩個方案時，只算有送紅利的那個方案的堂數 */
+  useSe=su.parts.reduce(function(s,p){ return s+(bkSeBonusOn(p.su)?p.n:0) },0);
+  if(!useSe)return 0;
   var used=-(+redo||0),l=(m&&m.ledger)||{};
   Object.keys(l).forEach(function(k){ var r=l[k];
     if(r&&r.type==="sessions"&&/^(扣課|核銷修正沖銷|核銷作廢)/.test(r.reason||""))used-=(+r.delta||0) });
@@ -1055,8 +1061,10 @@ function bkUnpaidUrgent(b){
   return b.status==="expired"||String(b.date)<=ds(soon)||
     (b.ts&&ds(new Date(b.ts))<ds(new Date()));
 }
+/* 預約和會員名單是同時載入的，清單可能比名單早算好，畫的時候再濾一次會員 */
+function bkUnpaidNow(){ return bkUnpaid.filter(function(b){ return bkDepState(b).s==="wait" }) }
 function bkUnpaidHtml(){
-  return bkUnpaid.map(function(b){
+  return bkUnpaidNow().map(function(b){
     var c=b.customer||{}, dp=bkDepState(b), at=b.ts?new Date(b.ts):null;
     return '<div class="bk-prow"><span><b>'+esc(c.name||"客人")+'</b>'+(c.phone?'　'+esc(c.phone):'')+
       (bkUnpaidUrgent(b)?'　<b class="bk-shred">'+(b.status==="expired"?"名額已放掉":"要提醒")+'</b>':'')+
@@ -1611,7 +1619,7 @@ function bkTilesHtml(dsNow){
   /* 備料 */
   var sh=bkShort, shN=sh&&sh.list?sh.list.length:0;
   /* 2026-11-29 老闆在設計稿上排的順序：訂金 → 寄送 → 包班 → 備料 → 作品；包班按鈕從頂列搬到格子底部 */
-  var uN=bkUnpaid.length, uHot=bkUnpaid.filter(bkUnpaidUrgent).length;
+  var uNow=bkUnpaidNow(), uN=uNow.length, uHot=uNow.filter(bkUnpaidUrgent).length;
   var T=[
     {k:"unpaid",lb:"待收訂金",n:uN,
       sub:uN?(uHot?'<strong>'+uHot+' 筆要提醒</strong>':'還沒付款'):'沒有',st:uHot?"warn":(uN?"attn":"")},
@@ -2685,8 +2693,9 @@ async function bkFindPhone(raw){
   await bkLoadIndex();
   return bkIndex[k]||"";
 }
-function bkIsMember(b){
-  var x=bkMemBal[bkResolvedPhone(b)];
+function bkIsMember(b){ return bkPhoneIsMember(bkResolvedPhone(b)) }
+function bkPhoneIsMember(p){
+  var x=bkMemBal[p];
   return !!(x&&(x.points>0||x.sessions>0||x.tkt>0));
 }
 /* 這筆預約真正對得到會員資料庫的電話：優先用手動登記時already配對好的
@@ -2987,18 +2996,89 @@ function bkTktNameOnly(m){
   return "";
 }
 
-function bkSessionUnit(m){
-  var l=(m&&m.ledger)||{}, best=null;
+/* ══ 堂數先進先出（2026-12-22 老闆要求）══════════════════
+   舊方案還沒上完就先買了下一個方案的會員，要先把舊的堂數用完再用新的。
+   30 堂、70 堂的單價不一樣，以前一律抓「最近買的那個」，續約當天起
+   剩下的舊堂數就全部被當成新方案的價錢認列。
+
+   做法：把每次買進的堂數排成一排（夯客匯入、補登的舊方案在最前面，其他照購買時間），
+   淨扣掉幾堂就往後走幾格。不另外存「剩幾堂」，明細怎麼改都不會對不起來。 */
+function bkLotUnit(r){
+  var qty=+r.delta, price=+r.price;
+  /* 補登舊方案：delta 是「剩下幾堂」，price 卻是整套的售價，要除以整套的堂數 */
+  if(r.backfill){
+    var pl=null;
+    try{ if(typeof mbPlans==="function")pl=mbPlans().filter(function(p){ return p&&p.name===r.planName&&+p.sessions>0 })[0] }catch(e){}
+    var n=pl?+pl.sessions:+((String(r.planName||"").match(/(\d+(?:\.\d+)?)\s*堂/)||[])[1]||0);
+    if(n>0)qty=n;
+  }
+  return {unit:Math.round(price/qty),plan:r.planName||"",qty:qty,price:price};
+}
+function bkSessionLots(m){
+  var l=(m&&m.ledger)||{}, lots=[];
   Object.keys(l).forEach(function(k){
-    var r=l[k];
-    if(!r||r.type!=="sessions")return;
-    var d=+r.delta||0, p=+r.price||0;
-    if(d<=0||p<=0)return;                    /* 消耗掉的那些是負的，跳過 */
-    if(!best||String(r.at||"")>String(best.at||""))best=r;
+    var r=l[k], d=+(r&&r.delta)||0;
+    if(!r||r.type!=="sessions"||d<=0)return;
+    var old=!!(r.imported||r.backfill), priced=+r.price>0;
+    if(!old&&!priced)return;                 /* 沖銷、手動加回的不是買來的 */
+    var at=String(r.at||"");
+    if(priced){ lots.push({k:k,n:d,at:at,old:old,su:bkLotUnit(r)}); return }
+    /* 夯客匯入：手上好幾張堂數票券、張數加起來剛好等於匯入堂數，就照到期日一張一張用 */
+    var ts=(Array.isArray(m.tickets)?m.tickets:[]).filter(function(t){ return t&&t.kind==="session"&&+t.qty>0 })
+      .sort(function(x,y){ var p=x.expiry||"9999",q=y.expiry||"9999"; return p<q?-1:p>q?1:0 });
+    if(ts.length>1&&ts.reduce(function(s,t){ return s+(+t.qty) },0)===d)
+      ts.forEach(function(t){ lots.push({k:k,n:+t.qty,at:at,old:old,su:bkTktUnit({tickets:[t]})}) });
+    else lots.push({k:k,n:d,at:at,old:old,su:bkTktUnit(m)});
   });
-  if(!best)return bkTktUnit(m);      /* 明細沒金額，改用夯客票券的方案對照表 */
-  return {unit:Math.round((+best.price)/(+best.delta)),
-          plan:best.planName||"",qty:+best.delta,price:+best.price};
+  lots.sort(function(a,b){ return a.old!==b.old?(a.old?-1:1):(a.at<b.at?-1:a.at>b.at?1:0) });
+  /* 舊堂數查不到單價：用排在後面、最近的那個方案估，都沒有就 null（退回牌價） */
+  for(var i=lots.length-2;i>=0;i--)
+    if(!lots[i].su&&lots[i+1].su)lots[i].su=Object.assign({},lots[i+1].su,{guess:true});
+  return lots;
+}
+/* 這位會員在這次核銷之前，總共淨用掉幾堂。
+   修正核銷時（bid 這筆還扣著），要站回它當初的位置算：它自己和之後才扣的都不算，
+   不然修一筆舊的核銷，會被算成現在的方案。 */
+function bkSessionUsed(m,lots,bid){
+  var l=(m&&m.ledger)||{}, isLot={}, rows=[], first={}, net=0, used=0;
+  lots.forEach(function(x){ isLot[x.k]=1 });
+  Object.keys(l).forEach(function(k){
+    var r=l[k]; if(!r||r.type!=="sessions"||isLot[k])return;
+    var at=String(r.at||""), b=r.bookingId||"";
+    rows.push({d:+r.delta||0,at:at,b:b});
+    if(b&&(!first[b]||at<first[b]))first[b]=at;
+    if(bid&&b===bid)net+=+r.delta||0;
+  });
+  var cut=(bid&&net<0)?first[bid]:"";
+  rows.forEach(function(x){
+    if(cut&&(x.b===bid||(x.b?first[x.b]:x.at)>cut))return;
+    used-=x.d;
+  });
+  return Math.max(0,used);
+}
+/* 這次扣 n 堂各是哪個方案的。跨過舊方案最後一堂時會分成兩段。
+   amount 是這次該認列的總額，parts 是每一段，left 是舊方案扣完這次還剩幾堂。 */
+function bkSessionUnit(m,n,bid){
+  n=+n||1;
+  var lots=bkSessionLots(m);
+  if(!lots.length){
+    var t=bkTktUnit(m);                      /* 明細沒有買進紀錄，改用夯客票券的方案對照表 */
+    return t?Object.assign({},t,{amount:t.unit*n,parts:[{su:t,n:n}],left:0,next:null}):null;
+  }
+  var skip=bkSessionUsed(m,lots,bid), need=n, parts=[], left=0, next=null;
+  lots.forEach(function(x,i){
+    var have=x.n, s=Math.min(have,skip); have-=s; skip-=s;
+    var take=Math.min(have,need);
+    if(i===lots.length-1&&need>take)take=need;   /* 扣超過了，超過的照最後一個方案算 */
+    if(take>0){ parts.push({su:x.su,n:take}); need-=take; left=Math.max(0,have-take); next=lots[i+1]||null }
+  });
+  if(parts.some(function(p){ return !p.su }))return null;
+  var amount=parts.reduce(function(s,p){ return s+p.su.unit*p.n },0);
+  if(parts.length===1)
+    return Object.assign({},parts[0].su,{amount:amount,parts:parts,left:left,next:next&&next.su});
+  return {unit:Math.round(amount/n),amount:amount,parts:parts,left:left,next:next&&next.su,
+    plan:parts.map(function(p){ return (p.su.plan||"堂數方案")+" "+p.n+" 堂" }).join("＋"),
+    qty:parts[0].su.qty,price:parts[0].su.price};
 }
 
 async function bkMember(phone){
@@ -4760,16 +4840,19 @@ async function bkCheckout(id){
         if(l2<0)h+='<div class="bk-err">堂數不足</div>';
         /* 堂數方案的一堂值多少，跟課程標價不一樣。
            業績要認列的是方案攤下來的單價，不是牌價。 */
-        su=bkSessionUnit(payer);
+        su=bkSessionUnit(payer,useSe,oldSamePayer?id:"");
         if(su){
-          h+=(useSe>1?"認列 <b>$"+(su.unit*useSe).toLocaleString()+"</b>（單堂 $"+
-                      su.unit.toLocaleString()+" × "+useSe+" 堂・"
-              :"這堂認列 <b>$"+su.unit.toLocaleString()+"</b>（")+
-             esc(su.plan||"堂數方案")+"　"+su.qty+" 堂 $"+su.price.toLocaleString()+"）";
-          h+=su.fromTicket
-            ? '<span class="bk-cap">夯客票券・推估 '+esc(su.buy||"")+' 購買・單價來自'+
-              esc(su.src||"內建")+'</span><br>'
-            : "<br>";
+          h+=(useSe!==1||su.parts.length>1?"認列":"這堂認列")+" <b>$"+su.amount.toLocaleString()+"</b><br>";
+          su.parts.forEach(function(p){
+            h+=esc(p.su.plan||"堂數方案")+"（"+p.su.qty+" 堂 $"+p.su.price.toLocaleString()+"）："+
+              p.n+" 堂 × $"+p.su.unit.toLocaleString()+
+              (p.su.guess?'<span class="bk-cap">　舊堂數查不到單價，先用這個方案估</span>':"")+
+              (p.su.fromTicket?'<span class="bk-cap">　夯客票券・推估 '+esc(p.su.buy||"")+' 購買・單價來自'+
+                esc(p.su.src||"內建")+'</span>':"")+"<br>";
+          });
+          if(su.next&&!oldSamePayer)
+            h+='<span class="bk-cap">先用舊方案：'+(su.left?"扣完舊的還剩 "+su.left+" 堂，用完才換「":"舊的剛好用完，下次換「")+
+              esc(su.next.plan||"下一個方案")+'」</span><br>';
         }else{
           var tn=bkTktNameOnly(payer);
           h+='<div class="bk-warn">'+
@@ -4784,7 +4867,7 @@ async function bkCheckout(id){
         var seB=bkSeBonus(payer,su,useSe,refundSe);
         bonus=(p2?bonusOf(p2.amt-gs.p2):0)+seB;
         h+=seB?("堂數方案每 2 堂送 1 點，這次紅利 <b>+"+seB+"</b> 點"+(p2?"；":""))
-              :(su&&BK_SE_BONUS_PRICES.indexOf(+su.price)>=0?"這堂湊滿 2 堂才送 1 點紅利"+(p2?"；":""):(p2?"堂數那部分不累積紅利，":"堂數扣抵不累積紅利"));
+              :(su&&su.parts.some(function(p){ return bkSeBonusOn(p.su) })?"這堂湊滿 2 堂才送 1 點紅利"+(p2?"；":""):(p2?"堂數那部分不累積紅利，":"堂數扣抵不累積紅利"));
         if(p2)h+="另一部分紅利 <b>+"+bonusOf(p2.amt-gs.p2)+"</b> 點（"+p2.amt.toLocaleString()+" ÷ 500）";
       }else{
         bonus=bonusOf(course.amt-gs.course);
@@ -4964,14 +5047,14 @@ async function bkCheckout(id){
       var outItems=ckItemsOut();
       /* 課程實際認列的營收。堂數扣抵要用方案單價，其餘就是收的金額。
          算好存起來，之後報表不用重算，客人再買新方案也不會回頭改到舊帳。 */
-      var sUnit=useSe?bkSessionUnit(payer):null;
-      /* 查得到方案單價就「單堂 × 堂數」；查不到才退回牌價——
+      var sUnit=useSe?bkSessionUnit(payer,useSe,old&&payer&&old.payerPhone===payer.phone?id:""):null;
+      /* 查得到方案單價就「單堂 × 堂數」（舊方案先用，跨方案分段加總）；查不到才退回牌價——
          牌價本來就是整筆的總價，不能再乘一次堂數。 */
       /* 另一部分（點數、現金…）照收的金額認列；查不到單價退回牌價時，
          牌價是整筆的總價，已經包含另一部分，要扣掉才不會算兩次 */
       var p2Amt=p2?p2.amt:0;
       var courseRev=useSe
-        ?(sUnit?sUnit.unit*useSe+p2Amt:Math.max(courseList||course.amt,p2Amt))
+        ?(sUnit?sUnit.amount+p2Amt:Math.max(courseList||course.amt,p2Amt))
         :course.amt;
       /* 堂數扣抵不算紅利（用堂數卡上課，沒有新收錢），跟畫面預覽算法要一致，
          不然客人看到的跟實際入帳的會不一樣 */
@@ -5252,10 +5335,10 @@ async function bkManual(editId,repeatId,holdId){
    '<div class="bk-f"><label>金額</label><input id="mAmt" inputmode="numeric" value="'+(eb?(+eb.total||0):"")+'">'+
      '<div class="bk-left">選課程後自動帶入，不選也能直接手打</div></div>'+
    (!hd&&(!eb||bkDepState(eb).s==="none"||(bkDepState(eb).s==="wait"&&eb.source==="manual"))
-     ?'<div class="bk-f"><label style="display:flex;gap:8px;align-items:center;cursor:pointer">'+
+     ?'<div class="bk-f" id="mWaitBox"><label style="display:flex;gap:8px;align-items:center;cursor:pointer">'+
       '<input type="checkbox" id="mWaitDep" style="width:auto"'+(!eb||bkDepState(eb).s==="wait"?' checked':'')+'>'+
       '訂金 $'+DEPOSIT_AMT+' 還沒收（列入「待收訂金」提醒）</label>'+
-      '<div class="bk-left">現場當場結帳、用點數或堂數的客人，取消勾選</div></div>':'')+
+      '<div class="bk-left">現場當場結帳的客人，取消勾選</div></div>':'')+
    '<div class="bk-f"><label>備註</label><textarea id="mNote" rows="2" placeholder="例：想畫自己的貓">'+
        esc(tmpl&&tmpl.customer&&tmpl.customer.note||"")+'</textarea></div>'+
    '<div class="bk-f"><label>🖼 客人想畫的圖（選填，最多 3 張）</label>'+
@@ -5819,7 +5902,17 @@ async function bkManual(editId,repeatId,holdId){
   /* 會員卡片渲染共用一份，「找會員」點選結果、「約下次」帶入來源會員、
      電話欄自動比對，三個地方以前各自複製一份一樣的 HTML，容易改一個
      忘記改另一個。 */
+  /* 會員（還有點數、堂數或票券）不用收訂金，那一格和「登記＋收訂金」整個不出現 */
+  function mIsMember(){
+    var k=bkNorm(document.getElementById("mPhone").value);
+    return bkPhoneIsMember(picked?picked.phone:(bkIndex[k]||(!k&&eb&&eb.memberPhone)||""));
+  }
+  function syncWaitDep(){
+    var hide=mIsMember()?"none":"";
+    ["mWaitBox","mOKDep"].forEach(function(i){ var el=document.getElementById(i); if(el)el.style.display=hide });
+  }
   function renderPickCard(){
+    syncWaitDep();
     mReprice();
     document.getElementById("mPick").innerHTML=picked?
       '<div class="bk-info"><b>'+esc(picked.name||"（未填姓名）")+'</b> '+picked.phone+
@@ -5921,6 +6014,7 @@ async function bkManual(editId,repeatId,holdId){
       picked=null; renderPickCard();
     }
     tryPhoneMatch();
+    syncWaitDep();
     drawMark();
     mReprice();
   });
@@ -5997,6 +6091,7 @@ async function bkManual(editId,repeatId,holdId){
   }
   drawMark();
   async function showNotify(){
+    syncWaitDep();
     drawMark();
     var box=document.getElementById("mNotifyBox");
     /* 沒透過「找會員」點選、直接手動打電話的情況，以前完全不會查 LINE 綁定，
@@ -6167,13 +6262,13 @@ async function bkManual(editId,repeatId,holdId){
     /* 待收訂金：method 刻意用 "manual"，/cron/release 只放掉 linepay 的，這種不會被自動取消 */
     var wd=document.getElementById("mWaitDep");
     if(wd){
-      var hasBal=picked&&((+picked.points||0)>0||(+picked.sessions||0)>0);
+      var isMem=bkPhoneIsMember(rec.memberPhone||"")||mIsMember();
       var waitRec={method:"manual",name:"訂金",amount:DEPOSIT_AMT,status:"wait"};
       if(eb){
         var was=bkDepState(eb).s==="wait";
-        if(wd.checked&&!was)rec.deposit=waitRec;
+        if(wd.checked&&!was&&!isMem)rec.deposit=waitRec;
         else if(!wd.checked&&was)rec.deposit=null;
-      }else if(wd.checked&&!fxDates.length&&(alsoDeposit||wd.dataset.touched||!hasBal))rec.deposit=waitRec;
+      }else if(wd.checked&&!fxDates.length&&!isMem)rec.deposit=waitRec;
     }
     var newId=null;
     try{
@@ -6320,8 +6415,6 @@ async function bkManual(editId,repeatId,holdId){
     }
   }
   document.getElementById("mOK").onclick=function(){ submitManual(false) };
-  var wdBox=document.getElementById("mWaitDep");
-  if(wdBox)wdBox.onchange=function(){ wdBox.dataset.touched="1" };
   var mOKDepBtn=document.getElementById("mOKDep");
   if(mOKDepBtn)mOKDepBtn.onclick=function(){ submitManual(true) };
 }
