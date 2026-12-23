@@ -325,6 +325,7 @@ function catStoreDraw(){
     l = catSzFlat().filter(function(x){ return x.id || x.spec }).map(function(x){ var r = x.id && catRows.find(function(y){ return y.id === x.id }); x.name = o.name; x.store = (r || x).store || (r ? '' : o.store); return x });
     l = [].concat.apply([], sizeGroups(l).map(function(g){ g.rows.forEach(function(x){ x._t = g.name }); return g.rows }));
   } else l = catRows.filter(function(x){ return x.name === o.name && !catIsLegacy(x) });
+  if (l.some(function(x){ return x.on !== false })) l = l.filter(function(x){ return x.on !== false });   /* 下架的不用在這裡設 */
   var d = catStoreDiff(o.name, l), h = '';
   var all = function(t){ return l.some(function(x){ return !catHasStore(x, 'flagship') || !catHasStore(x, 'guotu') }) ? '<button type="button" class="btn btn-outline btn-sm" onclick="catStoreSame()">' + t + '</button>' : '' };
   h += '<div class="cask" style="margin-bottom:10px;line-height:1.6">' + (d.same ? '<b style="color:var(--green2)">✓ 兩店一模一樣</b>' + all('下架的尺寸也兩店都開') :
@@ -1355,8 +1356,8 @@ function catAdHas(a, spec){ var l = catAdSpecs(a); return !l || l.indexOf(spec |
 /* 編輯視窗開著：連正在填、還沒儲存的一起列。spec＝加購認的名字（存過的用存檔的名字），lb＝畫面上的名字 */
 function catSizesOf(name){
   if (catEdit && catEdit.sz && catEdit.orig && catEdit.orig.name === name) {
-    var l = [];
-    sizeGroups(catSzFlat()).forEach(function(g){ g.rows.forEach(function(x){ var r = x.id && catRows.find(function(y){ return y.id === x.id }); if (x.spec) l.push({ spec: r ? r.spec || x.spec : x.ad || x.spec, lb: x.spec, tag: g.name }) }) });
+    var l = [], fl = catSzFlat(); if (fl.some(function(x){ return x.on })) fl = fl.filter(function(x){ return x.on });
+    sizeGroups(fl).forEach(function(g){ g.rows.forEach(function(x){ var r = x.id && catRows.find(function(y){ return y.id === x.id }); if (x.spec) l.push({ spec: r ? r.spec || x.spec : x.ad || x.spec, lb: x.spec, tag: g.name }) }) });
     return l;
   }
   return [].concat.apply([], sizeGroups(catSizeRows(name)).map(function(g){ return g.rows })).filter(function(x){ return catStr(x.spec) });
@@ -1447,9 +1448,9 @@ function catAddonKind(a){ return CAT_AD_KIND[a.kind] ? a.kind : /急件|當天�
 var CAT_UP_P = [['pOrig', '原價'], ['pMember', '會員價'], ['pFirst', '初次體驗價'], ['early', '早鳥價'], ['pair', '兩人價（總價）']];
 var SZ_NM = { 2: ['小', '大'], 3: ['小', '中', '大'], 4: ['小', '中', '大', '特大'] };
 var SZ_CM = { A6: '10×15', A5: '15×21', A4: '21×30', A3: '30×42', '3F': '22×27', '4F': '24×33', '5F': '27×35', '6F': '32×41', '8F': '38×46', '10F': '46×53' };
-function szIs(s){ return /^(A[2-6](?!\d)|\d+(\.\d+)?\s*(F|cm|公分|[x×*]\s*\d))/i.test(catStr(s)) }
+function szIs(s){ return /^(A[2-6](?!\d)|\d+(\.\d+)?\s*([FPM](?![a-z])|號|cm|公分|[x×*]\s*\d))/i.test(catStr(s)) }
 /* 規格只寫 A4、4F 的，補上大約幾公分；自己已經寫了就不重複 */
-function szCm(s){ s = catStr(s); if (/\d\s*([x×*]\s*\d|cm|公分)/i.test(s)) return ''; var m = s.match(/^(A[3-6]|\d+F)/i), c = m && SZ_CM[m[1].toUpperCase()]; return c ? '約 ' + c + ' 公分' : '' }
+function szCm(s){ s = catStr(s); if (/\d\s*([x×*]\s*\d|cm|公分)/i.test(s)) return ''; var m = s.match(/^(A[3-6]|\d+[F號])/i), c = m && SZ_CM[m[1].toUpperCase().replace('號', 'F')]; return c ? '約 ' + c + ' 公分' : '' }
 function szKey(r){ return [+r.pOrig || +r.price || 0, +r.pMember || 0, +r.pFirst || 0, +r.early || 0, +r.early ? r.earlyUntil || '' : '', +r.pair || 0].join('|') }
 function sizeGroups(rows){
   var by = {}, l = [], n = function(g, k){ return k === 'pOrig' ? +g.r.pOrig || +g.r.price || 0 : +g.r[k] || 0 };
@@ -1506,9 +1507,10 @@ function catSzLive(){
 function catSzDraw(){
   var box = document.getElementById('cf-sz'); if (!box || !catEdit || !catEdit.sz) return;
   catEdit.sz.forEach(function(g){ g.items = catSzItems(g) });
-  var Z = catEdit.sz, many = catSzFlat().length > 1;
+  var Z = catEdit.sz, many = catSzFlat().length > 1, hid = Z.map(catSzHid);
   var h = '<div class="muted" style="font-size:var(--fs-sm);line-height:1.7;margin-bottom:10px">一張卡是一個價錢，<b>同價的尺寸放在同一張卡</b>（可以一次打好幾個，用、分開）。改完按最下面的「儲存」一次存好。</div>' + catSzCopyHtml();
   Z.forEach(function(g, a){
+    if (hid[a]) return;
     var pin = function(k, lb, tip){ return catCell(lb, catIn('sz-' + a + '-' + k, g.p[k] || '', 'number', '100%'), tip) };
     h += '<div class="szg"><div class="szh"><b id="sz-nm-' + a + '"></b></div><div style="padding:12px">' +
       '<div class="cg2">' + pin('pOrig', '原價', '') + pin('pMember', '會員・新客價', '') + '</div>' +
@@ -1519,13 +1521,13 @@ function catSzDraw(){
       var id = 'sz-' + a + '-' + b, row = it.id && catRows.find(function(x){ return x.id === it.id });
       h += '<div class="citem" data-sz="' + (it.id || '') + '"><div class="szr">' + (!it.id && !it.spec && !it.typing ? catSpecSel(id, a, b) : catIn(id + '-spec', it.spec, 'text', '100%', false, many || !it.id ? '例：4F 畫布' : '只有一種可以留空').replace('<input ', '<input autocomplete="off" ')) + catDurSel(id + '-dur', it.dur) + '</div>' +
         '<div class="cih" style="margin-top:8px;font-size:var(--fs-sm)"><label style="cursor:pointer"><input type="checkbox" id="' + id + '-on" style="width:17px;height:17px;vertical-align:-3px"' + (it.on ? ' checked' : '') + '> 上架</label><span style="flex:1"></span>' + (row ? '' : '<span class="muted">新的</span>') +
-        (Z.length > 1 ? '<select onchange="catSzMove(' + a + ',' + b + ',this.value)" style="padding:5px 6px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);width:86px"><option value="">換張卡</option>' + Z.map(function(z, i){ return i === a ? '' : '<option value="' + i + '">' + (z.p.pOrig ? '原價 ' + z.p.pOrig.toLocaleString() : '第 ' + (i + 1) + ' 張') + ' 那張</option>' }).join('') + '</select>' : '') +
+        (hid.filter(function(x){ return !x }).length > 1 ? '<select onchange="catSzMove(' + a + ',' + b + ',this.value)" style="padding:5px 6px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);width:86px"><option value="">換張卡</option>' + Z.map(function(z, i){ return i === a || hid[i] ? '' : '<option value="' + i + '">' + (z.p.pOrig ? '原價 ' + z.p.pOrig.toLocaleString() : '第 ' + (i + 1) + ' 張') + ' 那張</option>' }).join('') + '</select>' : '') +
         (many ? '<button type="button" class="btn btn-del btn-sm" onclick="catSzDel(' + a + ',' + b + ')">刪除</button>' : '') + '</div>' +
         (row && catDelAsk === row.id ? catSzDelHtml(row) : '') + (row ? catMatHtml(row) : '<div id="' + id + '-mat"></div>') + '</div>';
     });
     h += '<button type="button" class="btn btn-outline btn-sm" onclick="catSzAdd(' + a + ')">＋ 同價再加一種尺寸</button></div></div>';
   });
-  h += '<button type="button" class="btn btn-gold btn-sm" onclick="catSzAdd(-1)">＋ 新增一個大小（價錢不同）</button><div id="sz-pv" style="background:var(--bg3);border-radius:10px;padding:10px 12px;font-size:var(--fs-sm);line-height:1.6;margin-top:14px"></div>';
+  h += '<button type="button" class="btn btn-gold btn-sm" onclick="catSzAdd(-1)">＋ 新增一個大小（價錢不同）</button>' + catSzOffHtml(Z, hid) + '<div id="sz-pv" style="background:var(--bg3);border-radius:10px;padding:10px 12px;font-size:var(--fs-sm);line-height:1.6;margin-top:14px"></div>';
   box.innerHTML = h; box.oninput = catSzLive;
   box.onchange = catSzLive;
   catSzLive();
@@ -1549,7 +1551,7 @@ function catSzCopyHtml(){
     (N ? '<div class="citem" style="background:#FFFBF0;border-color:#E8C874;font-size:var(--fs-sm);line-height:1.7;margin-top:8px"><b>已帶入「' + catEsc(N.name) + '」，還沒儲存</b>' + N.txt.map(function(t){ return '<br>' + catEsc(t) }).join('') +
       '<div class="cask" style="margin-top:8px;justify-content:space-between"><label style="cursor:pointer"><input type="checkbox"' + (N.mat ? ' checked' : '') + ' onchange="catEdit.szNote.mat=this.checked;catSzMatLive()" style="width:17px;height:17px;vertical-align:-3px"> 核銷要扣的材料也一起帶（已經設好的不動）</label><button type="button" class="btn btn-outline btn-sm" onclick="catSzUndo()">復原</button></div></div>' : '') + '</div>';
 }
-function catSzCore(v){ v = catStr(v).toLowerCase().replace(/[×*]/g, 'x').replace(/\s/g, ''); return (v.match(/\d+x\d+|a[2-6](?!\d)|\d+f/) || [v])[0] }
+function catSzCore(v){ v = catStr(v).toLowerCase().replace(/[×*]/g, 'x').replace(/\s/g, '').replace(/(\d)號/g, '$1f'); return (v.match(/\d+x\d+|a[2-6](?!\d)|\d+f/) || [v])[0] }
 function catSzCopy(name){
   var src = catSzCopySrc().find(function(c){ return c.name === name }); if (!src) return;
   catSzRead(); var prev = JSON.stringify(catEdit.sz), mine = [], n = function(l, f){ return l.filter(f).length };
@@ -1582,6 +1584,21 @@ function catSzCopyMat(name){
   }) });
 }
 /* 新尺寸用選的：別門課用過的尺寸、庫存裡的畫布和框；也可以自己打（2026-12-23 大熊：要像時間那樣用選單） */
+/* 整張卡都是下架的舊尺寸：不佔一張卡，收在下面一排（2026-12-23 大熊：5F 下架了，看不到也刪不掉） */
+function catSzHid(g, a, Z){ var off = function(z){ return z.items.length > 0 && z.items.every(function(i){ return i.id && !i.on }) }; return off(g) && Z.some(function(z){ return !off(z) }) }
+function catSzOffHtml(Z, hid){
+  var h = '';
+  Z.forEach(function(g, a){ if (hid[a]) g.items.forEach(function(it, b){
+    var row = catRows.find(function(x){ return x.id === it.id }); if (!row) return;
+    h += '<div data-off="' + it.id + '" style="padding:8px 0;border-top:1px solid var(--border)"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1;min-width:70px">' + catEsc(it.spec || '（沒寫尺寸）') + '</b>' +
+      '<button type="button" class="btn btn-outline btn-sm" onclick="catSzBack(' + a + ',' + b + ')">重新上架</button><button type="button" class="btn btn-del btn-sm" onclick="catSzDel(' + a + ',' + b + ')">刪除</button></div>' + (catDelAsk === it.id ? catSzDelHtml(row) : '') + '</div>' }) });
+  return h ? '<div id="sz-off" style="margin-top:16px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:var(--fs-sm)"><b>已下架的尺寸</b> <span class="muted">客人看不到，不要的可以刪掉</span><div style="margin-top:6px">' + h + '</div></div>' : '';
+}
+function catSzBack(a, b){
+  catSzRead(); var Z = catEdit.sz, g = Z[a], it = g.items[b]; it.on = true;
+  if (g.items.length > 1) { g.items.splice(b, 1); Z.push({ p: Object.assign({}, g.p), items: [it] }); a = Z.length - 1 }
+  catSzDraw(); var x = document.getElementById('sz-' + a + '-pOrig'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus() } catToast('價錢看一下，再按最下面的「儲存」');
+}
 function catSpecSel(id, a, b){
   var have = {}, seen = {}, l = [], op = function(v, t){ return '<option value="' + catEsc(v) + '">' + catEsc(t) + '</option>' };
   catSzFlat().forEach(function(x){ if (x.spec) have[catSzCore(x.spec)] = 1 });
@@ -1692,7 +1709,7 @@ function catMatNm(id){ var m = rcMat(id); return m ? m.name : '材料' }
 function catMatBase(i){ var m = rcMat(i.id); return i.grp === '基底材' || !!m && (m.cat === '畫布' || /畫布|框|木板|鏡/.test(m.name || '')) }
 /* 庫存裡跟這個尺寸名稱對得上的（4F 不會對到 14F） */
 function catMatCands(spec){
-  var N = function(v){ return catStr(v).toLowerCase().replace(/[×*]/g, 'x').replace(/\s/g, '') }, t = N(spec), m = t.match(/\d+x\d+|a[2-6](?!\d)|\d+[fpm](?![a-z])/); if (!m) return [];
+  var N = function(v){ return catStr(v).toLowerCase().replace(/[×*]/g, 'x').replace(/\s/g, '').replace(/(\d)號/g, '$1f') }, t = N(spec), m = t.match(/\d+x\d+|a[2-6](?!\d)|\d+[fpm](?![a-z])/); if (!m) return [];
   var l = rcMaterials().filter(function(x){ var n = N(x.name), at = n.indexOf(m[0]); return at >= 0 && !/[\da-z]/.test(n.charAt(at - 1)) && !/\d/.test(n.charAt(at + m[0].length)) && catMatBase({ id: x.id }) });
   ['框', '畫布', '木板', '厚'].forEach(function(k){ if (t.indexOf(k) >= 0) { var f = l.filter(function(x){ return x.name.indexOf(k) >= 0 }); if (f.length || k !== '厚') l = f } });
   var same = l.filter(function(x){ return N(x.name) === t }); return same.length === 1 ? same : l;
