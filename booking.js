@@ -4707,6 +4707,14 @@ async function bkCheckout(id){
   function ckItemsQty(){
     return ckItems.reduce(function(s,r){ return s+(r.ci===""&&!r.lostName?0:(+r.qty||0)) },0);
   }
+  /* 同一門課、同價的其他尺寸（2026-12-23）：客人當場想換，點一下就換，用料跟著換；價格不同的照舊從下拉選 */
+  function ckSizes(r){
+    var c=r.ci===""?null:bkCourses[+r.ci]; if(!c||!c.spec||+c.hourly>0||!c._row||c._row.tier)return [];
+    var pk=function(x){ return JSON.stringify([+x.price||0,+x.pair||0,x.tiers?[x.tiers.orig,x.tiers.member,x.tiers.first]:0]) };
+    var up=function(x){ return !!(x._row&&x._row.up) };
+    return bkCourses.map(function(x,i){ return {x:x,i:i} }).filter(function(o){
+      return o.x.name===c.name&&o.x.spec&&!(o.x._row&&o.x._row.tier)&&(o.x===c||!up(o.x)&&!up(c)&&pk(o.x)===pk(c)) });
+  }
   function ckDrawItems(){
     var box=document.getElementById("ckItems"); if(!box)return;
     box.innerHTML=ckItems.map(function(r,i){
@@ -4722,8 +4730,12 @@ async function bkCheckout(id){
         '</div>'+
         (c?'<div class="bk-left bk-iinfo">單價 $'+(+c.price||0).toLocaleString()+
             (+c.pair>0&&!(+c.hourly>0)?"・兩人 $"+(+c.pair).toLocaleString():"")+
-            (c.dur?"　時長 "+esc(c.dur):"")+'</div>':'');
+            (c.dur?"　時長 "+esc(c.dur):"")+'</div>':'')+
+        (function(){ var l=ckSizes(r); return l.length<2?'':'<div class="bk-left" style="margin:2px 0 4px">尺寸（同價，可以直接換）</div><div class="bk-ways" style="margin-bottom:10px">'+
+          l.map(function(o){ return '<div class="bk-way'+(String(o.i)===String(r.ci)?" on":"")+'" data-csz="'+i+'" data-ci="'+o.i+'">'+esc(o.x.spec)+'</div>' }).join("")+'</div>' })();
     }).join("");
+    box.querySelectorAll("[data-csz]").forEach(function(el){ el.onclick=function(){
+      ckItems[+el.dataset.csz].ci=el.dataset.ci; ckItemsDirty=true; ckDrawItems(); drawMats(); calc() } });
     box.querySelectorAll("select[data-cf=ci]").forEach(function(el){
       el.onchange=function(){
         var r=ckItems[+el.dataset.cr];
