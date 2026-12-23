@@ -1406,6 +1406,9 @@ window.bkGt={
     await Promise.all([bkLoadCourses(), bkLoadAddons(), bkLoadMembers()]);
     if(o.text&&!(o.tmpl&&o.tmpl.items&&o.tmpl.items.length))o.tmpl={items:bkTextItems(o.text,o.people())};
     return bkItemsUI(o) },
+  /* 國圖庫存用：這間店有開哪些課、一筆預約是哪些品項（舊的只有文字，拆回品項） */
+  courses:async function(k){ await bkLoadCourses(); return bkCourses.filter(function(c){ return bkInStore(c,k) }).map(function(c){ return {name:c.name,spec:c.spec||""} }) },
+  parse:async function(b){ if(b.items&&b.items.length)return b.items; if(!b.course)return []; await Promise.all([bkLoadCourses(),bkLoadAddons()]); return bkTextItems(b.course,+b.people||1) },
   dep:bkDepState, way:bkWayName, ways:PAYWAYS, amt:DEPOSIT_AMT
 };
 function bkMarkSheet(id){
@@ -5328,7 +5331,7 @@ async function bkCheckout(id){
          庫存盤點當天就會反映，不用等週一。 */
       var invMsg="";
       try{
-        if(typeof releaseInvAutoUse==="function")releaseInvAutoUse(id);
+        if(typeof releaseInvAutoUse==="function")releaseInvAutoUse(id,"flagship");
         /* 加購裡如果已經有畫布類的品項（例如客人升級大尺寸畫布另外收費），
            表示規格內附的那張畫布沒被用到，課程用料就不要重複扣同一類。
            2026-11-09 手打品名含「畫布」（訂做畫布，不進庫存）也算：標準畫布一樣沒用到。 */
@@ -5337,9 +5340,9 @@ async function bkCheckout(id){
           if(!m&&ckIsCustomCanvas(a))return "畫布";
           return m&&m.cat }).filter(Boolean);
         var r1=(typeof consumeInvForBooking==="function")
-          ?consumeInvForBooking(id,b.date,outItems,null,skipCats):{ok:[],miss:[]};
+          ?consumeInvForBooking(id,b.date,outItems,picks,skipCats,"flagship"):{ok:[],miss:[]};   /* picks：畫面上「材料選擇」選的那一項，之前漏傳，一律扣第一個 */
         var r2=(typeof consumeInvForAddons==="function")
-          ?consumeInvForAddons(id,b.date,addons):{ok:[],skip:[]};
+          ?consumeInvForAddons(id,b.date,addons,"flagship"):{ok:[],skip:[]};
         if(typeof save==="function")save();
         if(r1&&r1.miss&&r1.miss.length)
           invMsg+="這些課還沒建材料表，沒扣料："+r1.miss.join("、")+"\n";
@@ -5399,7 +5402,7 @@ async function bkVoid(id){
       body:JSON.stringify({voided:true,voidAt:now,voidReason:"作廢核銷"})});
     try{
       if(typeof releaseInvAutoUse==="function"){
-        releaseInvAutoUse(id);
+        releaseInvAutoUse(id,"flagship");
         if(typeof save==="function")save();
         if(typeof renderInventory==="function")renderInventory();
       }

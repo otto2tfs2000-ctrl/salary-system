@@ -1158,7 +1158,8 @@ function getIncludedMaterialsText(store, dateStr, bookingId) {
   recs.forEach(function(r){
     if (r.kind === 'addon') return;
     if (r.bookingId !== bookingId) return;
-    pool[r.itemId] = (pool[r.itemId] || 0) + (+r.qty || 0);
+    var iid = typeof invUsedId === 'function' ? invUsedId(r) : r.itemId; if (!iid) return;
+    pool[iid] = (pool[iid] || 0) + (+r.qty || 0);
   });
   var ids = Object.keys(pool);
   if (!ids.length) return '';

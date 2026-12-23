@@ -4,7 +4,7 @@
    2026-12-11 老闆嫌太簡陋：畫面改成跟旗艦一模一樣（同一套樣式，直接沿用旗艦的 CSS），手動登記改成跟旗艦同一種表單，
    顏色換粉紅色系，一眼看得出是國圖。座位表國圖沒有，所以不放。
    2026-12-23 卡片改成直接用旗艦那一張（booking.js bkCard），按鈕全部都有。收訂金、核銷只記在國圖這邊（伺服器 gtPatch／gtCheckout），
-   不進旗艦營收、老師人次，不扣庫存。紅利比照旗艦每 500 元送 1 點。 */
+   不進旗艦營收、老師人次。材料扣國圖自己的庫存（S.inventory.guotu，見 inventory.js「國圖的材料對照」），絕不動旗艦的。紅利比照旗艦每 500 元送 1 點。 */
 (function(){
 var SLOTS = ['10:00–12:00', '13:30–15:30', '16:00–18:00'];
 var homeAsked = false, store = 'flagship', day = null, date = ymd(new Date()), err = '', busy = false, seq = 0, q = '', shut = {};
@@ -90,6 +90,18 @@ function toBk(b){
       (+b.seats > +b.people ? '<span class="bk-tag">佔 ' + (+b.seats) + ' 位</span>' : ''),
     doneHtml: ck ? doneHtml(b, ck) : '' };
 }
+/* 這筆從國圖庫存扣了什麼（inventory.js 的耗用紀錄） */
+function gtUsed(id){
+  var a = (typeof S !== 'undefined' && S && S.inventory && S.inventory.guotu && S.inventory.guotu.autoUsed) || {}, out = [];
+  Object.keys(a).forEach(function(d){ (a[d] || []).forEach(function(r){ if (r && r.bookingId === id) out.push(r) }) });
+  return out;
+}
+function gtUsedTxt(id){
+  var its = gtUsed(id).length ? S.inventory.guotu.items || [] : [];
+  return gtUsed(id).map(function(r){ var k = invUsedId(r), m = its.filter(function(x){ return String(x.id) === k })[0];
+    return (m ? m.name : r.name || '#' + r.itemId) + ' ×' + r.qty + (k ? '' : '（待對照）') }).join('、');
+}
+var keepExt = {};   /* 修正核銷：作廢前記下「另外用到的材料」，重開核銷時帶回來 */
 function doneHtml(b, ck){
   var row = function(t, v, cls){ return '<div class="bk-dline' + (cls || '') + '"><span>' + t + '</span><b>' + v + '</b></div>' }, n = function(v){ return (+v || 0).toLocaleString() };
   var other = ck.payerPhone && ck.payerPhone !== String(b.phone || '').replace(/\D/g, '').replace(/^886/, '0') ? '（' + esc(ck.payerName || ck.payerPhone) + ' 代扣）' : '';
@@ -99,6 +111,8 @@ function doneHtml(b, ck){
   if (+ck.useSessions) h += row('扣堂' + other, n(ck.useSessions) + ' 堂', ' tot');
   else if (+ck.usePoints) h += row('扣點' + other, n(ck.usePoints) + ' 點', ' tot');
   else h += row('當日應收' + (+ck.due ? '・' + esc(wayName(ck.way)) : ''), '$' + n(ck.due), ' tot');
+  var mt = typeof getIncludedMaterialsText === 'function' ? gtUsedTxt(b.id) : '';
+  if (mt) h += row('扣國圖庫存', esc(mt));
   return h + (+ck.bonus ? row('送紅利', '＋' + ck.bonus + ' 點') : '') + '</div>';
 }
 function card(b){ return window.bkGt ? window.bkGt.card(b) : '' }
@@ -332,6 +346,8 @@ window.gtCk = async function(id){
   sheet('<h3>核銷</h3><div class="bk-sh2">' + esc(on) + '　' + SLOTS[b.slot] + '　' + esc(b.name) + '　' + pplText(b) + '</div>' +
     '<div class="bk-f"><label>課程項目</label><div id="gk-items"><div class="bk-info">' + esc(b.course || '（沒寫課程）') + '</div></div>' +
       '<button type="button" class="bk-mini" id="gk-add">＋ 再加一門課</button><div class="bk-left" id="gk-sum"></div></div>' +
+    '<div class="bk-f"><label>會扣國圖的材料</label><div id="gk-pick"></div><div class="bk-left" id="gk-mats"></div><div id="gk-ext"></div>' +
+      '<button type="button" class="bk-mini" id="gk-exadd">＋ 另外用到的材料</button></div>' +
     '<div class="bk-f"><label>付款方式</label><div class="bk-ways" id="gk-ways"></div></div>' +
     '<div class="bk-f"><label id="gk-phl"></label><input id="gk-ph" inputmode="tel" value="' + esc(b.phone || '') + '"><div class="bk-left" id="gk-who"></div></div>' +
     '<div class="bk-f" id="gk-amtw"><label>課程金額（1 點＝1 元）</label><input id="gk-amt" inputmode="numeric" value="' + (amt0 || '') + '"></div>' +
@@ -374,22 +390,61 @@ window.gtCk = async function(id){
     calc();
   }
   /* 客人當場換尺寸、加大、加購：跟旗艦同一套，改了金額跟著算 */
-  var it = null, box0 = $('gk-items');
+  var it = null, itBad = false, box0 = $('gk-items'), ext = (keepExt[id] || []).slice(), picks = {}, its = b.items || [];
+  var gtItem = function(k){ return getInvStoreByName('guotu').items.filter(function(x){ return String(x.id) === String(k) })[0] };
+  var extOk = function(){ return ext.filter(function(x){ return gtItem(x.materialId) && +x.qty > 0 }).map(function(x){ return { materialId: String(x.materialId), qty: +x.qty, name: gtItem(x.materialId).name } }) };
+  /* 另外拿了畫布＝課程內附的那張沒用到，不重複扣（跟旗艦同一條規則） */
+  var skips = function(){ return extOk().map(function(x){ return gtItem(x.materialId).cat }) };
+  function mats(){
+    if (!$('gk-mats')) return;
+    var g = invRecipeGroups(its), p, h;
+    g.forEach(function(x){ if (picks[x.key] == null) picks[x.key] = String(x.opts[0].id) });
+    $('gk-pick').innerHTML = g.map(function(x){ return '<div class="bk-left">' + esc(x.course) + '・' + esc(x.grp) + '</div><div class="bk-ways">' + x.opts.map(function(o){
+      return '<div class="bk-way' + (picks[x.key] === String(o.id) ? ' on' : '') + '" data-mg="' + esc(x.key) + '" data-mo="' + esc(o.id) + '">' + esc(o.name) + '</div>' }).join('') + '</div>' }).join('');
+    $('gk-pick').querySelectorAll('[data-mg]').forEach(function(e){ e.onclick = function(){ picks[e.dataset.mg] = e.dataset.mo; mats() } });
+    p = invUsePlan(its, picks, skips(), 'guotu');
+    h = p.use.map(function(u){ return esc(u.name) + ' ×' + u.qty + (u.id ? '' : '<span class="bk-err" style="display:inline">（國圖還沒選是哪個品項，先記著）</span>') }).join('、');
+    $('gk-mats').innerHTML = (h || '沒有會自動扣的材料') + (p.miss.length ? '<br>還沒建用料表，不會扣：' + esc(p.miss.join('、')) : '');
+  }
+  function exts(){
+    var l = sortInvItems(getInvStoreByName('guotu').items.filter(function(x){ return !x.noStock && x.cat !== '顏料' }));
+    $('gk-ext').innerHTML = ext.map(function(x, i){ return '<div class="bk-irow" style="display:flex;gap:6px;margin-top:6px"><select data-xm="' + i + '" style="flex:1;min-width:0"><option value="">選國圖的材料…</option>' +
+      l.map(function(m){ return '<option value="' + m.id + '"' + (String(m.id) === String(x.materialId) ? ' selected' : '') + '>' + esc(m.name) + '</option>' }).join('') +
+      '</select><input data-xq="' + i + '" inputmode="numeric" style="width:64px" value="' + esc(x.qty) + '"><button type="button" class="bk-mini" data-xd="' + i + '" style="width:auto;margin:0">✕</button></div>' }).join('') +
+      (ext.length ? '<div class="bk-left">只扣國圖庫存；有加收的話，直接加在課程金額。</div>' : '');
+    $('gk-ext').querySelectorAll('[data-xm]').forEach(function(e){ e.onchange = function(){ ext[+e.dataset.xm].materialId = e.value; mats() } });
+    $('gk-ext').querySelectorAll('[data-xq]').forEach(function(e){ e.oninput = function(){ ext[+e.dataset.xq].qty = +e.value || 0; mats() } });
+    $('gk-ext').querySelectorAll('[data-xd]').forEach(function(e){ e.onclick = function(){ ext.splice(+e.dataset.xd, 1); exts(); mats() } });
+  }
+  $('gk-exadd').onclick = function(){ ext.push({ materialId: '', qty: 1 }); exts() };
+  exts(); mats();
   window.bkGt.items({ store: 'guotu', tmpl: b.items ? { items: b.items } : null, text: b.course || '', keepAmt: !!amt0, total: amt0, fit: true, repeat: !amt0,
     box: 'gk-items', sum: 'gk-sum', add: 'gk-add', people: function(){ return +b.people || 1 }, phone: function(){ return b.phone || '' }, date: function(){ return on },
-    onSum: function(t){ if (!it || !$('gk-amt')) return; if (it.dirty() || !amtOf()) { $('gk-amt').value = t || ''; calc() } }
-  }).then(function(x){ if (!document.body.contains(box0)) return; it = x; x.draw() }).catch(function(){});
+    onSum: function(t){ if (!it || !$('gk-amt')) return; its = it.out(); mats(); if (it.dirty() || !amtOf()) { $('gk-amt').value = t || ''; calc() } }
+  }).then(function(x){ if (!document.body.contains(box0)) return; it = x; x.draw(); its = x.out(); mats() }).catch(function(){ itBad = true });
   $('gk-ph').oninput = function(){ touched = true; find() }; $('gk-amt').oninput = calc; $('gk-ses').oninput = calc;
   $('gk-ok').onclick = async function(){
     if (busy) return;
+    if (!it && !itBad) return alert('課程資料還在讀取，等一兩秒再按一次。');
+    if (ext.some(function(x){ return !x.materialId || !(+x.qty > 0) })) return alert('「另外用到的材料」有一列還沒選品項或數量，不要的請按 ✕。');
     var body = { op: 'checkout', id: id, way: way, amt: way === 'sessions' ? amt0 : amtOf(), dep: way === 'sessions' ? 0 : dep, payer: who ? who.phone : $('gk-ph').value };
     if (way === 'sessions') body.sessions = sesOf();
     if (it && it.dirty()) { body.course = it.text(); body.items = it.out() }
     if (on > ymd(new Date()) && !confirm('這堂課是 ' + on + '，還沒到。確定現在就核銷嗎？')) return;
+    /* 會員價、單次原價的畫布是當場挑的，跟旗艦一樣問一次 */
+    var ask = its.filter(function(x){ return invNeedsCanvasReminder(x.name, x.spec) }).map(function(x){ return x.name + (x.spec ? '（' + x.spec + '）' : '') });
+    if (ask.length && skips().indexOf('畫布') < 0 && !confirm('「' + ask.join('、') + '」這次有用新畫布嗎？\n\n・有用新畫布 → 按「取消」，在「另外用到的材料」選畫布\n・接續上次的畫、沒用新畫布 → 按「確定」直接核銷')) return;
     busy = true; this.disabled = true; this.textContent = '核銷中…';
-    var ok = false;
+    var ok = false, useIts = its, useExt = extOk(), useSkip = skips();
     try { ok = await call(body, on) } finally { busy = false }
-    if (ok) return close();
+    if (ok) {
+      /* 只扣國圖的庫存 */
+      try { consumeInvForBooking(id, on, useIts, picks, useSkip, 'guotu'); consumeInvForAddons(id, on, useExt, 'guotu'); delete keepExt[id]; save() }
+      catch (e) { alert('核銷完成了，但國圖材料沒有扣到：' + e.message) }
+      close(); draw();
+      if (typeof renderInventory === 'function') try { renderInventory() } catch (e) {}
+      return;
+    }
     var k = $('gk-ok'); if (k) { k.textContent = '確認核銷'; find() }
     call({ op: 'get' });
   };
@@ -399,8 +454,12 @@ window.gtCk = async function(id){
 async function redo(id){ if (!may('void')) return alert('修正核銷要先作廢原本那筆，你的帳號沒有作廢的權限。'); await gtVoid(id); if (day && day.list && day.list[id] && !day.list[id].checkout) gtCk(id) }
 window.gtVoid = async function(id){
   var b = day && day.list && day.list[id], c = b && b.checkout; if (!c || busy) return;
-  if (!confirm('作廢 ' + b.name + ' 的核銷？\n\n' + (+c.useSessions ? '會退回 ' + c.useSessions + ' 堂給 ' + (c.payerName || c.payerPhone) + '。' : +c.usePoints ? '會退回 ' + (+c.usePoints).toLocaleString() + ' 點給 ' + (c.payerName || c.payerPhone) + '。' : +c.due ? '當天收的 $' + (+c.due).toLocaleString() + ' 要不要退請另外處理。' : '') + (+c.bonus ? '會收回紅利 ' + c.bonus + ' 點。' : '') + '預約會留著，可以重新核銷。')) return;
-  busy = true; try { await call({ op: 'void', id: id }) } finally { busy = false }
+  if (!confirm('作廢 ' + b.name + ' 的核銷？\n\n' + (+c.useSessions ? '會退回 ' + c.useSessions + ' 堂給 ' + (c.payerName || c.payerPhone) + '。' : +c.usePoints ? '會退回 ' + (+c.usePoints).toLocaleString() + ' 點給 ' + (c.payerName || c.payerPhone) + '。' : +c.due ? '當天收的 $' + (+c.due).toLocaleString() + ' 要不要退請另外處理。' : '') + (+c.bonus ? '會收回紅利 ' + c.bonus + ' 點。' : '') + '已扣的材料會退回國圖庫存。\n預約會留著，可以重新核銷。')) return;
+  busy = true; var ok = false; try { ok = await call({ op: 'void', id: id }) } finally { busy = false }
+  if (!ok) return;
+  keepExt[id] = gtUsed(id).filter(function(r){ return r.kind === 'addon' }).map(function(r){ return { materialId: r.itemId, qty: r.qty } });
+  releaseInvAutoUse(id, 'guotu'); save(); draw();
+  if (typeof renderInventory === 'function') try { renderInventory() } catch (e) {}
 };
 
 window.gtStore = function(v){

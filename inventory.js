@@ -56,9 +56,16 @@ function invGoToday() {
 }
 
 // ── 資料存取 ────────────────────────────────────────────
+/* 兩間店的庫存完全分開（2026-12-23 大熊：只有會員點數共用）。
+   庫存頁看的是 curStore.inventory；核銷、作廢、備料預警一律用 invWith(店別, …) 指定，
+   不能跟著「庫存頁剛好停在哪間店」走，不然旗艦核銷會扣到國圖。 */
+var _invForce = '';
+function invStoreKey() { return _invForce || curStore.inventory; }
+function invWith(store, fn) { var o = _invForce; _invForce = store; try { return fn(); } finally { _invForce = o; } }
+
 function getInvStore() {
   if (!S.inventory) S.inventory = {};
-  var store = curStore.inventory;
+  var store = invStoreKey();
   if (!S.inventory[store]) S.inventory[store] = { items: [], weeks: {} };
   if (!S.inventory[store].items) S.inventory[store].items = [];
   if (!S.inventory[store].weeks) S.inventory[store].weeks = {};
@@ -210,6 +217,12 @@ function getInvStoreByName(store) {
 // 只複製類別／名稱／單位／圖片／排序，不複製任何盤點紀錄；
 // 安全庫存重設為 0，由國圖店依自己現場狀況填寫，不直接套用旗艦店的數字。
 // 國圖店已有同名品項的會自動跳過，重複點擊不會造成重複新增。
+function invCopyItem(it, id, order) {
+  var o = { id: id, cat: it.cat, name: it.name, unit: it.unit || '個', safeStock: 0, order: order, image: it.image || '' };
+  /* 「只算成本」的（膠、水晶…）要一起帶過去，不然國圖會變成每週要盤 */
+  ['noStock', 'tier', 'packUnit', 'packSize', 'packSafe', 'cost'].forEach(function(k){ if (it[k] != null) o[k] = it[k] });
+  return o;
+}
 function copyFlagshipItemsToGuotu() {
   var src = getInvStoreByName('flagship');
   if (src.items.length === 0) {
@@ -217,22 +230,14 @@ function copyFlagshipItemsToGuotu() {
     return;
   }
   var dest = getInvStoreByName('guotu');
-  var existNames = dest.items.map(function(it){ return it.name; });
+  var existNames = dest.items.map(function(it){ return invNameKey(it.name); });
 
   if (!confirm('確定要把「旗艦店」目前的 ' + src.items.length + ' 個品項清單，複製一份到「國圖店」嗎？\n只會複製類別／名稱／單位／圖片，不會複製盤點紀錄；安全庫存量會重設為 0，請依國圖店現場狀況自行填寫。\n（國圖店已有同名品項的會自動跳過，不會重複新增）')) return;
 
   var added = 0;
   src.items.forEach(function(it, idx) {
-    if (existNames.indexOf(it.name) !== -1) return;
-    dest.items.push({
-      id: Date.now() + idx,
-      cat: it.cat,
-      name: it.name,
-      unit: it.unit,
-      safeStock: 0,
-      order: typeof it.order === 'number' ? it.order : idx,
-      image: it.image || ''
-    });
+    if (existNames.indexOf(invNameKey(it.name)) !== -1) return;
+    dest.items.push(invCopyItem(it, Date.now() + idx, typeof it.order === 'number' ? it.order : idx));
     added++;
   });
 
@@ -354,7 +359,7 @@ function getInvAutoUsedQtyAfterTimestamp(itemId, sinceTimestamp, toDateKeyExclus
   Object.keys(st.autoUsed).forEach(function(dateKey) {
     if (toDateKeyExclusive && dateKey >= toDateKeyExclusive) return;
     st.autoUsed[dateKey].forEach(function(r) {
-      if (String(r.itemId) === String(itemId) && (r.savedAt || 0) > (sinceTimestamp || 0)) total += r.qty;
+      if (invUsedId(r) === String(itemId) && (r.savedAt || 0) > (sinceTimestamp || 0)) total += r.qty;
     });
   });
   return total;
@@ -365,7 +370,7 @@ function getInvAutoUsedQtyInRange(itemId, rangeStartMonday, exclusiveEndMonday) 
   Object.keys(st.autoUsed).forEach(function(dateKey) {
     if (dateKey < rangeStartMonday || dateKey >= exclusiveEndMonday) return;
     st.autoUsed[dateKey].forEach(function(r) {
-      if (String(r.itemId) === String(itemId)) total += r.qty;
+      if (invUsedId(r) === String(itemId)) total += r.qty;
     });
   });
   return total;
@@ -377,7 +382,7 @@ function listInvAutoUsed(fromDateKey, toDateKey) {
     if (fromDateKey && dateKey < fromDateKey) return;
     if (toDateKey && dateKey > toDateKey) return;
     st.autoUsed[dateKey].forEach(function(r, idx) {
-      out.push({ dateKey: dateKey, idx: idx, itemId: r.itemId, qty: r.qty,
+      out.push({ dateKey: dateKey, idx: idx, itemId: invUsedId(r), qty: r.qty,
                  bookingId: r.bookingId, course: r.course, savedAt: r.savedAt });
     });
   });
@@ -385,9 +390,9 @@ function listInvAutoUsed(fromDateKey, toDateKey) {
   return out;
 }
 // 把某筆預約的自動耗用整筆撤掉（修正核銷、取消核銷時用）
-function releaseInvAutoUse(bookingId) {
+function releaseInvAutoUse(bookingId, inStore) {
   if (!bookingId) return 0;
-  var st = getInvStore(), removed = 0, store = curStore.inventory;
+  var store = inStore || 'flagship', st = invWith(store, getInvStore), removed = 0;
   Object.keys(st.autoUsed).forEach(function(dateKey) {
     var keep = st.autoUsed[dateKey].filter(function(r){
       if (String(r.bookingId) === String(bookingId)) {
@@ -426,7 +431,7 @@ function invRecipeGroups(items) {
         seen[g] = { key: ck + '||' + g, course: name, grp: g, opts: [] };
         out.push(seen[g]);
       }
-      var m = getInvItems().find(function(y){ return String(y.id) === String(x.id) });
+      var m = invRecipeMats().find(function(y){ return String(y.id) === String(x.id) });
       seen[g].opts.push({ id: x.id, name: m ? m.name : ('#' + x.id), unit: m ? (m.unit || '') : '' });
     });
   });
@@ -440,7 +445,7 @@ function invRecipeGroups(items) {
 function recipeHasCanvasItem(r) {
   if (!r || !r.items) return false;
   return r.items.some(function(x) {
-    var m = getInvItems().find(function(y){ return String(y.id) === String(x.id) });
+    var m = invRecipeMats().find(function(y){ return String(y.id) === String(x.id) });
     return m && m.cat === '畫布';
   });
 }
@@ -459,27 +464,51 @@ function invNeedsCanvasReminder(name, spec) {
 // picks: { 群組key: 選中的 itemId }。沒給就用群組裡的第一個。
 // skipCats: 這筆訂單的加購裡已經另外扣過的分類（例如客人升級大尺寸畫布，加購已經扣了那張大的），
 //   課程用料表裡屬於同一分類的項目就不要重複扣——原本規格內附的那張畫布客人根本沒用到。
-function consumeInvForBooking(bookingId, dateStr, items, picks, skipCats) {
-  var res = { ok: [], miss: [] };
+// inStore：'flagship'（預設）或 'guotu'，只會動那一間店的庫存。
+function consumeInvForBooking(bookingId, dateStr, items, picks, skipCats, inStore) {
+  var res = { ok: [], miss: [], wait: [] }, store = inStore || 'flagship';
   if (!bookingId || !items || !items.length) return res;
   if (!S.recipes) return res;
-  var st = getInvStore();
-  var dateKey = String(dateStr || '').replace(/\//g, '-');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) dateKey = invFmtDate(new Date());
-  releaseInvAutoUse(bookingId);            // 先撤掉舊的，避免修正核銷時重複扣
+  releaseInvAutoUse(bookingId, store);     // 先撤掉舊的，避免修正核銷時重複扣
+  var plan = invUsePlan(items, picks, skipCats, store);
+  res.miss = plan.miss;
+  if (!plan.use.length) return res;
+  var day = invUseDay(store, dateStr), now = Date.now();
+  var courseTxt = items.map(function(i){ return i.name }).join('、');
+  plan.use.forEach(function(u) {
+    var rec = { itemId: u.id, qty: u.qty, bookingId: bookingId, course: courseTxt, savedAt: now };
+    /* 國圖還沒對好的材料：itemId 留空，記下是哪個材料。之後對好，庫存會自動補扣 */
+    if (store !== 'flagship') { rec.src = u.src; rec.name = u.name; }
+    day.push(rec);
+    (u.id ? res.ok : res.wait).push({ name: u.name, qty: u.qty, unit: u.unit });
+  });
+  save();
+  return res;
+}
+/* 用料表（S.recipes）裡的品項編號一律是旗艦的，所以查品項都查旗艦那份 */
+function invRecipeMats() { return getInvStoreByName('flagship').items; }
+function invUseDay(store, dateStr) {
+  var st = invWith(store, getInvStore), k = String(dateStr || '').replace(/\//g, '-');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) k = invFmtDate(new Date());
+  return st.autoUsed[k] || (st.autoUsed[k] = []);
+}
+/* 只算「這些課會用掉哪些材料」，不寫任何東西。核銷畫面預覽跟真的扣用同一份算法。
+   回傳 {use:[{src 用料表編號, id 該店品項編號（空＝國圖還沒對好）, name, unit, qty}], miss:[沒建用料表的課]} */
+function invUsePlan(items, picks, skipCats, inStore) {
+  var out = { use: [], miss: [] };
   picks = picks || {};
   var skipSet = {};
   (skipCats || []).forEach(function(c){ if (c) skipSet[c] = true });
   var matById = {};
-  getInvItems().forEach(function(m){ matById[String(m.id)] = m });
+  invRecipeMats().forEach(function(m){ matById[String(m.id)] = m });
   var pool = {};                           // itemId -> 合併後的用量
-  items.forEach(function(it) {
+  (items || []).forEach(function(it) {
     var name = String(it.name || '').trim();
     if (!name) return;
     var spec = String(it.spec || '').trim();
     var ck = name + (spec ? '|' + spec : '');
-    var r = S.recipes[ck] || S.recipes[name];
-    if (!r || !r.items || !r.items.length) { res.miss.push(name + (spec ? '（' + spec + '）' : '')); return }
+    var r = (S.recipes || {})[ck] || (S.recipes || {})[name];
+    if (!r || !r.items || !r.items.length) { out.miss.push(name + (spec ? '（' + spec + '）' : '')); return }
     var n = +it.qty || 1;
     /* 每個群組先決定要扣哪一項：行政選了就用選的，沒選就用第一個 */
     var chosen = {};
@@ -502,19 +531,42 @@ function consumeInvForBooking(bookingId, dateStr, items, picks, skipCats) {
       if (q > 0) pool[x.id] = (pool[x.id] || 0) + q;
     });
   });
-  var ids = Object.keys(pool);
-  if (!ids.length) return res;
-  if (!st.autoUsed[dateKey]) st.autoUsed[dateKey] = [];
-  var now = Date.now();
-  var courseTxt = items.map(function(i){ return i.name }).join('、');
-  ids.forEach(function(id) {
-    st.autoUsed[dateKey].push({ itemId: id, qty: pool[id], bookingId: bookingId,
-      course: courseTxt, savedAt: now });
-    var m = getInvItems().find(function(x){ return String(x.id) === String(id) });
-    res.ok.push({ name: m ? m.name : ('#' + id), qty: pool[id], unit: m ? (m.unit || '') : '' });
+  Object.keys(pool).forEach(function(id) {
+    var m = matById[id], to = id, own = m;
+    if (inStore === 'guotu') {
+      to = invGtTarget(id);
+      if (to === 'skip') return;
+      own = to ? getInvStoreByName('guotu').items.find(function(x){ return String(x.id) === to }) : null;
+      if (own && own.noStock) return;
+    }
+    own = own || m;
+    out.use.push({ src: id, id: to, name: own ? own.name : INV_GONE, unit: own ? (own.unit || '') : '', qty: pool[id] });
   });
-  save();
-  return res;
+  return out;
+}
+
+/* ── 國圖的材料對照（2026-12-23）──
+   課程用料表填的是旗艦的品項，國圖有自己的品項清單，要知道「旗艦的 A 材料＝國圖的哪一個」。
+   名稱一樣（只差空白、順序，例：4F  畫布＝4F畫布、A5 透明框＝透明框A5）自動對上；
+   其他由人選，存在 S.inventory.guotu.map[旗艦品項編號] ＝ 國圖品項編號 或 'skip'（國圖不扣）。不猜。 */
+var INV_GONE = '用料表裡的舊品項（旗艦清單已刪除）';
+function invNameKey(n) {
+  return (String(n || '').toLowerCase().replace(/[×*]/g, 'x').match(/[a-z0-9.]+|[^\sa-z0-9.]+/g) || []).sort().join('|');
+}
+function invGtTarget(src) {
+  var st = getInvStoreByName('guotu'), v = st.map && st.map[src];
+  if (v === 'skip') return 'skip';
+  if (v && st.items.some(function(x){ return String(x.id) === String(v) })) return String(v);
+  var m = invRecipeMats().find(function(x){ return String(x.id) === String(src) });
+  if (!m) return '';   /* 用料表還留著、旗艦已刪掉的品項：沒名字可比，等人選 */
+  var k = invNameKey(m.name), hit = st.items.filter(function(x){ return invNameKey(x.name) === k });
+  return hit.length === 1 ? String(hit[0].id) : '';
+}
+/* 一筆耗用紀錄算在哪個品項頭上：國圖先記帳、後對照的，用現在的對照去找 */
+function invUsedId(r) {
+  if (r.itemId || !r.src) return String(r.itemId);
+  var t = invGtTarget(r.src);
+  return t === 'skip' ? '' : t;
 }
 
 // 加購項目（畫布、公仔等）的材料耗用。
@@ -522,12 +574,10 @@ function consumeInvForBooking(bookingId, dateStr, items, picks, skipCats) {
 // 注意：這支「不會」自己先 release，因為呼叫端會在扣課程用料之前先撤一次；
 // 這裡若再撤一次，剛寫進去的課程用料會被一起刪掉。
 // addons 格式：[{materialId, name, qty}]。materialId 空的（行政手打的品名）直接跳過不扣。
-function consumeInvForAddons(bookingId, dateStr, addons) {
+function consumeInvForAddons(bookingId, dateStr, addons, inStore) {
   var res = { ok: [], skip: [] };
   if (!bookingId || !addons || !addons.length) return res;
-  var st = getInvStore();
-  var dateKey = String(dateStr || '').replace(/\//g, '-');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) dateKey = invFmtDate(new Date());
+  var store = inStore || 'flagship';
   var pool = {};
   addons.forEach(function(a) {
     if (!a) return;
@@ -537,11 +587,11 @@ function consumeInvForAddons(bookingId, dateStr, addons) {
   });
   var ids = Object.keys(pool);
   if (!ids.length) return res;
-  if (!st.autoUsed[dateKey]) st.autoUsed[dateKey] = [];
+  var day = invUseDay(store, dateStr), mats = getInvStoreByName(store).items;
   var now = Date.now();
   ids.forEach(function(id) {
-    var m = getInvItems().find(function(x){ return String(x.id) === String(id) });
-    st.autoUsed[dateKey].push({ itemId: id, qty: pool[id], bookingId: bookingId,
+    var m = mats.find(function(x){ return String(x.id) === String(id) });
+    day.push({ itemId: id, qty: pool[id], bookingId: bookingId,
       course: '加購', kind: 'addon', savedAt: now });
     res.ok.push({ name: m ? m.name : ('#' + id), qty: pool[id], unit: m ? (m.unit || '') : '' });
   });
@@ -2448,7 +2498,22 @@ function renderInvAlerts() {
 // 所以這裡固定抓旗艦店庫存，不看目前 UI 選的是哪家店，避免國圖店 id 對不起來。
 var SHORTAGE_FC_DAYS = 7;
 var SHORTAGE_FC_BK_URL = "https://otto2-booking-f9ef7-default-rtdb.asia-southeast1.firebasedatabase.app";
-async function computeUpcomingShortages(days) {
+/* 國圖未來幾天的預約，一天問一次伺服器，記一分鐘 */
+var _gtFc = { at: 0, list: null };
+async function invGtUpcoming(dates) {
+  if (_gtFc.list && Date.now() - _gtFc.at < 60000) return _gtFc.list;
+  var days = await Promise.all(dates.map(function(d){ return staffApi('/staff/guotu', { op: 'get', date: d.replace(/\//g, '-') }) }));
+  var out = {};
+  for (var i = 0; i < days.length; i++) {
+    if (!days[i] || !days[i].ok) throw new Error((days[i] && days[i].error) || '國圖預約讀取失敗');
+    var l = (days[i].day && days[i].day.list) || {};
+    for (var k in l) if (!l[k].cancelledAt && !l[k].checkout) out[k] = { date: dates[i], items: await window.bkGt.parse(l[k]) };
+  }
+  _gtFc = { at: Date.now(), list: out };
+  return out;
+}
+async function computeUpcomingShortages(days, inStore) {
+  var gt = inStore === 'guotu';
   days = days || SHORTAGE_FC_DAYS;
   var fmt = function(d){ var p=function(n){return String(n).padStart(2,"0")};
     return d.getFullYear()+"/"+p(d.getMonth()+1)+"/"+p(d.getDate()) };
@@ -2461,7 +2526,8 @@ async function computeUpcomingShortages(days) {
   try {
     // 今日排課（booking.js 的 bkLoad）剛抓過的話直接用那份，不重複下載整包預約
     var snap = window.bkBookingsSnap;
-    if (snap && Date.now() - snap.at < 30000) all = snap.all;
+    if (gt) all = await invGtUpcoming(dates);
+    else if (snap && Date.now() - snap.at < 30000) all = snap.all;
     else {
       /* 2026-10-25 改跟伺服器拿（省預約資料庫的免費下載量），拿不到才直接下載 */
       if (typeof window.bkFetchAll === 'function') all = await window.bkFetchAll();
@@ -2493,14 +2559,23 @@ async function computeUpcomingShortages(days) {
     });
   });
 
-  var st = getInvStoreByName("flagship");
+  if (gt) {   /* 換成國圖自己的品項；還沒對好的不列，下面的對照區會提醒 */
+    var own = {};
+    Object.keys(pool).forEach(function(id){
+      var t = invGtTarget(id); if (!t || t === 'skip') return;
+      if (!own[t]) own[t] = { qty: 0, bookingIds: {} };
+      own[t].qty += pool[id].qty; Object.assign(own[t].bookingIds, pool[id].bookingIds);
+    });
+    pool = own;
+  }
+  var st = getInvStoreByName(gt ? "guotu" : "flagship");
   var byId = {}; (st.items||[]).forEach(function(m){ byId[m.id]=m });
   var round1 = function(n){ return Math.round(n*10)/10 };
   var shortages = [];
   Object.keys(pool).forEach(function(id){
-    var m = byId[id]; if (!m) return;
+    var m = byId[id]; if (!m || (gt && m.noStock)) return;
     var need = pool[id].qty;
-    var cur = computeCurrentStock(id, invCurWeek);
+    var cur = invWith(gt ? 'guotu' : 'flagship', function(){ return computeCurrentStock(id, invCurWeek) });
     if (cur==null) return; /* 從沒盤點過，沒有基準可以比，不列入 */
     var short = need-cur;
     if (short>0) shortages.push({ id:id, name:m.name, unit:m.unit, cat:m.cat,
@@ -2516,19 +2591,21 @@ window.computeUpcomingShortages = computeUpcomingShortages;
 async function renderInvShortageForecast() {
   var el = document.getElementById("inv-shortage-forecast");
   if (!el) return;
-  el.innerHTML = '<div class="card"><div class="card-title">📦 未來備料預警</div>'+
+  el.innerHTML = '<div class="card"><div class="card-title">📦 '+(curStore.inventory==='guotu'?'國圖':'旗艦')+'未來備料預警</div>'+
     '<div style="font-size:13.5px;color:var(--text3)">讀取未來預約中…</div></div>';
-  var r = await computeUpcomingShortages(SHORTAGE_FC_DAYS);
+  var fcStore = curStore.inventory;
+  var r = await computeUpcomingShortages(SHORTAGE_FC_DAYS, fcStore);
+  if (fcStore !== curStore.inventory) return; /* 等待期間切到另一間店了 */
   el = document.getElementById("inv-shortage-forecast"); if (!el) return; /* 等待期間可能切頁了 */
   var rangeTxt = r.dates && r.dates.length ? r.dates[0].slice(5)+"～"+r.dates[r.dates.length-1].slice(5) : "";
   if (r.error){
     el.innerHTML = '<div class="card" style="border-color:rgba(224,85,85,0.3)">'+
-      '<div class="card-title" style="color:var(--red)">📦 未來備料預警</div>'+
+      '<div class="card-title" style="color:var(--red)">📦 '+(curStore.inventory==='guotu'?'國圖':'旗艦')+'未來備料預警</div>'+
       '<div style="font-size:13.5px;color:var(--text2)">讀取未來 '+SHORTAGE_FC_DAYS+' 天預約失敗：'+r.error+'</div></div>';
     return;
   }
   if (!r.shortages.length){
-    el.innerHTML = '<div class="card"><div class="card-title">📦 未來備料預警（'+rangeTxt+'，共 '+r.bookingCount+' 組預約）</div>'+
+    el.innerHTML = '<div class="card"><div class="card-title">📦 '+(curStore.inventory==='guotu'?'國圖':'旗艦')+'未來備料預警（'+rangeTxt+'，共 '+r.bookingCount+' 組預約）</div>'+
       '<div style="font-size:13.5px;color:var(--text3)">目前庫存足夠應付未來 '+SHORTAGE_FC_DAYS+' 天已經約進來的課程，沒有材料短缺。</div></div>';
     return;
   }
@@ -2539,7 +2616,7 @@ async function renderInvShortageForecast() {
   }
   r.shortages.sort(byCat);
   var html = '<div class="card" style="border-color:rgba(224,85,85,0.3)">';
-  html += '<div class="card-title" style="color:var(--red)">📦 未來備料預警（'+rangeTxt+'，共 '+r.bookingCount+' 組預約）</div>';
+  html += '<div class="card-title" style="color:var(--red)">📦 '+(curStore.inventory==='guotu'?'國圖':'旗艦')+'未來備料預警（'+rangeTxt+'，共 '+r.bookingCount+' 組預約）</div>';
   html += '<div style="font-size:14.5px;color:var(--text2);margin-bottom:8px">照未來 '+SHORTAGE_FC_DAYS+' 天已約進來的課程加總，這些材料不夠用：</div>';
   var lastCat = null;
   r.shortages.forEach(function(x){
@@ -2641,7 +2718,73 @@ function renderInvStats() {
   el.innerHTML = html;
 }
 
+/* 國圖庫存頁最上面：核銷會扣到哪個國圖品項。沒對好的排前面，選一次就好 */
+var _gtMapRows = null, _gtMapOpen = false;
+async function renderGtMap() {
+  var el = document.getElementById('inv-gt-map'); if (!el) return;
+  if (curStore.inventory !== 'guotu') { el.innerHTML = ''; return; }
+  if (!_gtMapRows || Date.now() - _gtMapRows.at > 300000 || (window.bkCatDirty || 0) > _gtMapRows.at) {
+    try { _gtMapRows = { at: Date.now(), list: await window.bkGt.courses('guotu') }; } catch (e) { _gtMapRows = null; }
+    el = document.getElementById('inv-gt-map'); if (!el || curStore.inventory !== 'guotu') return;
+  }
+  if (!_gtMapRows || !_gtMapRows.list.length) { el.innerHTML = '<div class="card"><div class="card-title">🔗 國圖核銷會扣哪些材料</div><div class="muted">課程資料讀取失敗，重新整理再試一次。</div></div>'; return; }
+  var st = getInvStore(), mats = {}, use = {};
+  invRecipeMats().forEach(function(m){ mats[String(m.id)] = m });
+  var matOf = function(id){ return mats[id] || (mats[id] = { id: +id || 0, name: INV_GONE, unit: '', cat: '', gone: 1 }) };
+  _gtMapRows.list.forEach(function(c) {
+    var k = c.name + (c.spec ? '|' + c.spec : ''), r = (S.recipes || {})[k] || (S.recipes || {})[c.name];
+    ((r && r.items) || []).forEach(function(x) {
+      var m = matOf(String(x.id)); if (m.noStock) return;
+      (use[x.id] = use[x.id] || []).push(c.name + (c.spec ? '（' + c.spec + '）' : ''));
+    });
+  });
+  var pend = {};
+  Object.keys(st.autoUsed).forEach(function(d){ st.autoUsed[d].forEach(function(r) {
+    if (r.itemId || !r.src) return;
+    matOf(String(r.src));
+    if (invGtTarget(r.src) === '') pend[r.src] = (pend[r.src] || 0) + r.qty;
+    if (!use[r.src]) use[r.src] = [];
+  }) });
+  var own = sortInvItems(st.items.filter(function(x){ return !x.noStock && x.cat !== '顏料' })), todo = [], done = [], he = function(v){ return String(v).replace(/[&<>"]/g, function(c){ return '&#' + c.charCodeAt(0) + ';' }) };
+  Object.keys(use).sort(function(a, b){ return getInvItemOrder(mats[a]) - getInvItemOrder(mats[b]) }).forEach(function(id) {
+    var to = invGtTarget(id), m = mats[id], c = use[id].filter(function(x, i, a){ return a.indexOf(x) === i });
+    (to ? done : todo).push('<div style="padding:10px 0;border-top:1px solid var(--border)"><div><b>' + he(m.name) + '</b>' +
+      (pend[id] ? '　<span style="color:var(--red);font-size:13px">已用掉 ' + pend[id] + ' ' + he(m.unit || '個') + '，等你選好就補扣</span>' : '') + '</div>' +
+      '<div class="muted" style="font-size:12.5px;margin:2px 0 6px">用在：' + he(c.slice(0, 2).join('、')) + (c.length > 2 ? ' 等 ' + c.length + ' 種' : '') + '</div>' +
+      '<select data-gtmap="' + he(id) + '" onchange="gtMapSet(this.dataset.gtmap,this.value)" style="width:100%;max-width:420px">' +
+        (to ? '' : '<option value="">請選國圖是哪一個…</option>') +
+        (m.gone ? '' : '<option value="new">＋ 國圖清單沒有，新增「' + he(m.name) + '」</option>') + '<option value="skip"' + (to === 'skip' ? ' selected' : '') + '>國圖不扣這個</option>' +
+        own.map(function(x){ return '<option value="' + x.id + '"' + (String(x.id) === to ? ' selected' : '') + '>' + he(x.name) + '</option>' }).join('') + '</select></div>');
+  });
+  el.innerHTML = '<div class="card"><div class="card-title">🔗 國圖核銷會扣哪些材料</div>' +
+    '<div class="muted" style="margin-bottom:8px">國圖核銷只扣國圖這份庫存，不會動到旗艦。' +
+      (todo.length ? '下面 <b style="color:var(--red)">' + todo.length + ' 項</b> 兩店名稱不一樣，要你選一次；還沒選之前先記著，選好會自動補扣。' : '全部都對好了 ✓') + '</div>' +
+    todo.join('') + (todo.length > 1 ? '<button class="btn btn-outline btn-sm" style="margin-top:10px" onclick="gtMapNewAll()">剩下的國圖都沒有，全部新增</button>' : '') +
+    (done.length ? '<details style="margin-top:12px"' + (_gtMapOpen ? ' open' : '') + ' ontoggle="_gtMapOpen=this.open"><summary style="cursor:pointer">已對好 ' + done.length + ' 項（點開可以改）</summary>' + done.join('') + '</details>' : '') + '</div>';
+}
+function gtMapPut(src, v) {
+  var st = getInvStoreByName('guotu');
+  if (v === 'new') {
+    var m = invRecipeMats().find(function(x){ return String(x.id) === String(src) }); if (!m) return;
+    var dup = st.items.find(function(x){ return x.name === m.name });
+    if (dup) v = dup.id;
+    else {
+      var id = Date.now(); while (st.items.some(function(x){ return x.id === id })) id++;
+      st.items.push(invCopyItem(m, id, st.items.reduce(function(a, x){ return Math.max(a, typeof x.order === 'number' ? x.order : -1) }, -1) + 1)); v = id;
+    }
+  }
+  if (!st.map) st.map = {};
+  st.map[src] = String(v);
+}
+function gtMapSet(src, v) { if (!v) return; gtMapPut(src, v); save(); renderInventory(); }
+function gtMapNewAll() {
+  var l = Array.prototype.map.call(document.querySelectorAll('[data-gtmap]'), function(e){ return e.dataset.gtmap }).filter(function(id){ return invGtTarget(id) === '' && invRecipeMats().some(function(m){ return String(m.id) === id }) });
+  if (!l.length || !confirm('把這 ' + l.length + ' 個材料都新增到國圖的品項清單？\n\n國圖清單裡其實有、只是名稱不同的，請先在上面選好再按這裡，免得重複。')) return;
+  l.forEach(function(id){ gtMapPut(id, 'new') }); save(); renderInventory();
+}
+
 function renderInventory() {
+  renderGtMap();
   renderInvSummaryBar();
   renderInvAlerts();
   renderInvShortageForecast();
