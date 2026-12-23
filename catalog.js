@@ -321,14 +321,14 @@ function catStoreDiff(name){
 function catStoreDraw(){
   var box = document.getElementById('cf-stores'); if (!box || !catEdit || !catEdit.orig) return;
   var o = catEdit.orig, l = catRows.filter(function(x){ return x.name === o.name && !catIsLegacy(x) }), d = catStoreDiff(o.name);
-  l = l.filter(function(x){ return !catUpOn(x) }).concat(l.filter(catUpOn));
-  var bs = l[0], h = '';
+  if (!catIsTier(o)) l = [].concat.apply([], sizeGroups(l).map(function(g){ return g.rows }));
+  var h = '';
   var all = function(t){ return l.some(function(x){ return !catHasStore(x, 'flagship') || !catHasStore(x, 'guotu') }) ? '<button type="button" class="btn btn-outline btn-sm" onclick="catStoreSame()">' + t + '</button>' : '' };
   h += '<div class="cask" style="margin-bottom:10px;line-height:1.6">' + (d.same ? '<b style="color:var(--green2)">✓ 兩店一模一樣</b>' + all('下架的尺寸也兩店都開') :
     d.f && !d.g ? '<b>只有旗艦開這門課</b>' + all('國圖也開（全部尺寸）') : d.g && !d.f ? '<b>只有國圖開這門課</b>' + all('旗艦也開（全部尺寸）') :
     d.txt ? '<b style="color:var(--gold3)">兩店不同：' + catEsc(d.txt) + '</b>' + all('改成兩店一樣') : '<span class="muted">目前全部下架</span>') + '</div>';
   h += '<div><table style="width:100%;min-width:0"><thead><tr><th>尺寸</th><th style="width:76px">旗艦</th><th style="width:76px">國圖</th></tr></thead><tbody>' + l.map(function(x){
-    var tag = catIsBase(x) ? '' : x === bs ? '標準' : catUpOn(x) ? '⬆ 加大' : '⇄ 可換';
+    var tag = catSzNm(x);
     return '<tr' + (x.on === false ? ' style="opacity:.5"' : '') + '><td><b>' + catEsc(catIsBase(x) ? '整門課' : catStr(x.spec) || '單一尺寸') + '</b>' + '<div class="muted" style="font-size:var(--fs-xs);line-height:1.5">' + [tag, x.on === false ? '下架中' : ''].filter(Boolean).join('・') + (tag || x.on === false ? '　' : '') + '⏱ ' + catEsc(catDurTxt(x.dur) || '沒填時間') + '　$' + (+x.pOrig || 0).toLocaleString() + '</div></td>' +
       CAT_STORES.map(function(s){ var y = catHasStore(x, s[0]);
         return '<td><button type="button" class="cchip' + (y ? ' on' : '') + '" aria-pressed="' + y + '" style="white-space:nowrap;padding:5px 9px" onclick="catToggleStore(\'' + x.id + '\',\'' + s[0] + '\')">' + (y ? '✓ 有' : '沒有') + '</button></td>' }).join('') + '</tr>' }).join('') + '</tbody></table></div>' +
@@ -402,7 +402,7 @@ function catListHtml(){
     h += '<tr data-k="course" data-cat="' + ec + '" data-course="' + en + '"' + (off ? ' style="opacity:.55"' : '') + '><td style="text-align:center">' +
       (canDrag && firstOfCourse ? '<span class="cat-h" draggable="true" title="按住拖移，換這門課的順序" ondragstart="catDragStart(event,\'course\',\'' + en + '\',\'' + ec + '\')" ondragend="catDragEnd()">⠿</span>' : '') + '</td><td>' + catEsc(r.name) + (catIsBase(r) ? '<span class="muted" style="font-size:var(--fs-sm)">（體驗／會員／原價三種價格）</span>' : (r.spec ? '<span class="muted" style="font-size:var(--fs-sm)">（' + catEsc(r.spec) + '）</span>' : '')) +
       (r.src === 'new' ? ' <span style="font-size:var(--fs-xs);color:var(--gold2)">新增</span>' : '') +
-      catUpBadge(r) + catFeatBadge(r) +
+      catSzTag(r) + catFeatBadge(r) +
       (firstOfCourse ? (function(d){ return d.txt ? '<div style="font-size:var(--fs-xs);color:var(--gold3);margin-top:3px">兩店不同：' + catEsc(d.txt) + '</div>' : '' })(catStoreDiff(r.name)) : '') +
       '<div style="white-space:nowrap;margin-top:4px">' + CAT_STORES.map(function(s){ var y = catHasStore(r, s[0]);
         return '<button type="button" class="btn-sm" aria-pressed="' + y + '" style="margin-right:4px;' + (y ? 'background:var(--green-soft);color:var(--green2);border-color:var(--green-line)' : 'background:var(--bg3);color:var(--text3);border-color:var(--border)') + '" onclick="catToggleStore(\'' + r.id + '\',\'' + s[0] + '\')">' + (y ? '✓' : '') + s[1] + '</button>' }).join('') + '</div></td>' +
@@ -581,12 +581,12 @@ function catNew(){
       pair: 0, img: '', on: true, sort: 99, minAge: 0, multi: false, addon: '', seats: 0, hourly: 0 }, ord: mx + 10 };
   catDrawModal();
 }
-/* 一門課只有一個編輯畫面：不管從哪個尺寸點進來，都開標準尺寸那頁，再把那個尺寸的欄位就地打開 */
+/* 一門課只有一個編輯畫面：不管從哪個尺寸點進來，所有尺寸都在 ② 一起改，從哪個點進來就捲到哪個 */
 function catOpen(id){
   var r = catRows.find(function(x){ return x.id === id }); if (!r) return;
   if (!catIsTier(r)) {
-    var bs = catRows.find(function(x){ return x.name === r.name && !catUpOn(x) && !catIsTier(x) });
-    if (bs && bs.id !== r.id) { catOpen(bs.id); catUpOpen(r.id); return }
+    var l = catSizeRows(r.name), bs = l.find(function(x){ return x.up !== true }) || l[0];
+    if (bs.id !== r.id) { catOpen(bs.id); var it = document.querySelector('#cf-sz [data-sz="' + r.id + '"]'); if (it) { it.style.borderColor = 'var(--gold)'; it.scrollIntoView({ block: 'center' }) } return }
   }
   catEdit = { id: id, _new: false, orig: JSON.parse(JSON.stringify(r)), row: JSON.parse(JSON.stringify(r)) };
   catDrawModal();
@@ -611,6 +611,7 @@ var CAT_CSS = '<style>.cg{display:grid;grid-template-columns:1fr 1fr;gap:10px 20
   '.cstep{border:1px solid var(--border);border-radius:14px;margin:0 0 16px;overflow:hidden}.cstep>.cst{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--gold-soft);padding:11px 14px}.cstep>.cst>i{font-style:normal;flex:none;width:28px;height:28px;line-height:28px;border-radius:50%;background:var(--gold);color:#fff;text-align:center;font-weight:700}' +
   '.cstep>.cst>b{font-size:var(--fs-md)}.cstep>.cst>span{font-size:var(--fs-xs);color:var(--text2)}.cstep>.csb{padding:14px}.cask{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:var(--fs-sm)}.citem{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px}.citem .cih{display:flex;gap:8px;align-items:center;flex-wrap:wrap}' +
   '.cchip{border:1px solid var(--border);background:#fff;color:var(--text3);border-radius:16px;padding:5px 12px;font-size:var(--fs-sm);font-family:inherit;cursor:pointer}.cchip.on{background:var(--green-soft);border-color:var(--green-line);color:var(--green2);font-weight:600}.cform{background:var(--bg3);border-radius:10px;padding:12px 14px;margin-bottom:8px}' +
+  '.szg{border:1.5px solid var(--gold-line);border-radius:12px;margin-bottom:12px;overflow:hidden}.szh{background:var(--gold-soft);padding:8px 12px;font-size:var(--fs-lg);color:var(--gold3)}.cg2{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin-bottom:10px}.cg2>div>label.cl{display:block;font-size:var(--fs-sm);color:var(--text2);margin-bottom:4px}.cg2 .ct{font-size:var(--fs-xs);color:var(--text3);margin-top:3px}.szr{display:grid;grid-template-columns:3fr 2fr;gap:8px}' +
   '.csec{border-top:1px solid var(--border);margin:16px 0 10px;padding-top:12px;font-size:var(--fs-sm);font-weight:600}@media(max-width:620px){.cg{grid-template-columns:1fr}}</style>';
 function catCell(lb, inner, tip, wide){ return '<div' + (wide ? ' style="grid-column:1/-1"' : '') + '><label class="cl">' + lb + '</label>' + inner + (tip ? '<div class="ct">' + tip + '</div>' : '') + '</div>' }
 function catGrid(){ return '<div class="cg">' + Array.prototype.join.call(arguments, '') + '</div>' }
@@ -621,31 +622,28 @@ function catDrawModal(){
   var kind = !e._new && catIsLegacy(r) ? 'legacy' : !e._new && catIsBase(r) ? 'base' : 'normal';
   var sty = 'padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm)';
   var W = '100%';
-  var nSz = e._new || catIsTier(r) ? 1 : catRows.filter(function(x){ return x.name === r.name && !catIsTier(x) }).length;
-  var h = CAT_CSS + '<h3 style="margin:0 0 10px">' + (e._new ? '新增課程' : catEsc(r.name) + (catIsBase(r) || nSz > 1 ? '' : (r.spec ? '（' + catEsc(r.spec) + '）' : ''))) + '</h3>' +
-    '<label style="display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--bg3);font-size:var(--fs-md);cursor:pointer"><input type="checkbox" id="cf-on" style="width:18px;height:18px"' + (r.on !== false ? ' checked' : '') + '> <b>上架' + (nSz > 1 ? '「' + catEsc(r.spec) + '」' : '') + '</b><span class="muted" style="font-size:var(--fs-sm)">（勾起來客人才看得到、才能預約' + (nSz > 1 ? '；其他尺寸在下面各自開關' : '') + '）</span></label>';
-  var isUpRow = !e._new && catUpOn(r), upB = isUpRow ? catUpBase(r) : null, step = 0;
-  /* ②加大 ③加購只放在標準尺寸那一頁；加大款自己的完整欄位、和「加一個尺寸」都不重複放 */
-  var full = kind !== 'legacy' && !isUpRow, hasUp = full && kind === 'normal';
-  if (isUpRow) h += '<div class="citem" style="background:#FFFBF0;border-color:#E8C874;font-size:var(--fs-sm);line-height:1.8">⬆ 這是「' + catEsc(r.name) + '」的加大尺寸，這裡是它自己的完整欄位。加購請回標準尺寸那頁設定。<br>' +
-    (upB ? '<button type="button" class="btn btn-outline btn-sm" onclick="catOpen(\'' + upB.id + '\')">← 回標準尺寸 ' + catEsc(upB.spec) + '</button> ' : '') + '</div>';
+  var full = kind !== 'legacy', hasUp = full && kind === 'normal', szOn = hasUp && !e._new, step = 0;
+  if (szOn) catSzInit(); else e.sz = null;
+  var anyOn = szOn ? catSizeRows(r.name).some(function(x){ return x.on !== false }) : r.on !== false;
+  var h = CAT_CSS + '<h3 style="margin:0 0 10px">' + (e._new ? '新增課程' : catEsc(r.name) + (kind === 'legacy' ? '（' + catEsc(r.spec) + '）' : '')) + '</h3>' +
+    '<label style="display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--bg3);font-size:var(--fs-md);cursor:pointer"><input type="checkbox" id="cf-on" style="width:18px;height:18px"' + (szOn ? ' onchange="catSzAll(this.checked)"' : '') + (anyOn ? ' checked' : '') + '> <b>上架這門課</b><span class="muted" style="font-size:var(--fs-sm)">（勾起來客人才看得到、才能預約）</span></label>';
   var s1 = catGrid(
     catCell('分類', '<select id="cf-catsel" onchange="catCatSel()" style="' + sty + '">' +
       (!r.cat ? '<option value="" selected disabled>請選擇分類…</option>' : '') +
       cats.map(function(c){ return '<option value="' + catEsc(c) + '"' + (c === r.cat ? ' selected' : '') + '>' + catEsc(c || '（沒分類）') + '</option>' }).join('') +
       '<option value="__new__">＋ 新增分類…</option></select>' +
       '<input id="cf-cat" type="text" placeholder="輸入新的分類名稱" style="display:none;margin-top:6px;' + sty + '">', '要新開分類，選最下面'),
-    catCell(hasUp ? '時間（標準尺寸）' : '時間', catIn('cf-dur', r.dur, 'text', W, false, '例：2-2.5小時'), hasUp ? '別的尺寸在 ②③ 各自填，客人選了哪個就顯示哪個的時間' : ''),
+    szOn ? '' : catCell('時間', catIn('cf-dur', r.dur, 'text', W, false, '例：2-2.5小時')),
     catCell('課程名稱', catIn('cf-name', r.name, 'text', W), !e._new ? '同一門課的所有規格會一起改名' : ''),
-    catCell(hasUp ? '標準尺寸' : '尺寸／規格', catIn('cf-spec', r.spec, 'text', W, lockSpec, '例：3F、A5、30x30cm'), lockSpec ? '價格別列，規格不能改' : '尺寸或款式。只有一種、也不會換或加大，可以留空'),
+    szOn ? '' : catCell('尺寸／規格', catIn('cf-spec', r.spec, 'text', W, lockSpec, '例：3F、A5、30x30cm'), lockSpec ? '價格別列，規格不能改' : '有好幾種的，先填最小的那個；只有一種可以留空'),
     catCell('說明', '<textarea id="cf-desc" rows="2" style="' + sty + ';font-family:inherit">' + catEsc(r.desc) + '</textarea>', '', true));
-  s1 += '<div class="csec">' + (hasUp ? '標準尺寸的價格' : '價格') + '</div>';
+  if (!szOn) s1 += '<div class="csec">價格</div>';
   var oldLine = !e._new ? '<div class="muted" style="font-size:var(--fs-xs);margin-bottom:6px">試算表原本的價格（舊價格，只當對照）：<b>' + (r.price ? 'NT$' + r.price.toLocaleString() : '—') + '</b>' + (catIsLive() ? '' : '　預約頁現在還是收這個。') + '</div>' : '';
   if (kind === 'legacy') {
     s1 += '<div class="card" style="background:#fbf6e8;border-color:var(--gold-line);font-size:var(--fs-sm);line-height:1.8;margin-bottom:10px">這一列（' + catEsc(r.spec) + '）是舊的價格別列，只是為了對應「課程用料」才留著。<br>' +
       '<b>「' + catEsc(r.name) + '」的三個價格（原價／初次體驗價／會員價）請填在「單次原價」那一列。</b>' +
       (catTierRows(r).base ? '<br><button type="button" class="btn btn-gold btn-sm" style="margin-top:8px" onclick="catOpen(\'' + catTierRows(r).base.id + '\')">前往「單次原價」那一列編輯價格</button>' : '') + '</div>' + oldLine;
-  } else {
+  } else if (!szOn) {
     if (kind === 'base') s1 += '<div class="card" style="background:var(--green-soft);border-color:var(--green-line);font-size:var(--fs-sm);line-height:1.8;margin-bottom:10px">「' + catEsc(r.name) + '」的三個價格都填在這一列：原價、初次體驗價、會員價。' +
       '</div>';
     s1 += catGrid(
@@ -659,11 +657,10 @@ function catDrawModal(){
       catCell('早鳥截止', catIn('cf-until', r.earlyUntil, 'date', W), '最後一天（含當天）'));
     s1 += '<div id="cf-preview" style="background:var(--bg3);border-radius:10px;padding:10px 12px;font-size:var(--fs-sm);line-height:1.9;margin:4px 0 10px"></div>' + oldLine;
   }
-  h += catStep(++step, hasUp ? '標準尺寸' : isUpRow ? '加大尺寸 ' + catEsc(r.spec) : '課程內容', hasUp ? '先把一般客人做的那個尺寸填好' : '', s1);
+  h += catStep(++step, '課程內容', szOn ? '' : hasUp ? '其他大小存好以後在 ② 加' : '', s1);
   var later = '<div class="muted" style="font-size:var(--fs-sm)">先填好 ① 按最下面的「儲存，繼續設定」，存好就可以接著設。</div>';
-  if (hasUp) h += catStep(++step, '可以換別的尺寸嗎？', '客人自己選一個，不用加錢（例：A4、30x30、4F 同價）', e._new ? later : '<div id="cf-alts"></div>');
-  if (hasUp) h += catStep(++step, '要不要加大？', '要加錢的尺寸放這裡，客人會看到「加大到 ○○ ＋多少錢」', e._new ? later : '<div id="cf-ups"></div>');
-  if (kind !== 'legacy' && !isUpRow) h += catStep(++step, '兩間店各有哪些尺寸？', '兩店都開的課，畫面、價格、時間都一樣', e._new ? later : '<div id="cf-stores"></div>');
+  if (hasUp) h += catStep(++step, '有哪些大小？各多少錢？', '家長先選大小，再選同價的尺寸', e._new ? later : '<div id="cf-sz"></div>');
+  if (kind !== 'legacy') h += catStep(++step, '兩間店各有哪些尺寸？', '兩店都開的課，畫面、價格、時間都一樣', e._new ? later : '<div id="cf-stores"></div>');
   if (full) h += catStep(++step, '要不要加購？', '加內容、急件；可以指定哪個尺寸才有', e._new ? later : '<div id="cf-addons"></div>');
   h += catStep(++step, '上課前要先告訴客人的事', '顯示在預約頁的課程卡片和最後確認；所有尺寸共用', catGrid(
     catCell('超時費', '<textarea id="cf-over" rows="3" placeholder="例：超過製作時間，每 30 分鐘加收 ＿＿ 元" style="' + sty + ';font-family:inherit">' + catEsc(r.over || catOver) + '</textarea>', catOver ? (r.over && r.over !== catOver ? '這門課自己的寫法。清空＝改回共用的：「' + catEsc(catOver) + '」' : '現在顯示的是每門課共用的；在這裡改，只會改這一門課') : '留空＝不顯示。每門課都一樣的話，到「📝 預約頁文字與訂金」填一次就好'),
@@ -684,18 +681,16 @@ function catDrawModal(){
     catCell('佔位', catIn('cf-seats', r.seats || '', 'number', W), '佔幾個位子（地毯填 3）'),
     catCell('計時', catIn('cf-hourly', r.hourly || '', 'number', W), '每小時多少錢（計時課才填）')));
   h += '<div style="position:sticky;bottom:0;background:#fff;padding:12px 0 4px;margin-top:14px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;z-index:5"><button class="btn btn-gold" id="cf-save" onclick="catSave()" style="min-width:110px">' + (e._new ? '儲存，繼續設定' : '儲存') + '</button>' +
-    '<button class="btn btn-outline" onclick="catCloseModal()">取消</button>' +
+    '<button class="btn btn-outline" onclick="catCancel()">取消</button>' +
     (e._new ? '' : (function(){
       var n = catRows.filter(function(x){ return x.name === e.orig.name }).length;
-      var b1 = '<button class="btn btn-del" onclick="catDelete(false)">刪除' + (isUpRow ? '這個加大尺寸' : '這個尺寸') + '</button>';
-      var b2 = '<button class="btn btn-del" onclick="catDelete(true)">' + (n > 1 ? '刪除整門課（' + n + ' 個尺寸）' : '刪除這門課') + '</button>';
-      return '<span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">' + (n > 1 && !lockSpec ? b1 : '') + (isUpRow ? '' : b2) + '</span>';
+      return '<span style="margin-left:auto"><button class="btn btn-del" onclick="catDelete(true)">' + (n > 1 ? '刪除整門課（' + n + ' 個尺寸）' : '刪除這門課') + '</button></span>';
     })()) + '</div>';
   document.getElementById('cat-modal-body').innerHTML = h;
   ['cf-po', 'cf-pm', 'cf-pf', 'cf-early', 'cf-until', 'cf-pair'].forEach(function(id){ var x = document.getElementById(id); if (x) { x.oninput = catPreview; x.onchange = catPreview } });
   catPreview();
   e.featP = catFeatRaw(r); catFeatDraw();
-  catAddonEdit = null; catUpEdit = null; catMatOpen = ''; catUpDraw(); catStoreDraw(); catAddonDraw();
+  catAddonEdit = null; catMatOpen = ''; catSzDraw(); catStoreDraw(); catAddonDraw();
   /* 換到另一個尺寸／課程時捲回最上面，不然停在原位、畫面又很像，會以為按了沒反應；同一筆重畫就留在原地 */
   var md = document.getElementById('cat-modal'); md.style.display = 'block';
   if (catDrawnId !== e.id) { catDrawnId = e.id; md.scrollTop = 0 }
@@ -772,11 +767,14 @@ function catFormGet(){
   var o = catEdit.orig || catEdit.row || {};
   var num = function(id, k){ return has(id) ? catNum(g(id)) : (+o[k] || 0) };
   var sel = g('cf-catsel'), cat = sel === '__new__' ? catStr(g('cf-cat')) : catStr(sel);
-  return { cat: cat, name: catStr(g('cf-name')), spec: catStr(g('cf-spec')), desc: catStr(g('cf-desc')), dur: catStr(g('cf-dur')),
+  var z = null; if (catEdit.sz) { catSzRead(); z = catSzFlat().find(function(x){ return x.id === catEdit.id }) }
+  var out = { cat: cat, name: catStr(g('cf-name')), spec: catStr(g('cf-spec')), desc: catStr(g('cf-desc')), dur: catStr(g('cf-dur')),
     pMember: num('cf-pm', 'pMember'), pFirst: num('cf-pf', 'pFirst'), pOrig: num('cf-po', 'pOrig'), early: num('cf-early', 'early'),
     earlyUntil: has('cf-until') ? catDay(g('cf-until')) : (o.earlyUntil || ''), pair: num('cf-pair', 'pair'), img: catStr(g('cf-img')),
-    on: !!(document.getElementById('cf-on') || {}).checked, over: has('cf-over') ? catOverOwn(g('cf-over')) : (o.over || ''), note: has('cf-note') ? catStr(g('cf-note')) : (o.note || ''), sort: +o.sort || 99, minAge: parseInt(g('cf-age'), 10) || 0, up: has('cf-up') ? document.getElementById('cf-up').checked : o.up === true,
+    on: !!(document.getElementById('cf-on') || {}).checked, over: has('cf-over') ? catOverOwn(g('cf-over')) : (o.over || ''), note: has('cf-note') ? catStr(g('cf-note')) : (o.note || ''), sort: +o.sort || 99, minAge: parseInt(g('cf-age'), 10) || 0, up: false,
     multi: g('cf-multi') === 'Y', addon: has('cf-addon') ? catStr(g('cf-addon')) : (o.addon || ''), seats: catNum(g('cf-seats')), hourly: catNum(g('cf-hourly')) };
+  if (z) ['spec', 'dur', 'on', 'earlyUntil'].concat(CAT_UP_P.map(function(p){ return p[0] })).forEach(function(k){ out[k] = z[k] });
+  return out;
 }
 /* 用料掛在「課程名|規格」上。改名時把舊的用料複製到新名稱（舊的留著，不刪、不覆蓋新名稱已經有的）。
    用料存在 S.recipes（跟「課程用料」分頁同一份），複製完呼叫 save() 走原本的存檔流程。 */
@@ -794,16 +792,7 @@ async function catSave(){
   var v = catFormGet(), e = catEdit;
   if (!v.name) { alert('請填課程名稱'); return }
   if (!v.cat) { alert('請填分類'); return }
-  if (v.up && !v.spec) { alert('這是加大尺寸，請填尺寸（例：4F）'); return }
-  if (v.up && !catRows.some(function(x){ return x.id !== e.id && x.name === (e.orig ? e.orig.name : v.name) && !catUpOn(x) })) { alert('同一門課至少要留一個標準尺寸，不能全部都是加大款。'); return }
-  if (v.early && !v.earlyUntil) { alert('有填早鳥價，請也填早鳥截止日'); return }
-  if (!v.early && v.earlyUntil) { alert('有填早鳥截止日，請也填早鳥價'); return }
-  if ((v.pMember || v.pFirst) && !v.pOrig) { alert('有填會員價或初次體驗價，請先填原價（課程卡片要先顯示原價）'); return }
-  if (v.pOrig && v.pMember && v.pMember >= v.pOrig && !confirm('會員價（' + v.pMember + '）沒有比原價（' + v.pOrig + '）低，確定嗎？')) return;
-  if (v.pOrig && v.pFirst && v.pFirst >= v.pOrig && !confirm('初次體驗價（' + v.pFirst + '）沒有比原價（' + v.pOrig + '）低，確定嗎？')) return;
-  if (v.pOrig && v.early && v.early >= v.pOrig && !confirm('早鳥價（' + v.early + '）沒有比原價（' + v.pOrig + '）低，確定嗎？')) return;
-  var lowOther = Math.min.apply(null, [v.pMember, v.pFirst].filter(function(n){ return n > 0 }).concat([1e9]));
-  if (v.early && lowOther < 1e9 && v.early > lowOther && !confirm('早鳥價（' + v.early + '）比會員價／體驗價（' + lowOther + '）還高：那些客人早鳥期間反而要付比較多。確定嗎？')) return;
+  if (!e.sz && !catPriceOk(v, '')) return;
   if (/drive\.google\.com|docs\.google\.com|googleusercontent\.com/.test(v.img) && v.img !== ((e.orig && e.orig.img) || '') &&
       !confirm('這張圖是 Google 雲端的連結。客人用手機開預約頁時，Google 雲端的圖載入比較慢，也可能被限流顯示不出來。\n\n建議改用「上傳圖片」按鈕。仍要這樣儲存嗎？')) return;
   var fch = catFeatRead(); if (fch === false) return;
@@ -812,8 +801,7 @@ async function catSave(){
     if (!catFeatWarn(e.orig, Object.assign({}, e.orig || {}, v), v.name)) return;
   }
   var key = catKey(v);
-  if (catRows.some(function(r){ return r.id !== e.id && catKey(r) === key })) { alert('已經有同名同規格的課程了：' + key); return }
-  if (v.earlyUntil && v.earlyUntil < catToday() && !confirm('早鳥截止日已經過了，存下來會是「已過期」，確定嗎？')) return;
+  if (!e.sz && catRows.some(function(r){ return r.id !== e.id && catKey(r) === key })) { alert('已經有同名同規格的課程了：' + key); return }
   /* 改名：不能撞到另一門課的名字（會把兩門課併在一起）；同一門課有好幾個規格的，一起改 */
   if (!e._new && e.orig && v.name !== e.orig.name) {
     if (catRows.some(function(r){ return r.name === v.name && r.name !== e.orig.name })) { alert('已經有另一門課叫「' + v.name + '」了，請換一個名字。'); return }
@@ -825,6 +813,7 @@ async function catSave(){
   catBusy = true;
   var btn = document.getElementById('cf-save'); if (btn) btn.disabled = true;
   try {
+    var todo = e.sz ? await catSzPlan() : []; if (!todo) return;
     if (!e._new) {
       /* 寫之前確認這一筆沒被別人改過，改過就不蓋 */
       var cur = await catFb('GET', '/courseCatalog/rows/' + e.id + '/updatedAt');
@@ -893,18 +882,19 @@ async function catSave(){
       }
       if (mates.length) await catLog('sharedAll', { id: e.id, name: v.name }, null, Object.assign({ count: mates.length }, shared));
     }
+    await catSzWrite(todo, row);
     catSortRows(); catCloseModal(); renderCatalog(); catToast(catSavedMsg());
-    await catUpFollow(e.orig, row);
-    if (e._new) { catOpen(e.id); var ab = document.getElementById('cf-alts') || document.getElementById('cf-addons'); if (ab) ab.scrollIntoView({ block: 'center' }) }
+    /* 新課程、或剛加了尺寸：留在這頁接著設用料 */
+    if (e._new || todo.some(function(t){ return !t.id })) { catOpen(e.id); var ab = document.getElementById('cf-sz') || document.getElementById('cf-addons'); if (ab) ab.closest('.cstep').scrollIntoView() }
   } catch (err) {
-    alert('儲存失敗：' + err.message + '\n資料沒有被改動，請再試一次。');
+    alert('儲存失敗：' + err.message + '\n可能只存了一部分，請再按一次「儲存」。');
   } finally { catBusy = false; if (btn) btn.disabled = false }
 }
 /* id 有給＝在尺寸清單上直接刪另一個尺寸：刪完視窗留著、正在填的東西不動 */
 async function catDelete(whole, id){
   var e = catEdit; if (!e || e._new || catBusy) return;
   var o = catRows.find(function(r){ return r.id === (id || e.id) }); if (!o) return;   /* 要拿清單裡那一筆，e.orig 是影本，用它刪完畫面上還會留著 */
-  if (id && !catUpOn(o) && !catRows.some(function(r){ return r.name === o.name && r.id !== id && !catUpOn(r) })) { alert('這是最後一個標準尺寸，刪掉就只剩加大尺寸了。請先加一個標準尺寸再刪。'); return }
+  if (id && !catRows.some(function(r){ return r.name === o.name && r.id !== id })) { alert('這是最後一個尺寸。新加的請先儲存；整門課都不要的話，按最下面的「刪除這門課」。'); return }
   var tier = catIsTier(o);
   var rows = (whole || tier) ? catRows.filter(function(r){ return r.name === o.name }) : [o];
   var rest = catRows.filter(function(r){ return r.name === o.name && rows.indexOf(r) < 0 }).length;
@@ -936,9 +926,11 @@ async function catDelete(whole, id){
     catRows = catRows.filter(function(r){ return rows.indexOf(r) < 0 });
     catAddons = (catAddons || []).filter(function(a){ return ads.indexOf(a) < 0 });
     if (id) {
-      var keep = {}; document.querySelectorAll('#cf-ups input,#cf-alts input,#cf-alts select').forEach(function(x){ keep[x.id] = x.type === 'checkbox' ? x.checked : x.value });
-      catUpDraw(); catStoreDraw(); if (!catAddonEdit) catAddonDraw();
-      Object.keys(keep).forEach(function(k){ var x = document.getElementById(k); if (x) { if (x.type === 'checkbox') x.checked = keep[k]; else x.value = keep[k] } });
+      /* 刪到視窗掛著的那一列：換同一門課的另一列來掛，畫面上正在填的不動 */
+      if (e.id === id) { var nr = catSizeRows(o.name)[0]; e.id = nr.id; e.orig = JSON.parse(JSON.stringify(nr)); e.row = Object.assign(JSON.parse(JSON.stringify(nr)), { featAfter: e.row.featAfter }); catDrawnId = nr.id }
+      var drop = function(z){ z.forEach(function(g){ g.items = g.items.filter(function(it){ return it.id !== id }) }); return z.filter(function(g){ return g.items.length }) };
+      catSzRead(); e.sz = drop(e.sz); e.sz0 = JSON.stringify(drop(JSON.parse(e.sz0)));
+      catSzDraw(); catStoreDraw(); if (!catAddonEdit) catAddonDraw();
       renderCatalog(); catToast('已刪除 ' + (o.spec || o.name)); return;
     }
     catCloseModal(); renderCatalog();
@@ -1315,11 +1307,8 @@ function catAddonKey(a){ return catStr(a.course) + '|' + catStr(a.spec) + '|' + 
 /* 這個加購哪些尺寸有：null＝全部都有 */
 function catAdSpecs(a){ return Array.isArray(a.specs) && a.specs.length ? a.specs : a.spec ? [a.spec] : null }
 function catAdHas(a, spec){ var l = catAdSpecs(a); return !l || l.indexOf(spec || '') >= 0 }
-/* 這門課的尺寸（標準的在前、加大的在後）；沒填尺寸或價格別的課不分 */
-function catSizesOf(name){
-  var l = catRows.filter(function(x){ return x.name === name && !catIsTier(x) && catStr(x.spec) });
-  return l.filter(function(x){ return !catUpOn(x) }).concat(l.filter(catUpOn));
-}
+/* 這門課的尺寸，由便宜到貴；沒填尺寸或價格別的課不分 */
+function catSizesOf(name){ return [].concat.apply([], sizeGroups(catSizeRows(name)).map(function(g){ return g.rows })).filter(function(x){ return catStr(x.spec) }) }
 /* 勾了哪些尺寸 → 存檔格式。全勾＝空白，以後再加新尺寸也會自動有 */
 function catAdScope(on, name){
   var all = catSizesOf(name).map(function(x){ return x.spec });
@@ -1399,235 +1388,213 @@ async function catImportAddons(){
 /* 加購三種（伺服器 server.js 猜種類的規則是同一條） */
 var CAT_AD_KIND = { size: '⬆ 加大尺寸', extra: '➕ 加內容', rush: '⚡ 急件' };
 function catAddonKind(a){ return CAT_AD_KIND[a.kind] ? a.kind : /急件|當天帶/.test(a.name || '') ? 'rush' : /加大|放大/.test(a.name || '') ? 'size' : 'extra' }
-function catUpOn(r){ return r.up === true && !!catStr(r.spec) && !catIsTier(r) }
-/* 加大款比標準款（同一門課第一個不是加大款的規格）貴多少 */
-function catUpBase(r){ return catRows.find(function(x){ return x.name === r.name && x.id !== r.id && !catUpOn(x) && !catIsTier(x) }) || null }
-function catUpBadge(r){
-  if (!catUpOn(r)) return '';
-  var b = catUpBase(r), d = b ? (+r.pOrig || 0) - (+b.pOrig || 0) : 0;
-  return ' <span style="font-size:var(--fs-xs);padding:1px 6px;border-radius:8px;background:#FFF3D6;color:#7A4E00;white-space:nowrap">⬆ 加大款' + (d > 0 ? ' +' + d.toLocaleString() : '') + '</span>';
-}
-
-/* ══ ② 要不要加大（2026-12-23 大熊：標準尺寸、加大、加購分段填）══
-   加大款在資料裡還是獨立一列（up:true），用料、核銷照舊；只是改在標準尺寸這一頁裡填「多收多少」就好。 */
-var catUpEdit = null;
+/* ══ 大小與價格（2026-12-23 大熊）══
+   客人先選大小（＝一個價錢），再選做在哪種材質上（同價）。資料還是每個尺寸一列（用料、核銷、扣庫存照舊），
+   價格一樣的自動歸成一組，由便宜到貴叫小／中／大。以前的「加大款」（up）不再分開處理，價格不同自然就是另一個大小。
+   sizeGroups 也給 booking.js 用；客人預約頁 index.html 有同一條規則，改這裡要一起改。 */
 var CAT_UP_P = [['pOrig', '原價'], ['pMember', '會員價'], ['pFirst', '初次體驗價'], ['early', '早鳥價'], ['pair', '兩人價（總價）']];
-function catUpDraw(){
-  catAltDraw();
-  var box = document.getElementById('cf-ups'); if (!box || !catEdit || !catEdit.orig) return;
-  var o = catEdit.orig, E = catUpEdit, h = '';
-  var ups = catRows.filter(function(x){ return x.name === o.name && catUpOn(x) });
-  if (E && E.alt) E = null;   /* 正在編輯的是 ② 的尺寸 */
-  if (!E && !ups.length) h += '<div class="cask" style="margin-bottom:8px"><button type="button" class="cchip on">✓ 不用加大</button><button type="button" class="cchip" onclick="catUpNew()">可以加大</button></div>';
-  ups.forEach(function(x){
-    if (E && E.id === x.id) return;
-    var b = catUpBase(x), d = b ? (+x.pOrig || 0) - (+b.pOrig || 0) : 0;
-    h += '<div class="citem"><div class="cih"><div style="flex:1 1 200px;min-width:0"><b>⬆ 加大到 ' + catEsc(x.spec) + '</b>　⏱ ' + catEsc(catDurTxt(x.dur) || '沒填時間') + '　' + (d > 0 ? '＋NT$' + d.toLocaleString() + '／件' : '<span style="color:var(--red)">沒有比標準尺寸貴，請檢查價格</span>') +
-      (x.on === false ? '　<span style="color:var(--red)">下架中，客人看不到</span>' : '') + '<div class="muted" style="font-size:var(--fs-xs);margin-top:2px">加大後原價 ' + (+x.pOrig || 0).toLocaleString() + (x.pMember ? '・會員價 ' + (+x.pMember).toLocaleString() : '') + '</div></div>' +
-      '<button type="button" class="btn btn-outline btn-sm" onclick="catUpOpen(\'' + x.id + '\')">編輯</button><button type="button" class="btn btn-del btn-sm" onclick="catDelete(false,\'' + x.id + '\')">刪除</button></div>' +
-      catMatHtml(x, b || o) + '</div>';
+var SZ_NM = { 2: ['小', '大'], 3: ['小', '中', '大'], 4: ['小', '中', '大', '特大'] };
+var SZ_CM = { A6: '10×15', A5: '15×21', A4: '21×30', A3: '30×42', '3F': '22×27', '4F': '24×33', '5F': '27×35', '6F': '32×41', '8F': '38×46', '10F': '46×53' };
+function szIs(s){ return /^(A[2-6](?!\d)|\d+(\.\d+)?\s*(F|cm|公分|[x×*]\s*\d))/i.test(catStr(s)) }
+/* 規格只寫 A4、4F 的，補上大約幾公分；自己已經寫了就不重複 */
+function szCm(s){ s = catStr(s); if (/\d\s*([x×*]\s*\d|cm|公分)/i.test(s)) return ''; var m = s.match(/^(A[3-6]|\d+F)/i), c = m && SZ_CM[m[1].toUpperCase()]; return c ? '約 ' + c + ' 公分' : '' }
+function szKey(r){ return [+r.pOrig || +r.price || 0, +r.pMember || 0, +r.pFirst || 0, +r.early || 0, +r.early ? r.earlyUntil || '' : '', +r.pair || 0].join('|') }
+function sizeGroups(rows){
+  var by = {}, l = [], n = function(g, k){ return k === 'pOrig' ? +g.r.pOrig || +g.r.price || 0 : +g.r[k] || 0 };
+  rows.forEach(function(r){ var k = szKey(r); if (!by[k]) l.push(by[k] = { r: r, rows: [], name: '' }); by[k].rows.push(r) });
+  l.sort(function(a, b){ return n(a, 'pOrig') - n(b, 'pOrig') || n(a, 'pMember') - n(b, 'pMember') || n(a, 'pFirst') - n(b, 'pFirst') });
+  var nm = rows.every(function(r){ return szIs(r.spec) && !(+r.hourly > 0) }) && SZ_NM[l.length];
+  if (nm) l.forEach(function(g, i){ g.name = nm[i] });
+  return l;
+}
+function catSizeRows(name){ return catRows.filter(function(x){ return x.name === name && !catIsTier(x) }) }
+function catSzNm(r){ if (catIsTier(r)) return ''; var g = sizeGroups(catSizeRows(r.name)).find(function(g){ return g.rows.indexOf(r) >= 0 }); return g ? g.name : '' }
+function catSzTag(r){ var n = catSzNm(r); return n ? ' <span style="font-size:var(--fs-xs);padding:1px 7px;border-radius:8px;background:#FFF3D6;color:#7A4E00;white-space:nowrap">' + n + '</span>' : '' }
+
+/* 編輯視窗 ②：catEdit.sz＝還沒存的草稿，一組一張卡，按最下面的「儲存」才一起寫 */
+function catSzInit(){
+  catEdit.sz = sizeGroups(catSizeRows(catEdit.orig.name)).map(function(g){
+    var p = { earlyUntil: g.r.earlyUntil || '' }; CAT_UP_P.forEach(function(k){ p[k[0]] = +g.r[k[0]] || 0 });
+    return { p: p, items: g.rows.map(function(r){ return { id: r.id, spec: r.spec || '', dur: r.dur || '', on: r.on !== false } }) } });
+  catEdit.sz0 = JSON.stringify(catEdit.sz);
+}
+function catSzRead(){
+  if (!catEdit || !catEdit.sz || !document.getElementById('cf-sz')) return;
+  var v = function(id){ var x = document.getElementById(id); return x ? x.value : null };
+  catEdit.sz.forEach(function(g, a){
+    if (v('sz-' + a + '-pOrig') === null) return;
+    CAT_UP_P.forEach(function(k){ g.p[k[0]] = catNum(v('sz-' + a + '-' + k[0])) });
+    g.p.earlyUntil = catDay(v('sz-' + a + '-until'));
+    g.items.forEach(function(it, b){ var s = v('sz-' + a + '-' + b + '-spec'); if (s === null) return; it.spec = catStr(s); it.dur = catStr(v('sz-' + a + '-' + b + '-dur')); it.on = document.getElementById('sz-' + a + '-' + b + '-on').checked });
   });
-  if (E) h += catSizeForm(E);
-  if (!E) h += '<div class="cask">' + (ups.length ? '<button type="button" class="btn btn-outline btn-sm" onclick="catUpNew()">＋ 再加一個加大尺寸</button>' : '') + '</div>';
-  box.innerHTML = h;
-  if (E) {
-    var df = document.getElementById('up-diff');
-    df.oninput = function(){ var n = catNum(df.value), b = catUpBaseOf(E); CAT_UP_P.forEach(function(p){ var x = document.getElementById('up-' + p[0]); if (x && +b[p[0]] > 0) x.value = n ? +b[p[0]] + n * (p[0] === 'pair' ? 2 : 1) : '' }) };
-  }
 }
-/* 一個尺寸的欄位，②③ 共用，就地打開、不換頁 */
-function catSizeForm(E){
-  var b0 = catUpBaseOf(E), alt = E.alt;
-  return '<div class="cform" id="up-form"><div style="font-weight:600;margin-bottom:10px">' + (E._new ? '新增加大尺寸' : '編輯 ' + catEsc(E.spec)) + '</div>' + catGrid(
-      catCell(alt ? '尺寸' : '加大到什麼尺寸', catIn('up-spec', E.spec, 'text', '100%', false, '例：4F'), '標準尺寸是 ' + catEsc(b0.spec)),
-      catCell('時間', catIn('up-dur', E.dur, 'text', '100%', false, '例：2.5-3小時'), '標準尺寸是 ' + catEsc(catDurTxt(b0.dur) || '沒填')),
-      alt ? '' : catCell('每件多收多少錢', catIn('up-diff', E.diff || '', 'number', '100%', false, '例：200'), '填這個，下面的價格會自動算好')) +
-    (alt ? '<label style="display:flex;gap:8px;align-items:center;font-size:var(--fs-sm);margin-bottom:10px;cursor:pointer"><input type="checkbox" id="up-same" style="width:17px;height:17px"' + (E.same ? ' checked' : '') + ' onchange="document.getElementById(\'up-prices\').style.display=this.checked?\'none\':\'\'"> 價格跟標準尺寸一樣（原價 ' + (+b0.pOrig || 0).toLocaleString() + (b0.pMember ? '・會員價 ' + (+b0.pMember).toLocaleString() : '') + '）</label>' : '') +
-    '<div id="up-prices"' + (alt && E.same ? ' style="display:none"' : '') + '><div class="muted" style="font-size:var(--fs-sm);margin-bottom:6px">' + (alt ? '這個尺寸自己的價格' : '加大後的價格（自動算好，不一樣再改）') + '</div>' +
-    catGrid.apply(null, CAT_UP_P.filter(function(p){ return p[0] === 'pOrig' || +b0[p[0]] > 0 || +E[p[0]] > 0 }).map(function(p){
-      return catCell(p[1], catIn('up-' + p[0], E[p[0]] || '', 'number', '100%'), +b0[p[0]] > 0 ? '標準尺寸 ' + (+b0[p[0]]).toLocaleString() : '') })) + '</div>' +
-    '<label style="display:flex;gap:8px;align-items:center;font-size:var(--fs-sm);margin-bottom:10px;cursor:pointer"><input type="checkbox" id="up-on" style="width:17px;height:17px"' + (E.on !== false ? ' checked' : '') + '> 上架（客人看得到）</label>' +
-    '<div class="cask"><button type="button" class="btn btn-gold btn-sm" onclick="catUpSave()">儲存這個尺寸</button><button type="button" class="btn btn-outline btn-sm" onclick="catUpEdit=null;catUpDraw()">取消</button></div></div>';
+/* 一次打好幾個（30x30、4F）：預覽當場分開算；重畫或儲存時才拆成好幾格（打字中不重畫，不然正要點的欄位會跑掉） */
+function catSzSplit(it){
+  var l = catStr(it.spec).split(/[、，,]/).map(catStr).filter(function(v, i, z){ return v && z.indexOf(v) === i });
+  return l.length < 2 ? [Object.assign(it, { spec: l[0] || '' })] : l.map(function(s, i){ return Object.assign({}, it, { spec: s, id: i ? '' : it.id }) });
 }
-function catUpBaseOf(E){ return (E && !E._new && !E.alt && catUpBase(E)) || catRows.find(function(x){ return x.name === catEdit.orig.name && !catUpOn(x) && !catIsTier(x) }) || catEdit.orig }
-function catUpNew(){
-  var o = catEdit && catEdit.orig; if (!o) return;
-  if (!catStr(o.spec)) { alert('請先在 ① 填「標準尺寸」（例：3F）並儲存，客人才知道是從多大加到多大。'); return }
-  if (!(+o.pOrig > 0)) { alert('請先在 ① 填好標準尺寸的原價並儲存，才算得出加大後的價格。'); return }
-  catUpEdit = { _new: true, id: 'n' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), name: o.name, spec: '', dur: o.dur || '', on: true };
-  catUpDraw(); document.getElementById('up-spec').focus();
+function catSzItems(g){ return [].concat.apply([], g.items.map(catSzSplit)) }
+function catSzFlat(){ var l = []; catEdit.sz.forEach(function(g, a){ catSzItems(g).forEach(function(it){ l.push(Object.assign({ _g: a, hourly: catEdit.orig.hourly }, g.p, { price: 0 }, it)) }) }); return l }
+/* 邊打邊更新：小／中／大、家長會看到什麼 */
+function catSzLive(){
+  catSzRead();
+  var all = catSzFlat(), nm = {}; sizeGroups(all).forEach(function(g){ g.rows.forEach(function(r){ nm[r._g] = g.name }) });
+  catEdit.sz.forEach(function(g, a){ var x = document.getElementById('sz-nm-' + a); if (x) x.textContent = nm[a] || (catEdit.sz.length > 1 ? '價錢 ' + (a + 1) : '價錢') });
+  var on = document.getElementById('cf-on'); if (on) on.checked = all.some(function(x){ return x.on });
+  var pv = document.getElementById('sz-pv'); if (!pv) return;
+  var gs = sizeGroups(all.filter(function(x){ return x.on })), f = function(n){ return 'NT$' + n.toLocaleString() };
+  pv.innerHTML = '<div style="font-weight:600;margin-bottom:6px">家長會看到' + (gs.length > 1 ? '：先選大小' : '') + '</div>' + (gs.length ? gs.map(function(g){
+    var r = g.r, lo = r.pFirst || r.pMember, sp = g.rows.map(function(x){ var c = szCm(x.spec); return catEsc(x.spec || '（只有一種）') + (c ? '<span class="muted">（' + c + '）</span>' : '') });
+    return '<div style="display:flex;gap:10px;justify-content:space-between;border-top:1px solid var(--border);padding:7px 0"><div style="min-width:0">' + (g.name ? '<b>' + g.name + '</b>　' : '') + sp.join('、') + (sp.length > 1 ? '<div class="muted" style="font-size:var(--fs-xs)">同價，' + sp.length + ' 種選 1 種</div>' : '') +
+      '</div><div style="text-align:right;white-space:nowrap">' + (r.pOrig ? (lo ? '<b>' + f(lo) + '</b><div class="muted" style="font-size:var(--fs-xs)">原價 ' + f(r.pOrig) + '</div>' : '<b>' + f(r.pOrig) + '</b>') : '<span style="color:var(--red)">還沒填價格</span>') + '</div></div>' }).join('') : '<span style="color:var(--red)">全部下架，客人看不到這門課</span>');
 }
-function catUpOpen(id){
-  var x = catRows.find(function(r){ return r.id === id }); if (!x) return;
-  var b = catUpBase(x), alt = !catUpOn(x); catUpEdit = Object.assign(JSON.parse(JSON.stringify(x)), { alt: alt, same: alt && !!b && catSamePrice(x, b), diff: b ? Math.max(0, (+x.pOrig || 0) - (+b.pOrig || 0)) : 0 });
-  catUpDraw(); var f = document.getElementById('up-form'); if (f) f.scrollIntoView({ block: 'center' });
+function catSzDraw(){
+  var box = document.getElementById('cf-sz'); if (!box || !catEdit || !catEdit.sz) return;
+  catEdit.sz.forEach(function(g){ g.items = catSzItems(g) });
+  var Z = catEdit.sz, many = catSzFlat().length > 1;
+  var h = '<div class="muted" style="font-size:var(--fs-sm);line-height:1.7;margin-bottom:10px">一張卡是一個價錢，<b>同價的尺寸放在同一張卡</b>（可以一次打好幾個，用、分開）。改完按最下面的「儲存」一次存好。</div>';
+  Z.forEach(function(g, a){
+    var pin = function(k, lb, tip){ return catCell(lb, catIn('sz-' + a + '-' + k, g.p[k] || '', 'number', '100%'), tip) };
+    h += '<div class="szg"><div class="szh"><b id="sz-nm-' + a + '"></b></div><div style="padding:12px">' +
+      '<div class="cg2">' + pin('pOrig', '原價', '') + pin('pMember', '會員・新客價', '') + '</div>' +
+      '<details' + (g.p.pFirst || g.p.pair || g.p.early || g.p.earlyUntil ? ' open' : '') + ' style="margin:0 0 12px"><summary style="cursor:pointer;font-size:var(--fs-sm);color:var(--gold3)">初次體驗價、兩人價、早鳥價（選填）</summary><div class="cg2" style="margin-top:10px">' +
+        pin('pFirst', '初次體驗價', '留空＝同會員價') + pin('pair', '兩人價', '兩人同行的總價') + pin('early', '早鳥價', '截止前所有人都是這個價') + catCell('早鳥截止', catIn('sz-' + a + '-until', g.p.earlyUntil, 'date', '100%'), '最後一天（含當天）') + '</div></details>' +
+      '<div style="font-size:var(--fs-sm);font-weight:600;margin-bottom:6px">這個價錢可以選的尺寸</div>';
+    g.items.forEach(function(it, b){
+      var id = 'sz-' + a + '-' + b, row = it.id && catRows.find(function(x){ return x.id === it.id });
+      h += '<div class="citem" data-sz="' + (it.id || '') + '"><div class="szr">' + catIn(id + '-spec', it.spec, 'text', '100%', false, many || !it.id ? '例：4F 畫布' : '只有一種可以留空') + catIn(id + '-dur', it.dur, 'text', '100%', false, '時間，例：2-2.5') + '</div>' +
+        '<div class="cih" style="margin-top:8px;font-size:var(--fs-sm)"><label style="cursor:pointer"><input type="checkbox" id="' + id + '-on" style="width:17px;height:17px;vertical-align:-3px"' + (it.on ? ' checked' : '') + '> 上架</label><span style="flex:1"></span>' + (row ? '' : '<span class="muted">新的</span>') +
+        (Z.length > 1 ? '<select onchange="catSzMove(' + a + ',' + b + ',this.value)" style="padding:5px 6px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);width:86px"><option value="">換張卡</option>' + Z.map(function(z, i){ return i === a ? '' : '<option value="' + i + '">' + (z.p.pOrig ? '原價 ' + z.p.pOrig.toLocaleString() : '第 ' + (i + 1) + ' 張') + ' 那張</option>' }).join('') + '</select>' : '') +
+        (many ? '<button type="button" class="btn btn-del btn-sm" onclick="catSzDel(' + a + ',' + b + ')">刪除</button>' : '') + '</div>' +
+        (row ? catMatHtml(row) : '<div class="muted" style="font-size:var(--fs-xs);margin-top:6px">按最下面的「儲存」後，這裡就能選用料</div>') + '</div>';
+    });
+    h += '<button type="button" class="btn btn-outline btn-sm" onclick="catSzAdd(' + a + ')">＋ 同價再加一種尺寸</button></div></div>';
+  });
+  h += '<button type="button" class="btn btn-gold btn-sm" onclick="catSzAdd(-1)">＋ 新增一個大小（價錢不同）</button><div id="sz-pv" style="background:var(--bg3);border-radius:10px;padding:10px 12px;font-size:var(--fs-sm);line-height:1.6;margin-top:14px"></div>';
+  box.innerHTML = h; box.oninput = catSzLive;
+  box.onchange = catSzLive;
+  catSzLive();
 }
-function catUpRecipe(id){ catCloseModal(); catGoRecipe(id, true) }
-async function catUpWrite(row, before, act){
-  if (before) {
-    var cur = await catFb('GET', '/courseCatalog/rows/' + row.id + '/updatedAt');
-    if ((cur || '') !== (before.updatedAt || '')) { alert('這個尺寸剛剛被別人改過了，沒有儲存。請關掉視窗、按「↻ 重新讀取」後再改。'); return false }
-  }
-  row.updatedAt = new Date().toISOString(); row.updatedBy = catBy();
-  await catFb('PUT', '/courseCatalog/rows/' + row.id, row);
-  await catLog(act, row, before, row);
-  var i = catRows.findIndex(function(r){ return r.id === row.id }); if (i >= 0) catRows[i] = row; else catRows.push(row);
+function catSzAdd(a){
+  catSzRead(); var Z = catEdit.sz, f = catSzFlat();
+  if (f.length === 1 && !f[0].spec) { alert('要有兩種以上，請先幫現在這一種填上尺寸（例：A5透明框），客人才分得出來。'); document.getElementById('sz-0-0-spec').focus(); return }
+  if (a < 0) { a = Z.length; Z.push({ p: { pOrig: 0, pMember: 0, pFirst: 0, early: 0, earlyUntil: '', pair: 0 }, items: [] }) }
+  Z[a].items = catSzItems(Z[a]); Z[a].items.push({ id: '', spec: '', dur: (Z[a].items[0] || f[f.length - 1] || {}).dur || '', on: true }); catSzDraw();
+  var x = document.getElementById(Z[a].items.length > 1 ? 'sz-' + a + '-' + (Z[a].items.length - 1) + '-spec' : 'sz-' + a + '-pOrig'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus() }
+}
+function catSzMove(a, b, to){ if (to === '') return; catSzRead(); var Z = catEdit.sz, it = Z[a].items.splice(b, 1)[0]; Z[+to].items.push(it); catEdit.sz = Z.filter(function(g){ return g.items.length }); catSzDraw() }
+function catSzDel(a, b){
+  catSzRead(); var it = catEdit.sz[a].items[b]; if (it.id) { catDelete(false, it.id); return }
+  catEdit.sz[a].items.splice(b, 1); catEdit.sz = catEdit.sz.filter(function(g){ return g.items.length }); catSzDraw();
+}
+function catSzAll(on){ if (!catEdit || !catEdit.sz) return; catSzRead(); catEdit.sz.forEach(function(g){ g.items.forEach(function(it){ it.on = on }) }); catSzDraw() }
+function catCancel(){
+  if (catEdit && catEdit.sz) { catSzRead(); if (JSON.stringify(catEdit.sz) !== catEdit.sz0 && !confirm('大小、價格有改過還沒儲存，確定不要存嗎？')) return }
+  catCloseModal();
+}
+/* 一組價格填得合不合理；有不對的回 false */
+function catPriceOk(v, tag){
+  tag = tag ? '「' + tag + '」' : '';
+  if (v.early && !v.earlyUntil) { alert(tag + '有填早鳥價，請也填早鳥截止日'); return false }
+  if (!v.early && v.earlyUntil) { alert(tag + '有填早鳥截止日，請也填早鳥價'); return false }
+  if ((v.pMember || v.pFirst) && !v.pOrig) { alert(tag + '有填會員價或初次體驗價，請先填原價（課程卡片要先顯示原價）'); return false }
+  if (v.pOrig && v.pMember && v.pMember >= v.pOrig && !confirm(tag + '會員價（' + v.pMember + '）沒有比原價（' + v.pOrig + '）低，確定嗎？')) return false;
+  if (v.pOrig && v.pFirst && v.pFirst >= v.pOrig && !confirm(tag + '初次體驗價（' + v.pFirst + '）沒有比原價（' + v.pOrig + '）低，確定嗎？')) return false;
+  if (v.pOrig && v.early && v.early >= v.pOrig && !confirm(tag + '早鳥價（' + v.early + '）沒有比原價（' + v.pOrig + '）低，確定嗎？')) return false;
+  var lo = Math.min.apply(null, [v.pMember, v.pFirst].filter(function(n){ return n > 0 }).concat([1e9]));
+  if (v.early && lo < 1e9 && v.early > lo && !confirm(tag + '早鳥價（' + v.early + '）比會員價／體驗價（' + lo + '）還高：那些客人早鳥期間反而要付比較多。確定嗎？')) return false;
+  if (v.earlyUntil && v.earlyUntil < catToday() && !confirm(tag + '早鳥截止日已經過了，存下來會是「已過期」，確定嗎？')) return false;
   return true;
 }
-async function catUpSave(){
-  if (catBusy || !catUpEdit || !catEdit) return;
-  var E = catUpEdit, o = catEdit.orig, b = catUpBaseOf(E), g = function(id){ var x = document.getElementById(id); return x ? x.value : null };
-  var spec = catStr(g('up-spec')), before = E._new ? null : catRows.find(function(r){ return r.id === E.id });
-  var dur = catStr(g('up-dur')), same = E.alt && document.getElementById('up-same').checked;
-  if (!spec) { alert('請填尺寸（例：4F）'); return }
-  if (/[.#$\[\]\/]/.test(spec) && !(before && before.spec === spec)) { alert('尺寸不能有 . / # $ [ ] 這些符號，請換個寫法。'); return }
-  if (catRows.some(function(r){ return r.id !== E.id && r.name === o.name && catStr(r.spec) === spec })) { alert('這門課已經有「' + spec + '」這個尺寸了。'); return }
-  var p = {}; CAT_UP_P.forEach(function(k){ var x = g('up-' + k[0]); p[k[0]] = x === null ? 0 : catNum(x) });
-  if (same) CAT_UP_P.forEach(function(k){ p[k[0]] = +b[k[0]] || 0 });
-  if (!p.pOrig) { alert(E.alt ? '請填這個尺寸的原價' : '請填「每件多收多少錢」'); return }
-  if (!E.alt && p.pOrig <= (+b.pOrig || 0)) { alert('加大後的原價（' + p.pOrig + '）要比標準尺寸（' + b.pOrig + '）高。'); return }
-  p.earlyUntil = same ? b.earlyUntil || '' : p.early ? ((before && before.earlyUntil) || b.earlyUntil || '') : '';
-  catBusy = true;
-  try {
-    var row;
-    if (E._new) {
-      row = Object.assign(JSON.parse(JSON.stringify(b)), p, { id: E.id, src: 'new', price: 0, addon: '' });
-      row.ord = catRows.reduce(function(m, r){ return Math.max(m, +r.ord || 0) }, 0) + 10;
-    } else row = Object.assign(JSON.parse(JSON.stringify(before)), p);
-    row.spec = spec; row.dur = dur; row.up = !E.alt; row.on = !!document.getElementById('up-on').checked;
-    if (!await catUpWrite(row, before, E._new ? 'add' : 'edit')) return;
+/* 存檔前檢查整張草稿；沒問題回傳除了主要那一列以外、有改到的列 */
+async function catSzPlan(){
+  catSzRead();
+  if (catEdit.sz.some(function(g){ return catSzItems(g).length !== g.items.length })) catSzDraw();
+  var f = catSzFlat(), seen = {}, i;
+  for (i = 0; i < f.length; i++) {
+    var x = f[i], old = x.id && catRows.find(function(r){ return r.id === x.id });
+    if (!x.spec && f.length > 1) { alert('有一個尺寸還沒填名稱，請填好（例：4F 畫布），不要的話按「刪除」。'); return null }
+    if (/[.#$\[\]\/]/.test(x.spec) && !(old && old.spec === x.spec)) { alert('「' + x.spec + '」不能有 . / # $ [ ] 這些符號，請換個寫法。'); return null }
+    var k = x.spec.toLowerCase(); if (seen[k]) { alert('「' + x.spec + '」重複了，同一門課每個尺寸只能有一個。'); return null } seen[k] = 1;
+    if (!x.id && !x.pOrig) { alert('「' + x.spec + '」那張卡還沒填原價。'); return null }
+  }
+  for (i = 0; i < catEdit.sz.length; i++) if (!catPriceOk(catEdit.sz[i].p, catEdit.sz.length > 1 ? catEdit.sz[i].items[0].spec : '')) return null;
+  var todo = [];
+  f.forEach(function(x){
+    if (x.id === catEdit.id) return;
+    var d = { spec: x.spec, dur: x.dur, on: x.on, earlyUntil: x.earlyUntil }; CAT_UP_P.forEach(function(k){ d[k[0]] = x[k[0]] });
+    var old = x.id && catRows.find(function(r){ return r.id === x.id });
+    if (old && Object.keys(d).every(function(k){ return k === 'on' ? d.on === (old.on !== false) : (d[k] || '') === ((typeof d[k] === 'number' ? +old[k] : old[k]) || '') })) return;
+    todo.push({ id: x.id, d: d });
+  });
+  /* 動手之前先確認都沒被別人改過，才不會存一半 */
+  var cur = await Promise.all(todo.map(function(t){ return t.id ? catFb('GET', '/courseCatalog/rows/' + t.id + '/updatedAt') : null }));
+  if (todo.some(function(t, i){ return t.id && (cur[i] || '') !== ((catRows.find(function(r){ return r.id === t.id }) || {}).updatedAt || '') })) { alert('這門課剛剛被別人改過了，沒有儲存。請關掉視窗、按「↻ 重新讀取」後再改。'); return null }
+  return todo;
+}
+async function catSzWrite(todo, base){
+  for (var i = 0; i < todo.length; i++) {
+    var t = todo[i], old = t.id ? catRows.find(function(r){ return r.id === t.id }) : null, row = Object.assign(JSON.parse(JSON.stringify(old || base)), t.d, { up: false });
+    if (!old) Object.assign(row, { id: 'n' + Date.now().toString(36) + i + Math.floor(Math.random() * 1296).toString(36), src: 'new', price: 0, addon: '', ord: catRows.reduce(function(m, r){ return Math.max(m, +r.ord || 0) }, 0) + 10 });
+    row.updatedAt = new Date().toISOString(); row.updatedBy = catBy();
+    await catFb('PUT', '/courseCatalog/rows/' + row.id, row);
+    await catLog(old ? 'edit' : 'add', row, old, row);
+    if (old) catRows[catRows.indexOf(old)] = row; else catRows.push(row);
     /* 改了尺寸名稱：用料複製過去、指定這個尺寸的加購跟著改 */
-    if (before && before.spec !== spec) {
-      if (catRecipeCopy(catKey(before), catKey(row)) && typeof save === 'function') save();
-      for (var i = 0; i < (catAddons || []).length; i++) {
-        var a = catAddons[i], l = catAdSpecs(a); if (a.course !== o.name || !l || l.indexOf(before.spec) < 0) continue;
-        l = l.map(function(x){ return x === before.spec ? spec : x });
-        var pt = { spec: l[0], specs: l.length > 1 ? l : null, updatedAt: new Date().toISOString(), updatedBy: catBy() };
+    if (old && (old.spec || '') !== row.spec) {
+      if (catRecipeCopy(catKey(old), catKey(row)) && typeof save === 'function') save();
+      for (var j = 0; j < (catAddons || []).length; j++) {
+        var a = catAddons[j], l = catAdSpecs(a); if (a.course !== row.name || !l || l.indexOf(old.spec) < 0) continue;
+        l = l.map(function(x){ return x === old.spec ? row.spec : x });
+        var pt = { spec: l[0], specs: l.length > 1 ? l : null, updatedAt: row.updatedAt, updatedBy: row.updatedBy };
         await catFb('PATCH', '/courseCatalog/addons/' + a.id, pt); Object.assign(a, pt);
       }
     }
-    catUpEdit = null; catSortRows(); catUpDraw(); catStoreDraw(); catAddonDraw(); renderCatalog(); catToast(catSavedMsg());
-  } catch (err) { alert('儲存失敗：' + err.message + '\n請再試一次。') } finally { catBusy = false }
-}
-/* ══ ② 可以換別的尺寸嗎（2026-12-23 大熊：A4、30x30、4F 同價，客人自己選，不是加大）══
-   一個尺寸還是獨立一列（up 不勾），預約頁列成「選擇規格」、核銷照選的尺寸扣用料；
-   這裡只是把標準尺寸整列複製過去，不用重填價格。標準尺寸改價時 catUpFollow 會一起改。 */
-function catSamePrice(x, o){ return CAT_UP_P.every(function(p){ return (+x[p[0]] || 0) === (+o[p[0]] || 0) }) && (x.earlyUntil || '') === (o.earlyUntil || '') }
-function catAltList(o){ return catRows.filter(function(x){ return x.name === o.name && x.id !== o.id && !catUpOn(x) && !catIsTier(x) }) }
-function catAltDraw(){
-  var box = document.getElementById('cf-alts'); if (!box || !catEdit || !catEdit.orig) return;
-  var o = catEdit.orig, l = catAltList(o), h = '';
-  if (catUpBase({ name: o.name, id: '' }) && !l.length) h += '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:8px">現在只有 ' + catEsc(o.spec || '一個尺寸') + '（⏱ ' + catEsc(catDurTxt(o.dur) || '沒填時間') + '）</div>';
-  l.forEach(function(x){
-    if (catUpEdit && catUpEdit.id === x.id) { h += catSizeForm(catUpEdit); return }
-    var same = catSamePrice(x, o);
-    h += '<div class="citem"><div class="cih"><div style="flex:1 1 200px;min-width:0"><b>⇄ ' + catEsc(x.spec || '（沒填尺寸）') + '</b>　⏱ ' + catEsc(catDurTxt(x.dur) || '沒填時間') + '　' +
-      (same ? '<span style="color:var(--green2)">✓ 跟標準尺寸同價</span>' : '<span style="color:var(--gold3)">價格不一樣：原價 ' + (+x.pOrig || 0).toLocaleString() + (x.pMember ? '・會員價 ' + (+x.pMember).toLocaleString() : '') + '</span>') +
-      (x.on === false ? '　<span style="color:var(--red)">下架中，客人看不到</span>' : '') + '</div>' +
-      (!same && +o.pOrig > 0 ? '<button type="button" class="btn btn-outline btn-sm" onclick="catAltSame(\'' + x.id + '\')">改成同價</button>' : '') +
-      (catStr(x.spec) && catStr(o.spec) && (+x.pOrig || 0) > (+o.pOrig || 0) ? '<button type="button" class="btn btn-outline btn-sm" onclick="catUpTurn(\'' + x.id + '\',true)">改成加大尺寸</button>' : '') +
-      '<button type="button" class="btn btn-outline btn-sm" onclick="catUpOpen(\'' + x.id + '\')">編輯</button><button type="button" class="btn btn-del btn-sm" onclick="catDelete(false,\'' + x.id + '\')">刪除</button></div>' +
-      catMatHtml(x, o) + '</div>';
-  });
-  h += '<div class="cform" style="margin-bottom:0"><div style="font-weight:600;margin-bottom:6px;font-size:var(--fs-sm)">' + (l.length ? '再加一個同價的尺寸' : '加一個同價的尺寸') + '</div>' +
-    catGrid(catCell('尺寸', catIn('alt-spec', '', 'text', '100%', false, '例：30x30cm')), catCell('時間', catIn('alt-dur', o.dur, 'text', '100%', false, '例：2.5-3小時'), '這個尺寸要做多久，不一樣就改')) +
-    '<button type="button" class="btn btn-gold btn-sm" onclick="catAltAdd()">＋ 加入</button>' +
-    '<div class="muted" style="font-size:var(--fs-xs);margin-top:8px;line-height:1.6">價格、說明、圖片自動跟標準尺寸' + (catStr(o.spec) ? '（' + catEsc(o.spec) + '）' : '') + '一樣，按了馬上生效。要加錢的尺寸請加在 ③。</div></div>';
-  box.innerHTML = h;
-  ['alt-spec', 'alt-dur'].forEach(function(id){ document.getElementById(id).onkeydown = function(ev){ if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); catAltAdd() } } });
+  }
 }
 /* 用料：設好的顯示幾項，要換再打開；沒設的直接在這裡選 */
 var catMatOpen = '';
-function catMatHtml(x, o){
+function catMatRedraw(id){ catSzRead(); catMatOpen = id; catSzDraw() }
+function catMatHtml(x){
   var n = catRecipeCount(x);
-  if (n && catMatOpen !== x.id) return '<div class="muted" style="font-size:var(--fs-xs);margin-top:6px">✓ 用料已設 ' + n + ' 項，核銷會自動扣　<a href="#" onclick="catMatOpen=\'' + x.id + '\';catUpDraw();return false" style="color:var(--gold3)">換材料</a></div>';
-  return catAltMat(x, o);
+  if (n && catMatOpen !== x.id) return '<div class="muted" style="font-size:var(--fs-xs);margin-top:6px">✓ 用料已設 ' + n + ' 項，核銷會自動扣　<a href="#" onclick="catMatRedraw(\'' + x.id + '\');return false" style="color:var(--gold3)">換材料</a></div>';
+  return catAltMat(x);
 }
-/* 新尺寸還沒有用料：照標準尺寸那份複製，只把畫布／框換成這個尺寸用的那一個 */
-function catAltMat(x, o){
-  var has = catRecipeCount(x) > 0, warn = has ? '<div class="muted" style="font-size:var(--fs-xs);margin-top:6px">' : '<div style="font-size:var(--fs-xs);color:var(--red);margin-top:6px">還沒設 ' + catEsc(x.spec) + ' 的用料，核銷時扣不到庫存。', go = '<button type="button" class="btn btn-outline btn-sm" onclick="catUpRecipe(\'' + x.id + '\')">去「課程用料」設定（會離開這頁）</button>';
-  var r = typeof S !== 'undefined' && S.recipes && S.recipes[catKey(has ? x : o)], its = r && r.items || [];
-  if (!its.length || typeof rcMaterials !== 'function') return warn + ' 標準尺寸也還沒設，設好以後這裡就能直接套。' + go + '</div>';
-  var isBase = function(i){ var m = rcMat(i.id); return i.grp === '基底材' || !!m && (m.cat === '畫布' || /畫布|框|木板|鏡/.test(m.name || '')) };
-  var def = its.findIndex(isBase); if (def < 0) def = 0;
+/* 還沒設用料的尺寸，照同一門課已經設好的那個尺寸複製 */
+function catMatSrc(x){ return catRecipeCount(x) ? x : catSizeRows(x.name).find(function(r){ return catRecipeCount(r) > 0 }) || x }
+function catMatBase(i){ var m = rcMat(i.id); return i.grp === '基底材' || !!m && (m.cat === '畫布' || /畫布|框|木板|鏡/.test(m.name || '')) }
+/* 尺寸名稱對得上、而且只有一種的，先幫忙選好 */
+function catMatGuess(spec, mats){
+  var N = function(s){ return catStr(s).toLowerCase().replace(/[×*]/g, 'x').replace(/\s/g, '') }, s = N(spec), m = s.match(/\d+x\d+|a[2-6](?!\d)|\d+f/); if (!m) return '';
+  var l = mats.filter(function(t){ var n = N(t.name), at = n.indexOf(m[0]); return at >= 0 && !/[\da-z]/.test(n.charAt(at - 1)) && !/\d/.test(n.charAt(at + m[0].length)) && catMatBase({ id: t.id }) });
+  ['框', '畫布', '木板'].forEach(function(k){ if (s.indexOf(k) >= 0) l = l.filter(function(t){ return t.name.indexOf(k) >= 0 }) });
+  return l.length === 1 ? l[0].id : '';
+}
+function catAltMat(x){
+  var has = catRecipeCount(x) > 0, src = catMatSrc(x), warn = has ? '<div class="muted" style="font-size:var(--fs-xs);margin-top:6px">' : '<div style="font-size:var(--fs-xs);color:var(--red);margin-top:6px">還沒設 ' + catEsc(x.spec) + ' 的用料，核銷時扣不到庫存。', go = '<button type="button" class="btn btn-outline btn-sm" onclick="catMatGo(\'' + x.id + '\')">去「課程用料」設定（會離開這頁）</button>';
+  var r = typeof S !== 'undefined' && S.recipes && S.recipes[catKey(src)], its = r && r.items || [];
+  if (!its.length || typeof rcMaterials !== 'function') return warn + ' 先設好一個尺寸，其他尺寸就能在這裡直接套。' + go + '</div>';
+  var def = its.findIndex(catMatBase); if (def < 0) def = 0;
+  var gs = has ? '' : catMatGuess(x.spec, rcMaterials()), opt = rcAddOpts(rcMaterials(), '').replace('＋ 加入材料', '請選擇…');
+  if (gs) opt = opt.replace('<option value="' + gs + '"', '<option value="' + gs + '" selected');
   var st = 'max-width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);background:#fff';
-  return warn + (has ? '換掉其中一種材料，其他不動：' : '選好這個尺寸用哪一種，其他材料照標準尺寸：') + '</div><div class="cask" style="margin-top:6px"><span>把</span><select id="alt-from-' + x.id + '" style="' + st + '">' +
+  return warn + (has ? '換掉其中一種材料，其他不動：' : gs ? '已經先幫你對好，沒錯就按「套用」：' : '選好這個尺寸用哪一種，其他材料照 ' + catEsc(src.spec) + '：') + '</div><div class="cask" style="margin-top:6px"><span>把</span><select id="alt-from-' + x.id + '" style="' + st + '">' +
     its.map(function(i, n){ var m = rcMat(i.id); return '<option value="' + n + '"' + (n === def ? ' selected' : '') + '>' + catEsc(m ? m.name : '（已刪除的材料）') + '</option>' }).join('') +
-    '</select><span>換成</span><select id="alt-to-' + x.id + '" style="' + st + '">' + rcAddOpts(rcMaterials(), '').replace('＋ 加入材料', '請選擇…') + '</select>' +
-    '<button type="button" class="btn btn-gold btn-sm" onclick="catAltMatSave(\'' + x.id + '\')">套用</button>' + (has ? '<button type="button" class="btn btn-outline btn-sm" onclick="catMatOpen=\'\';catUpDraw()">取消</button>' : '') + '</div>';
+    '</select><span>換成</span><select id="alt-to-' + x.id + '" style="' + st + '">' + opt + '</select>' +
+    '<button type="button" class="btn btn-gold btn-sm" onclick="catAltMatSave(\'' + x.id + '\')">套用</button>' + (has ? '<button type="button" class="btn btn-outline btn-sm" onclick="catMatRedraw(\'\')">取消</button>' : '') + '</div>';
 }
+function catMatGo(id){ if (catEdit && catEdit.sz) { catSzRead(); if (JSON.stringify(catEdit.sz) !== catEdit.sz0 && !confirm('大小、價格有改過還沒儲存，離開就不見了，確定嗎？')) return } catCloseModal(); catGoRecipe(id, true) }
 function catAltMatSave(id){
-  var x = catRows.find(function(r){ return r.id === id }), o = catEdit && catEdit.orig; if (!x || !o) return;
-  var to = document.getElementById('alt-to-' + id).value, has = x && catRecipeCount(x) > 0, r = S.recipes && S.recipes[catKey(has ? x : catUpOn(x) && catUpBase(x) || o)], old = r && r.items[+document.getElementById('alt-from-' + id).value];
+  var x = catRows.find(function(r){ return r.id === id }); if (!x) return;
+  var to = document.getElementById('alt-to-' + id).value, r = S.recipes && S.recipes[catKey(catMatSrc(x))], old = r && r.items[+document.getElementById('alt-from-' + id).value];
   if (!old) return;
   if (!to) { alert('請選「換成」哪一種材料（例：30x30 畫布）。清單裡沒有的話，請先到「庫存盤點」新增。'); return }
   var c = JSON.parse(JSON.stringify(r)), g = catStr(old.grp), at = c.items.findIndex(function(i){ return String(i.id) === String(old.id) && catStr(i.grp) === g });
   var one = Object.assign({}, c.items[at], { id: (rcMat(to) || { id: to }).id }); delete one.grp;
-  /* 標準尺寸是「二選一」群組的：整組換成這一個，核銷就不會再問 */
+  /* 原本是「二選一」群組的：整組換成這一個，核銷就不會再問 */
   c.items = c.items.filter(function(i, n){ return n === at || !(g && catStr(i.grp) === g) }).map(function(i){ return String(i.id) === String(old.id) && catStr(i.grp) === g ? one : i });
   S.recipes[catKey(x)] = c; save();
-  catMatOpen = ''; catUpDraw(); renderCatalog(); catToast('已設好 ' + x.spec + ' 的用料 ✓');
-}
-async function catAltAdd(){
-  var o = catEdit && catEdit.orig, inp = document.getElementById('alt-spec'); if (!o || !inp || catBusy) return;
-  if (!catStr(o.spec)) { alert('請先在 ① 填「標準尺寸」（例：A5透明框）並儲存，客人才分得出要選哪一個。'); return }
-  if (!(+o.pOrig > 0)) { alert('請先在 ① 填好原價並儲存，才知道同價是多少。'); return }
-  var l = inp.value.split(/[、，,]/).map(catStr).filter(function(v, i, a){ return v && a.indexOf(v) === i });
-  if (!l.length) { alert('請填尺寸（例：30x30cm）'); inp.focus(); return }
-  var bad = l.find(function(v){ return /[.#$\[\]\/]/.test(v) }); if (bad) { alert('「' + bad + '」不能有 . / # $ [ ] 這些符號，請換個寫法。'); return }
-  var dup = l.find(function(v){ return catRows.some(function(r){ return r.name === o.name && catStr(r.spec).toLowerCase() === v.toLowerCase() }) });
-  if (dup) { alert('這門課已經有「' + dup + '」這個尺寸了。'); return }
-  catBusy = true; var done = 0;
-  try {
-    for (var i = 0; i < l.length; i++) {
-      var row = Object.assign(JSON.parse(JSON.stringify(o)), { id: 'n' + Date.now().toString(36) + i + Math.floor(Math.random() * 1296).toString(36), spec: l[i], dur: catStr(document.getElementById('alt-dur').value), up: false, src: 'new', price: 0, addon: '',
-        ord: catRows.reduce(function(m, r){ return Math.max(m, +r.ord || 0) }, 0) + 10 });
-      await catUpWrite(row, null, 'add'); done++;
-    }
-    catToast(catSavedMsg());
-  } catch (err) { alert('儲存失敗：' + err.message + (done ? '\n前面 ' + done + ' 個已經加好了。' : '') + '\n請再試一次。') }
-  finally { catBusy = false; if (done) { catSortRows(); catUpDraw(); catStoreDraw(); catAddonDraw(); renderCatalog() } }
-}
-/* 把價格改成跟標準尺寸一樣 */
-function catAltPrices(o){ var pt = { earlyUntil: o.earlyUntil || '' }; CAT_UP_P.forEach(function(p){ pt[p[0]] = +o[p[0]] || 0 }); return pt }
-async function catAltSame(id){
-  var x = catRows.find(function(r){ return r.id === id }), o = catEdit && catEdit.orig; if (!x || !o || catBusy) return;
-  if (!confirm('把「' + x.spec + '」的價格改成跟「' + (o.spec || '標準尺寸') + '」一樣？\n原價 ' + (+x.pOrig || 0).toLocaleString() + ' → ' + (+o.pOrig).toLocaleString() + (o.pMember || x.pMember ? '\n會員價 ' + (+x.pMember || 0).toLocaleString() + ' → ' + (+o.pMember || 0).toLocaleString() : ''))) return;
-  catBusy = true;
-  try { if (await catUpWrite(Object.assign(JSON.parse(JSON.stringify(x)), catAltPrices(o)), x, 'edit')) { catUpDraw(); catStoreDraw(); renderCatalog(); catToast(catSavedMsg()) } }
-  catch (err) { alert('儲存失敗：' + err.message) } finally { catBusy = false }
-}
-/* 並列的尺寸 ↔ 加大尺寸 */
-async function catUpTurn(id, up){
-  var x = catRows.find(function(r){ return r.id === id }); if (!x || catBusy) return;
-  if (!confirm('把「' + x.spec + '」改成加大尺寸？\n客人會改成看到「加大到 ' + x.spec + ' ＋差價」，不再是自己選一個。價格不變。')) return;
-  catBusy = true;
-  try {
-    if (await catUpWrite(Object.assign(JSON.parse(JSON.stringify(x)), { up: up }), x, 'edit')) { catUpDraw(); catStoreDraw(); catAddonDraw(); renderCatalog(); catToast(catSavedMsg()) }
-  } catch (err) { alert('儲存失敗：' + err.message) } finally { catBusy = false }
-}
-/* 標準尺寸改價：原本固定多收 200 的加大尺寸，問要不要一起調，不然差價會跑掉 */
-async function catUpFollow(o, n){
-  if (!o || catUpOn(n) || catIsTier(n)) return;
-  var ps = CAT_UP_P.map(function(p){ return p[0] }).filter(function(k){ return (+o[k] || 0) !== (+n[k] || 0) });
-  var unt = (o.earlyUntil || '') !== (n.earlyUntil || '');
-  if (!ps.length && !unt) return;
-  /* 原本同價的其他尺寸，跟著改成一樣 */
-  var alts = catAltList(n).filter(function(x){ return +o.pOrig > 0 && catSamePrice(x, o) });
-  if (alts.length && confirm('價格改了。\n\n這些原本同價的尺寸，要一起改成一樣的價格嗎？\n' + alts.map(function(x){ return '・' + (x.spec || '（沒填尺寸）') }).join('\n') + '\n\n按「取消」＝只改這一個尺寸。')) {
-    for (var j = 0; j < alts.length; j++) await catUpWrite(Object.assign(JSON.parse(JSON.stringify(alts[j])), catAltPrices(n)), alts[j], 'edit');
-    renderCatalog();
-  }
-  var ups = catRows.filter(function(x){ var b = catUpOn(x) && x.name === n.name && catUpBase(x); return b && b.id === n.id });
-  var todo = ups.map(function(x){
-    var d = (+x.pOrig || 0) - (+o.pOrig || 0), pt = {}; if (d <= 0) return null;
-    ps.forEach(function(k){ var m = k === 'pair' ? 2 : 1, had = +o[k] > 0 && +x[k] > 0; if (had ? +x[k] - +o[k] === d * m : !+o[k] && !+x[k]) pt[k] = +n[k] > 0 ? +n[k] + d * m : 0 });
-    if (pt.early !== undefined ? true : unt && +x.early > 0 && (x.earlyUntil || '') === (o.earlyUntil || '')) pt.earlyUntil = n.earlyUntil || '';
-    return Object.keys(pt).length ? { x: x, d: d, pt: pt } : null;
-  }).filter(Boolean);
-  if (!todo.length || !confirm('標準尺寸的價格改了。\n\n加大尺寸要一起調整，維持原本的差價嗎？\n' + todo.map(function(t){ return '・加大到 ' + t.x.spec + '：維持 ＋' + t.d.toLocaleString() }).join('\n') + '\n\n按「取消」＝加大尺寸的價格不動。')) return;
-  for (var i = 0; i < todo.length; i++) await catUpWrite(Object.assign(JSON.parse(JSON.stringify(todo[i].x)), todo[i].pt), todo[i].x, 'edit');
-  renderCatalog();
+  catMatRedraw(''); renderCatalog(); catToast('已設好 ' + (x.spec || x.name) + ' 的用料 ✓');
 }
 /* 直接點尺寸，開／關這個加購 */
 async function catAdSize(id, enc){
@@ -1658,7 +1625,7 @@ function catAddonDraw(){
       (list.length > 1 ? '<span draggable="true" title="按住拖移，換順序" ondragstart="catAdDragStart(event,\'' + a.id + '\')" style="cursor:grab;color:var(--text3);font-size:17px;user-select:none">⠿</span>' : '') +
       '<div style="flex:1 1 200px;min-width:0"><span class="muted" style="font-size:var(--fs-xs)">' + CAT_AD_KIND[catAddonKind(a)] + '</span><br><b>' + catEsc(a.name) + '</b>　' + catEsc(catAddonPriceTxt(a)) + (a.desc ? '<div style="font-size:var(--fs-sm);white-space:pre-line">' + catEsc(a.desc) + '</div>' : '') +
       (sizes.length > 1 ? '<div class="cask" style="margin-top:7px">' + sizes.map(function(x){ var y = catAdHas(a, x.spec);
-        return '<button type="button" class="cchip' + (y ? ' on' : '') + '" aria-pressed="' + y + '" onclick="catAdSize(\'' + a.id + '\',\'' + encodeURIComponent(x.spec).replace(/'/g, '%27') + '\')">' + (y ? '✓ ' : '') + (catUpOn(x) ? '加大 ' : '') + catEsc(x.spec) + '</button>' }).join('') + '</div>' : '') + '</div>' +
+        return '<button type="button" class="cchip' + (y ? ' on' : '') + '" aria-pressed="' + y + '" onclick="catAdSize(\'' + a.id + '\',\'' + encodeURIComponent(x.spec).replace(/'/g, '%27') + '\')">' + (y ? '✓ ' : '') + catEsc(x.spec) + '</button>' }).join('') + '</div>' : '') + '</div>' +
       '<button type="button" class="btn btn-outline btn-sm" onclick="catAddonOpen(\'' + a.id + '\')">編輯</button></div>';
   });
   if (list.length > 1 && !E) h += '<div ondragover="event.preventDefault()" ondrop="catAdDrop(event,\'END\')" class="muted" style="font-size:var(--fs-xs);text-align:center;border:1px dashed var(--border);border-radius:8px;padding:4px;margin-bottom:8px">拖到這裡＝排最後</div>';
@@ -1674,7 +1641,7 @@ function catAddonDraw(){
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><select id="ad-qty" onchange="catAddonQtyUi()" style="' + sty + '"><option value="one"' + (catAddonQty(E) > 1 ? '' : ' selected') + '>只能加購 1 個</option><option value="multi"' + (catAddonQty(E) > 1 ? ' selected' : '') + '>客人可以選數量</option></select>' +
       '<span id="ad-maxbox" style="' + (catAddonQty(E) > 1 ? '' : 'display:none;') + '"><span class="muted" style="font-size:var(--fs-xs)">最多</span> <input id="ad-max" type="number" min="2" max="99" step="1" onwheel="this.blur()" value="' + (catAddonQty(E) > 1 ? catAddonQty(E) : 10) + '" style="width:70px;' + sty + '"> <span class="muted" style="font-size:var(--fs-xs)">個（上面的金額是每個的價）</span></span></div>' +
       (sizes.length > 1 ? '<div style="margin-bottom:10px;font-size:var(--fs-sm)"><div style="font-weight:600;margin-bottom:5px">哪些尺寸可以加購？</div><div class="cask" style="gap:14px">' + sizes.map(function(x){
-        return '<label style="cursor:pointer"><input type="checkbox" class="ad-sz" value="' + catEsc(x.spec) + '"' + (catAdHas(E, x.spec) ? ' checked' : '') + ' style="width:17px;height:17px;vertical-align:-3px"> ' + (catUpOn(x) ? '加大 ' : '') + catEsc(x.spec) + '</label>' }).join('') + '</div></div>' : '') +
+        return '<label style="cursor:pointer"><input type="checkbox" class="ad-sz" value="' + catEsc(x.spec) + '"' + (catAdHas(E, x.spec) ? ' checked' : '') + ' style="width:17px;height:17px;vertical-align:-3px"> ' + catEsc(x.spec) + '</label>' }).join('') + '</div></div>' : '') +
       '<div class="muted" style="font-size:var(--fs-xs);margin-bottom:8px">固定金額：加購一次收這個價。每小時：客人選幾小時就乘幾倍（例如地毯這種計時的課）。可以選數量：客人想加購幾個就乘幾倍（例如加購 8 個杯墊，每個 300 ＝ 2,400）。急件一律照件數算，不用設數量。</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-gold btn-sm" onclick="catAddonSave()">儲存這個加購</button>' +
       '<button type="button" class="btn btn-outline btn-sm" onclick="catAddonEdit=null;catAddonDraw()">取消</button>' +
