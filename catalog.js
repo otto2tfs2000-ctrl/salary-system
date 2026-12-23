@@ -1515,7 +1515,7 @@ function catSzDraw(){
       '<div style="font-size:var(--fs-sm);font-weight:600;margin-bottom:6px">這個價錢可以選的尺寸</div>';
     g.items.forEach(function(it, b){
       var id = 'sz-' + a + '-' + b, row = it.id && catRows.find(function(x){ return x.id === it.id });
-      h += '<div class="citem" data-sz="' + (it.id || '') + '"><div class="szr">' + catIn(id + '-spec', it.spec, 'text', '100%', false, many || !it.id ? '例：4F 畫布' : '只有一種可以留空') + catDurSel(id + '-dur', it.dur) + '</div>' +
+      h += '<div class="citem" data-sz="' + (it.id || '') + '"><div class="szr">' + (!it.id && !it.spec && !it.typing ? catSpecSel(id, a, b) : catIn(id + '-spec', it.spec, 'text', '100%', false, many || !it.id ? '例：4F 畫布' : '只有一種可以留空').replace('<input ', '<input autocomplete="off" ')) + catDurSel(id + '-dur', it.dur) + '</div>' +
         '<div class="cih" style="margin-top:8px;font-size:var(--fs-sm)"><label style="cursor:pointer"><input type="checkbox" id="' + id + '-on" style="width:17px;height:17px;vertical-align:-3px"' + (it.on ? ' checked' : '') + '> 上架</label><span style="flex:1"></span>' + (row ? '' : '<span class="muted">新的</span>') +
         (Z.length > 1 ? '<select onchange="catSzMove(' + a + ',' + b + ',this.value)" style="padding:5px 6px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);width:86px"><option value="">換張卡</option>' + Z.map(function(z, i){ return i === a ? '' : '<option value="' + i + '">' + (z.p.pOrig ? '原價 ' + z.p.pOrig.toLocaleString() : '第 ' + (i + 1) + ' 張') + ' 那張</option>' }).join('') + '</select>' : '') +
         (many ? '<button type="button" class="btn btn-del btn-sm" onclick="catSzDel(' + a + ',' + b + ')">刪除</button>' : '') + '</div>' +
@@ -1578,6 +1578,26 @@ function catSzCopyMat(name){
     var k = name + '|' + it.spec, src = it.from && it.spec === it.fromSpec && S.recipes && S.recipes[it.from]; if (!src || !(src.items || []).length || ((S.recipes[k] || {}).items || []).length) return;
     catMatPut(k, src.items, src.waste);
   }) });
+}
+/* 新尺寸用選的：別門課用過的尺寸、庫存裡的畫布和框；也可以自己打（2026-12-23 大熊：要像時間那樣用選單） */
+function catSpecSel(id, a, b){
+  var have = {}, seen = {}, l = [], op = function(v, t){ return '<option value="' + catEsc(v) + '">' + catEsc(t) + '</option>' };
+  catSzFlat().forEach(function(x){ if (x.spec) have[catSzCore(x.spec)] = 1 });
+  /* 各課寫法不一（4F、4F畫布、4F畫布（33x24cm））：同尺寸只列最多課在用的那個，一樣多就列寫得最清楚的 */
+  catRows.forEach(function(r){ var v = catStr(r.spec), c = catSzCore(v); if (r.on === false || catIsTier(r) || catIsLegacy(r) || !/^(\d+x\d+|a[2-6]|\d+f)$/.test(c) || have[c]) return; var g = seen[c] || (seen[c] = {}); g[v] = (g[v] || 0) + 1 });
+  Object.keys(seen).forEach(function(c){ l.push(Object.keys(seen[c]).sort(function(x, y){ return seen[c][y] - seen[c][x] || y.length - x.length })[0]) });
+  if (typeof rcNatCmp === 'function') l.sort(rcNatCmp);
+  var m = catMatOk() ? rcMaterials().filter(function(x){ return catMatBase({ id: x.id }) }) : [];
+  return '<select id="' + id + '-spec" aria-label="選尺寸" onchange="catSpecPick(' + a + ',' + b + ',this.value)" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--gold);border-radius:6px;font-size:var(--fs-sm);background:#fff"><option value="">選尺寸…</option>' + op('__own__', '✏️ 自己打') +
+    (l.length ? '<optgroup label="其他課用過的尺寸">' + l.map(function(v){ return op(v, v) }).join('') + '</optgroup>' : '') + (m.length ? '<optgroup label="照庫存材料選">' + m.map(function(x){ return op('m:' + x.id, x.name) }).join('') + '</optgroup>' : '') + '</select>';
+}
+function catSpecPick(a, b, v){
+  if (!v) return;
+  catSzRead(); var it = catEdit.sz[a].items[b]; it.spec = '';
+  if (v.slice(0, 2) === 'm:') { it.typing = true; return catSzMatDo(a, b, 'pick', v.slice(2), '', true) }
+  if (v === '__own__') it.typing = true; else it.spec = v;
+  catSzDraw();
+  if (v === '__own__') document.getElementById('sz-' + a + '-' + b + '-spec').focus();
 }
 function catSzMove(a, b, to){ if (to === '') return; catSzRead(); var Z = catEdit.sz, it = Z[a].items.splice(b, 1)[0]; Z[+to].items.push(it); catEdit.sz = Z.filter(function(g){ return g.items.length }); catSzDraw() }
 function catSzDel(a, b){
@@ -1724,12 +1744,14 @@ function catMatDo(id, op, n, v){
 /* 還沒存的尺寸 */
 function catSzMatHtml(a, b, it){
   var l = catStr(it.spec).split(/[、，,]/).map(catStr).filter(Boolean), call = 'catSzMatDo(' + a + ',' + b + ',';
+  if (!l.length && !it.typing && !it.mats) return '<div class="muted" style="font-size:var(--fs-xs);margin-top:8px">選好尺寸，材料會自動對好</div>';
   if (l.length > 1) return '<div class="muted" style="font-size:var(--fs-sm);margin-top:8px">打了 ' + l.length + ' 個尺寸　<button type="button" class="btn btn-outline btn-sm" onclick="catMatRedraw()">分開，各自對材料</button></div>';
   var m = catSzMats(it); return catMatList(m.items, call, m.why || (it.spec ? '按「儲存」一起存' : ''), m.cands || [], !it.spec);
 }
-function catSzMatDo(a, b, op, n, v){
+function catSzMatDo(a, b, op, n, v, read){
   if (n === '') return;
-  catSzRead(); var it = catEdit.sz[a].items[b], cur = catSzMats(it), t = op === 'pick' ? catMatTpl(catEdit.orig.name, n) : { items: catMatOp(cur.items, op, n, v), waste: cur.waste };
+  if (!read) catSzRead();
+  var it = catEdit.sz[a].items[b], cur = catSzMats(it), t = op === 'pick' ? catMatTpl(catEdit.orig.name, n) : { items: catMatOp(cur.items, op, n, v), waste: cur.waste };
   if (t.items) { it.mats = JSON.parse(JSON.stringify(t.items)); it.waste = t.waste || 0; if (op === 'pick' && !it.spec && !/[.#$\[\]\/、，,]/.test(catMatNm(n))) it.spec = catStr(catMatNm(n)) }
   catSzDraw();
 }
@@ -1738,7 +1760,7 @@ function catSzMatLive(){
   if (!catMatOk()) return;
   catEdit.sz.forEach(function(g, a){ g.items.forEach(function(it, b){
     var x = !it.id && document.getElementById('sz-' + a + '-' + b + '-mat'); if (!x) return;
-    var k = JSON.stringify([it.spec, it.mats, it.from, catEdit.szNote && catEdit.szNote.mat]); if (x._k !== k) { x._k = k; x.innerHTML = catSzMatHtml(a, b, it) }
+    var k = JSON.stringify([it.spec, it.typing, it.mats, it.from, catEdit.szNote && catEdit.szNote.mat]); if (x._k !== k) { x._k = k; x.innerHTML = catSzMatHtml(a, b, it) }
   }) });
 }
 /* 直接點尺寸，開／關這個加購 */
