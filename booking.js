@@ -2703,6 +2703,11 @@ window.bkHomeBalance=async function(phone,name){
   var p=""; try{ p=await bkFindPhone(phone) }catch(e){ alert("現在讀不到會員資料，請等一下再試。"); return }
   return bkShowBalance(p||phone,name);
 };
+/* 國圖核銷視窗用：查這支電話的會員和即時點數，查不到回 null */
+window.bkHomeMember=async function(phone){
+  var p=await bkFindPhone(phone); if(!p)return null;
+  var m=await staffMember(p); return m?{phone:p,name:m.name||"",points:+(m.cache&&m.cache.points)||0}:null;
+};
 window.bkHomeLoad=function(){ return bkLoadIndex().catch(function(){}) };
 async function bkLoadIndex(){
   if(bkIndexReady&&Date.now()-bkIndexAt<BK_INDEX_TTL)return;
