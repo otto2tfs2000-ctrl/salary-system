@@ -3995,7 +3995,8 @@ async function bkSchedRender(){
     '<button class="bk-nav" id="bkCPrev">‹</button>'+
     '<div class="bk-ctitle">'+bkCalY+' 年 '+bkCalM+' 月</div>'+
     '<button class="bk-nav" id="bkCNext">›</button>'+
-    '<button class="bk-nav bk-tdy" id="bkCNow">本月</button></div>';
+    '<button class="bk-nav bk-tdy" id="bkCNow">本月</button></div>'+
+    '<button type="button" class="bk-mbtn" id="bkCMonth">🗓️ 整個月一起排</button>';
   h+='<div class="bk-cgrid">';
   ["一","二","三","四","五","六","日"].forEach(function(w){
     h+='<div class="bk-cwd">'+w+'</div>' });
@@ -4031,8 +4032,131 @@ async function bkSchedRender(){
     bkCalM++; if(bkCalM>12){ bkCalM=1; bkCalY++ } bkTellMonth(bkCalY,bkCalM); bkSchedRender() };
   document.getElementById("bkCNow").onclick=function(){
     var t=new Date(); bkCalY=t.getFullYear(); bkCalM=t.getMonth()+1; bkTellMonth(bkCalY,bkCalM); bkSchedRender() };
+  document.getElementById("bkCMonth").onclick=function(){ bkSchedMonth(bkCalY,bkCalM) };
   root.querySelectorAll("[data-d]").forEach(function(el){
     el.onclick=function(){ bkSchedPick(el.dataset.d) } });
+}
+
+/* ══ 整個月一起排（2026-12-23）══
+   先一次把整個月排好，之後點單日微調。只改有選的日子、有選數字的時段，
+   協助人員、手動上限、關閉預約、座位數都照舊保留。
+   過去的日子不能選；目前是「休」的日子預設不勾，免得把公休、請假一起打開。 */
+function bkSchedMonth(y,m){
+  var days=new Date(y,m,0).getDate(), lead=(new Date(y,m-1,1).getDay()+6)%7, today=ds(new Date());
+  var all=[], picked={}, val={am:null,pm:null,ev:null}, i, n;
+  for(i=1;i<=days;i++){ var k0=y+"/"+bk2(m)+"/"+bk2(i); if(k0>=today)all.push(k0) }
+  if(!all.length){ alert(y+" 年 "+m+" 月已經過完了，請先按 › 換到要排的月份。"); return }
+  function isOff(k){ return !bkTeachersOn(k)&&!bkTeachersOnPM(k)&&!bkEveOn(k) }
+  all.forEach(function(k){ picked[k]=!isOff(k) });
+
+  var h='<h3>'+y+' 年 '+m+' 月・整個月一起排</h3>'+
+    '<div class="bk-mh">① 要改哪幾天</div>'+
+    '<div class="bk-mnote">點日期可以勾或取消，點上面的「一、二、三」整排一起。目前是「休」的日子先不勾。</div>'+
+    '<div class="bk-mgrid">';
+  ["一","二","三","四","五","六","日"].forEach(function(w,wi){
+    h+='<button type="button" class="bk-mw" data-mw="'+((wi+1)%7)+'">'+w+'</button>' });
+  for(i=0;i<lead;i++)h+='<span></span>';
+  for(i=1;i<=days;i++){
+    var k=y+"/"+bk2(m)+"/"+bk2(i), a=bkTeachersOn(k), b=bkTeachersOnPM(k), e=bkEveOn(k);
+    h+='<button type="button" class="bk-md" data-md="'+k+'"'+(k<today?" disabled":"")+'>'+i+
+      '<small>'+(isOff(k)?"休":(a===b?a:a+"/"+b)+(e?"夜":""))+'</small></button>';
+  }
+  h+='</div><div class="bk-mquick"><button type="button" data-mq="open">有開課的</button>'+
+    '<button type="button" data-mq="all">全部</button><button type="button" data-mq="none">全部取消</button></div>'+
+    '<div class="bk-mh">② 排幾位老師</div>';
+  [["am","上午 10:00-12:00",6,"休"],["pm","下午 13:30-15:30、16:00-18:00",6,"休"],["ev","晚上 "+EVE_SLOT,4,"不開"]].forEach(function(x){
+    h+='<div class="bk-mlab">'+x[1]+'</div><div class="bk-mopts"><button type="button" class="on" data-mk="'+x[0]+'" data-mv="">不改</button>';
+    for(n=0;n<=x[2];n++)h+='<button type="button" data-mk="'+x[0]+'" data-mv="'+n+'">'+(n===0?x[3]:n)+'</button>';
+    h+='</div>';
+  });
+  h+='<div class="bk-act"><button type="button" class="bk-cancel" onclick="bkClose()">取消</button>'+
+    '<button type="button" class="bk-mgo" id="bkMGo"></button></div>'+
+    '<div class="bk-mnote" style="margin-top:12px">套用後客人端名額馬上更新。之後哪天不一樣，回月曆點那天單獨改就好。'+
+    '協助人員、手動上限、已關閉的時段都不會動到。</div>';
+  bkSheet(h);
+  var box=document.getElementById("bkSheet"), go=document.getElementById("bkMGo"), busy=false;
+  box.scrollTop=0;
+  function q(sel,fn){ box.querySelectorAll(sel).forEach(fn) }
+  function chosen(){ return all.filter(function(k){ return picked[k] }) }
+  function paint(){
+    q("[data-md]",function(el){ el.classList.toggle("on",!!picked[el.dataset.md]); el.setAttribute("aria-pressed",!!picked[el.dataset.md]) });
+    q("[data-mk]",function(el){ var on=String(val[el.dataset.mk]==null?"":val[el.dataset.mk])===el.dataset.mv;
+      el.classList.toggle("on",on); el.setAttribute("aria-pressed",on) });
+    var c=chosen().length, any=val.am!=null||val.pm!=null||val.ev!=null;
+    go.disabled=busy||!c||!any;
+    go.textContent=busy?"儲存中…":!c?"還沒選日期":!any?"還沒選幾位老師":"套用到 "+c+" 天";
+  }
+  q("[data-md]",function(el){ el.onclick=function(){ picked[el.dataset.md]=!picked[el.dataset.md]; paint() } });
+  q("[data-mw]",function(el){ el.onclick=function(){
+    var ks=all.filter(function(k){ var p=k.split("/"); return new Date(+p[0],p[1]-1,+p[2]).getDay()===+el.dataset.mw });
+    var on=!ks.every(function(k){ return picked[k] });
+    ks.forEach(function(k){ picked[k]=on }); paint() } });
+  q("[data-mq]",function(el){ el.onclick=function(){
+    var t=el.dataset.mq; all.forEach(function(k){ picked[k]=t==="all"||(t==="open"&&!isOff(k)) }); paint() } });
+  q("[data-mk]",function(el){ el.onclick=function(){ val[el.dataset.mk]=el.dataset.mv===""?null:+el.dataset.mv; paint() } });
+  go.onclick=async function(){
+    if(busy)return;
+    busy=true; paint();
+    var ks=chosen(), v={am:val.am,pm:val.pm,ev:val.ev}, ok=false;
+    try{ ok=await bkSchedMonthSave(ks,v) }finally{ busy=false; if(go.isConnected)paint() }
+    if(!ok)return;
+    if(go.isConnected)bkClose();
+    bkSchedRender();
+    if(ks.indexOf(ds(bkDate))>=0&&document.getElementById("bkRoot"))bkRender();
+  };
+  paint();
+}
+/* 照雲端最新的班表算出每一天要存的值，回傳 {日期:值} */
+async function bkSchedMonthBuild(ks,v){
+  var r=await fetch(bkf("/schedule.json"));
+  if(!r.ok)throw new Error("HTTP "+r.status);
+  var j=await r.json()||{}, out={};
+  ks.forEach(function(k){
+    var nv=bkSchedNorm(j[k.replace(/\//g,"-")]);
+    if(nv!=null)bkSched[k]=nv;
+    else if(bkSchedSheet[k]!=null)bkSched[k]=bkSchedSheet[k];
+    else delete bkSched[k];
+    var c=bkSchedVal(k)||{};
+    out[k]=bkSchedPack(v.am==null?bkTeachersOn(k):v.am, v.pm==null?bkTeachersOnPM(k):v.pm, v.ev==null?bkEveOn(k):v.ev,
+      c.capAM,c.capPM,c.capEve,c.capPM2,c.capPrev,c);
+  });
+  return out;
+}
+async function bkSchedMonthSave(ks,v){
+  var plan;
+  try{ plan=await bkSchedMonthBuild(ks,v) }
+  catch(e){ alert("讀取最新班表失敗，這次沒有儲存，請檢查網路後再按一次。"); return false }
+  /* 名額變少、已約的人超過新名額的時段，先列出來 */
+  var over=[], read=true;
+  try{ await bkLoad(true) }catch(e){ read=false }
+  if(read)ks.forEach(function(k){
+    var had=k in bkSched, old=bkSched[k];
+    SLOTS.concat([EVE_SLOT]).forEach(function(sl){
+      var before=bkCapOfSlot(k,sl);
+      bkSched[k]=plan[k]; var s=bkSlotInfo(k,sl);
+      if(had)bkSched[k]=old; else delete bkSched[k];
+      if(s.cap<before&&s.used>s.cap)over.push(k.slice(5)+" "+sl+"　已約 "+s.used+" 位，改完只收 "+s.cap+" 位");
+    });
+  });
+  var t=function(n,z){ return n===0?z:n+" 位老師" }, msg="要套用到 "+ks.length+" 天嗎？\n";
+  if(v.am!=null)msg+="\n上午："+t(v.am,"休");
+  if(v.pm!=null)msg+="\n下午："+t(v.pm,"休");
+  if(v.ev!=null)msg+="\n晚上："+t(v.ev,"不開");
+  msg+="\n\n這幾天原本排的老師數會被換掉。";
+  if(!read)msg+="\n\n⚠️ 預約資料沒讀到，沒辦法幫你檢查有沒有時段會超載。";
+  if(over.length)msg+="\n\n⚠️ 這些時段會超載（已約的人不會被取消）：\n"+over.slice(0,8).join("\n")+
+    (over.length>8?"\n…還有 "+(over.length-8)+" 個時段":"");
+  if(!confirm(msg))return false;
+  /* 看確認視窗的時候別人可能又改了，寫之前再抓一次；整包一次送出，不會只存到一半 */
+  try{
+    plan=await bkSchedMonthBuild(ks,v);
+    var body={}; ks.forEach(function(k){ body[k.replace(/\//g,"-")]=plan[k] });
+    var r=await fetch(bkf("/schedule.json"),{method:"PATCH",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    if(!r.ok)throw new Error("HTTP "+r.status);
+  }catch(e){ alert("班表儲存失敗，請檢查網路後再按一次。"); return false }
+  ks.forEach(function(k){ bkSched[k]=plan[k] });
+  return true;
 }
 
 /* 點某一天，跳出 休／1～6 讓你選。上午下午分開設定（2026-08-17），
@@ -6724,6 +6848,25 @@ css.textContent=
 "#bkRoot .bk-sbtns{display:flex;gap:6px;margin-left:auto}#bkRoot .bk-sbtns>span{margin-left:0}"+
 ".bk-tag.bk-closedtag{background:#C9453B;color:#fff;font-weight:700}"+
 /* 班表設定月曆 */
+".bk-mbtn{display:block;width:100%;margin:0 0 16px;padding:13px;border:1px solid #c9a84c;border-radius:11px;background:#f7f0de;"+
+  "color:#6b5216;font-size:16px;font-weight:700;font-family:inherit;cursor:pointer}"+
+".bk-mh{font-size:16px;font-weight:700;color:#2b2926;margin:16px 0 4px}"+
+".bk-mnote{font-size:13.5px;color:#7a746a;line-height:1.6}"+
+".bk-mgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-top:8px}"+
+".bk-mgrid button,.bk-mquick button,.bk-mopts button{font-family:inherit;cursor:pointer;border:1px solid #e2ddd2;border-radius:9px;background:#fff;color:#2b2926;padding:0}"+
+".bk-mgrid .bk-mw{min-height:36px;background:#f3f0ea;font-size:14px;color:#6b665e}"+
+".bk-mgrid .bk-md{min-height:48px;font-size:16px;font-weight:600}"+
+".bk-md small{display:block;font-size:12px;font-weight:400;color:#7a746a}"+
+".bk-mgrid .bk-md:disabled{opacity:.35;cursor:default}"+
+".bk-mgrid .bk-md.on,.bk-mopts button.on{background:#c9a84c;border-color:#c9a84c;color:#2b2410;font-weight:700}"+
+".bk-md.on small{color:#4a3c14}"+
+".bk-mquick{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:9px}"+
+".bk-mquick button{min-height:42px;font-size:14px}"+
+".bk-mlab{font-size:14px;font-weight:600;color:#2b2926;margin:12px 0 6px}"+
+".bk-mopts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}"+
+".bk-mopts button{min-height:44px;font-size:16px}"+
+".bk-mgo{flex:2;padding:13px;border:0;border-radius:8px;background:#2b2926;color:#fff;font-size:16px;font-weight:700;font-family:inherit;cursor:pointer}"+
+".bk-mgo:disabled{background:#d0c9ba;color:#6b665e;cursor:default}"+
 ".bk-cbar{display:flex;align-items:center;gap:10px;margin-bottom:16px}"+
 ".bk-ctitle{flex:1;text-align:center;font-size:19px;font-weight:700;color:#2b2926}"+
 /* minmax(0,1fr) 不是 1fr：格子裡「20 位」這種文字有自己的最小寬度，
