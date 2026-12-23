@@ -582,7 +582,7 @@ function catDrawModal(){
     catCell('規格', catIn('cf-spec', r.spec, 'text', W, lockSpec), lockSpec ? '價格別列，規格不能改' : '尺寸或款式；只有一種就留空'),
     catCell('說明', '<textarea id="cf-desc" rows="2" style="' + sty + ';font-family:inherit">' + catEsc(r.desc) + '</textarea>', '', true));
   h += '<div class="csec">上課前要先告訴客人的事<span class="muted" style="font-weight:400;font-size:var(--fs-xs)">　會直接顯示在預約頁的課程卡片、和最後確認那一步；同一門課所有尺寸共用</span></div>' + catGrid(
-    catCell('超時費', '<textarea id="cf-over" rows="3" placeholder="例：超過製作時間，每 30 分鐘加收 ＿＿ 元" style="' + sty + ';font-family:inherit">' + catEsc(r.over || '') + '</textarea>', catOver ? '留空＝用共用的：「' + catEsc(catOver) + '」' : '留空＝不顯示。每門課都一樣的話，到「📝 預約頁文字與訂金」填一次就好'),
+    catCell('超時費', '<textarea id="cf-over" rows="3" placeholder="例：超過製作時間，每 30 分鐘加收 ＿＿ 元" style="' + sty + ';font-family:inherit">' + catEsc(r.over || catOver) + '</textarea>', catOver ? (r.over && r.over !== catOver ? '這門課自己的寫法。清空＝改回共用的：「' + catEsc(catOver) + '」' : '現在顯示的是每門課共用的；在這裡改，只會改這一門課') : '留空＝不顯示。每門課都一樣的話，到「📝 預約頁文字與訂金」填一次就好'),
     catCell('備註', '<textarea id="cf-note" rows="3" placeholder="例：作品要乾燥兩天，當天不能帶走" style="' + sty + ';font-family:inherit">' + catEsc(r.note || '') + '</textarea>', '留空＝不顯示。製作時間請填上面的「時長」'));
   h += '<div class="csec">價格</div>';
   var oldLine = !e._new ? '<div class="muted" style="font-size:var(--fs-xs);margin-bottom:6px">試算表原本的價格（舊價格，只當對照）：<b>' + (r.price ? 'NT$' + r.price.toLocaleString() : '—') + '</b>　預約頁現在還是收這個。</div>' : '';
@@ -712,7 +712,7 @@ function catFormGet(){
   return { cat: cat, name: catStr(g('cf-name')), spec: catStr(g('cf-spec')), desc: catStr(g('cf-desc')), dur: catStr(g('cf-dur')),
     pMember: num('cf-pm', 'pMember'), pFirst: num('cf-pf', 'pFirst'), pOrig: num('cf-po', 'pOrig'), early: num('cf-early', 'early'),
     earlyUntil: has('cf-until') ? catDay(g('cf-until')) : (o.earlyUntil || ''), pair: num('cf-pair', 'pair'), img: catStr(g('cf-img')),
-    on: !!(document.getElementById('cf-on') || {}).checked, over: has('cf-over') ? catStr(g('cf-over')) : (o.over || ''), note: has('cf-note') ? catStr(g('cf-note')) : (o.note || ''), sort: +o.sort || 99, minAge: parseInt(g('cf-age'), 10) || 0, up: has('cf-up') ? document.getElementById('cf-up').checked : o.up === true,
+    on: !!(document.getElementById('cf-on') || {}).checked, over: has('cf-over') ? catOverOwn(g('cf-over')) : (o.over || ''), note: has('cf-note') ? catStr(g('cf-note')) : (o.note || ''), sort: +o.sort || 99, minAge: parseInt(g('cf-age'), 10) || 0, up: has('cf-up') ? document.getElementById('cf-up').checked : o.up === true,
     multi: g('cf-multi') === 'Y', addon: has('cf-addon') ? catStr(g('cf-addon')) : (o.addon || ''), seats: catNum(g('cf-seats')), hourly: catNum(g('cf-hourly')) };
 }
 /* 用料掛在「課程名|規格」上。改名時把舊的用料複製到新名稱（舊的留著，不刪、不覆蓋新名稱已經有的）。
@@ -1195,14 +1195,20 @@ function catFeatDraw(){
   var box = document.getElementById('cf-feat'); if (!box || !catEdit) return;
   var r = catEdit.row, ps = catEdit.featP, hide = document.getElementById('cf-hide');
   if (hide) r.featAfter = hide.checked ? 'hide' : '';
+  catEdit.featBlank = !ps.length;
   box.innerHTML = '<div style="margin:-6px 0 14px;padding:10px 12px;border-radius:10px;background:#FFF4E0;font-size:var(--fs-sm)"><div style="font-size:var(--fs-md);margin-bottom:6px"><b>主打檔期</b><span class="muted" style="font-size:var(--fs-sm)">　檔期內放到「每月主打」、沒方案的人都收會員價；所有尺寸一起套用</span></div>' +
     ps.map(function(p, i){ return '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">從 ' + catDateIn('cf-ff' + i, p.from) + ' 到 ' + catDateIn('cf-fu' + i, p.until) +
       '<button type="button" class="btn btn-outline btn-sm" onclick="catFeatRow(' + i + ')">拿掉</button></div>' }).join('') +
-    (!ps.length ? '<div class="muted" style="margin-bottom:6px">' + ((r.cat || '') === CAT_FEATCAT ? '還沒設日期，現在會一直是主打。' : '沒有排主打，是常在課程。') + '</div>' : '') +
+    (!ps.length ? '<div class="muted" style="margin-bottom:6px">' + ((r.cat || '') === CAT_FEATCAT ? '還沒設日期，現在會一直是主打。' : '沒有排主打，是常在課程。要排就填日期：') + '</div>' +
+      '<div onchange="document.getElementById(\'cf-featafter\').style.display=\'\'" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">從 ' + catDateIn('cf-ff0', '') + ' 到 ' + catDateIn('cf-fu0', '') + '</div>' : '') +
     '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><span class="muted">加一段：</span>' + catFeatMonths().map(function(ym){ return '<button type="button" class="btn btn-outline btn-sm" onclick="catFeatRow(\'' + ym + '\')">' + catYmLb(ym) + '</button>' }).join('') + '</div>' +
-    (ps.length ? catFeatAfterHtml(r, 'cf-hide') : '') + '</div>';
+    '<div id="cf-featafter"' + (ps.length ? '' : ' style="display:none"') + '>' + catFeatAfterHtml(r, 'cf-hide') + '</div></div>';
 }
+/* 超時費欄位會先帶出共用的那句；沒改就照樣存空白，之後改共用的才會跟著變 */
+function catOverOwn(raw){ var v = catStr(raw); return v === catStr(catOver) ? '' : v }
 function catFeatPull(){
+  /* 還沒排檔期時畫面上那排空白日期：有填才算一段，沒填不能存（存了會變成一直是主打） */
+  if (catEdit.featBlank) catEdit.featP = ['cf-ff0', 'cf-fu0'].some(function(k){ return catDay((document.getElementById(k) || {}).value) }) ? [{ from: '', until: '' }] : [];
   catEdit.featP.forEach(function(p, i){ var a = document.getElementById('cf-ff' + i), b = document.getElementById('cf-fu' + i); if (a) p.from = catDay(a.value); if (b) p.until = catDay(b.value) });
 }
 function catFeatRow(x){
@@ -1216,7 +1222,7 @@ function catFeatRead(){
   catFeatPull();
   var ps = catEdit.featP, o = catEdit.orig || {}, hide = document.getElementById('cf-hide');
   if (ps.some(function(p){ return p.from && p.until && p.from > p.until })) { alert('主打檔期的開始日比結束日還晚，請再看一下。'); return false }
-  var after = hide ? (hide.checked ? 'hide' : '') : (ps.length ? (o.featAfter || '') : '');
+  var after = !ps.length ? '' : hide ? (hide.checked ? 'hide' : '') : (o.featAfter || '');
   if (JSON.stringify(ps) === JSON.stringify(catFeatRaw(o)) && after === (o.featAfter || '')) return null;
   return catFeatPatch(ps, after);
 }
