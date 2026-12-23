@@ -733,7 +733,7 @@ function catDrawModal(){
   ['cf-po', 'cf-pm', 'cf-pf', 'cf-early', 'cf-until', 'cf-pair'].forEach(function(id){ var x = document.getElementById(id); if (x) { x.oninput = catPreview; x.onchange = catPreview } });
   catPreview();
   e.featP = catFeatRaw(r); catFeatDraw();
-  catAddonEdit = null; catSzDraw(); catStoreDraw(); catAddonDraw();
+  catAddonEdit = null; catDelAsk = ''; catSzDraw(); catStoreDraw(); catAddonDraw();
   /* 換到另一個尺寸／課程時捲回最上面，不然停在原位、畫面又很像，會以為按了沒反應；同一筆重畫就留在原地 */
   var md = document.getElementById('cat-modal'); md.style.display = 'block';
   if (catDrawnId !== e.id) { catDrawnId = e.id; md.scrollTop = 0 }
@@ -935,7 +935,7 @@ async function catSave(){
   } finally { catBusy = false; if (btn) btn.disabled = false }
 }
 /* id 有給＝在尺寸清單上直接刪另一個尺寸：刪完視窗留著、正在填的東西不動 */
-async function catDelete(whole, id){
+async function catDelete(whole, id, sure){
   var e = catEdit; if (!e || e._new || catBusy) return;
   var o = catRows.find(function(r){ return r.id === (id || e.id) }); if (!o) return;   /* 要拿清單裡那一筆，e.orig 是影本，用它刪完畫面上還會留著 */
   if (id && !catRows.some(function(r){ return r.name === o.name && r.id !== id })) { alert('這是最後一個尺寸。新加的請先儲存；整門課都不要的話，按最下面的「刪除這門課」。'); return }
@@ -948,7 +948,7 @@ async function catDelete(whole, id){
     '・預約頁不會再出現' + (ads.length ? '\n・' + ads.length + ' 個加購項目也會一起刪掉' : '') +
     (recN ? '\n・課程用料資料會保留（不會被刪），只是對不到課程了' : '') +
     '\n・已經存在的舊預約不受影響\n・會留下刪除紀錄\n\n如果只是暫時不開，建議改成「下架」就好。';
-  if (!confirm(msg)) return;
+  if (!sure && !confirm(msg)) return;
   catBusy = true;
   try {
     for (var i = 0; i < rows.length; i++) {
@@ -1454,9 +1454,11 @@ function szKey(r){ return [+r.pOrig || +r.price || 0, +r.pMember || 0, +r.pFirst
 function sizeGroups(rows){
   var by = {}, l = [], n = function(g, k){ return k === 'pOrig' ? +g.r.pOrig || +g.r.price || 0 : +g.r[k] || 0 };
   rows.forEach(function(r){ var k = szKey(r); if (!by[k]) l.push(by[k] = { r: r, rows: [], name: '' }); by[k].rows.push(r) });
-  l.sort(function(a, b){ return n(a, 'pOrig') - n(b, 'pOrig') || n(a, 'pMember') - n(b, 'pMember') || n(a, 'pFirst') - n(b, 'pFirst') });
-  var nm = rows.every(function(r){ return szIs(r.spec) && !(+r.hourly > 0) }) && SZ_NM[l.length];
-  if (nm) l.forEach(function(g, i){ g.name = nm[i] });
+  /* 整組都下架的排最後，也不算進小／中／大（客人看不到它） */
+  var off = function(g){ return g.rows.every(function(r){ return r.on === false }) ? 1 : 0 }, live = l.filter(function(g){ return !off(g) }); if (!live.length) live = l;
+  l.sort(function(a, b){ return off(a) - off(b) || n(a, 'pOrig') - n(b, 'pOrig') || n(a, 'pMember') - n(b, 'pMember') || n(a, 'pFirst') - n(b, 'pFirst') });
+  var nm = live.every(function(g){ return g.rows.every(function(r){ return szIs(r.spec) && !(+r.hourly > 0) }) }) && SZ_NM[live.length];
+  if (nm) l.filter(function(g){ return live.indexOf(g) >= 0 }).forEach(function(g, i){ g.name = nm[i] });
   return l;
 }
 function catSizeRows(name){ return catRows.filter(function(x){ return x.name === name && !catIsTier(x) }) }
@@ -1491,7 +1493,7 @@ function catSzFlat(){ var l = []; catEdit.sz.forEach(function(g, a){ catSzItems(
 function catSzLive(){
   catSzRead();
   var all = catSzFlat(), nm = {}; sizeGroups(all).forEach(function(g){ g.rows.forEach(function(r){ nm[r._g] = g.name }) });
-  catEdit.sz.forEach(function(g, a){ var x = document.getElementById('sz-nm-' + a); if (x) x.textContent = nm[a] || (catEdit.sz.length > 1 ? '價錢 ' + (a + 1) : '價錢') });
+  catEdit.sz.forEach(function(g, a){ var x = document.getElementById('sz-nm-' + a); if (x) x.textContent = g.items.every(function(i){ return !i.on }) ? '下架中・客人看不到' : nm[a] || (catEdit.sz.length > 1 ? '價錢 ' + (a + 1) : '價錢') });
   var on = document.getElementById('cf-on'); if (on) on.checked = all.some(function(x){ return x.on });
   catSzMatLive(); catStoreDraw(); catAdSync();
   var pv = document.getElementById('sz-pv'); if (!pv) return;
@@ -1519,7 +1521,7 @@ function catSzDraw(){
         '<div class="cih" style="margin-top:8px;font-size:var(--fs-sm)"><label style="cursor:pointer"><input type="checkbox" id="' + id + '-on" style="width:17px;height:17px;vertical-align:-3px"' + (it.on ? ' checked' : '') + '> 上架</label><span style="flex:1"></span>' + (row ? '' : '<span class="muted">新的</span>') +
         (Z.length > 1 ? '<select onchange="catSzMove(' + a + ',' + b + ',this.value)" style="padding:5px 6px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);width:86px"><option value="">換張卡</option>' + Z.map(function(z, i){ return i === a ? '' : '<option value="' + i + '">' + (z.p.pOrig ? '原價 ' + z.p.pOrig.toLocaleString() : '第 ' + (i + 1) + ' 張') + ' 那張</option>' }).join('') + '</select>' : '') +
         (many ? '<button type="button" class="btn btn-del btn-sm" onclick="catSzDel(' + a + ',' + b + ')">刪除</button>' : '') + '</div>' +
-        (row ? catMatHtml(row) : '<div id="' + id + '-mat"></div>') + '</div>';
+        (row && catDelAsk === row.id ? catSzDelHtml(row) : '') + (row ? catMatHtml(row) : '<div id="' + id + '-mat"></div>') + '</div>';
     });
     h += '<button type="button" class="btn btn-outline btn-sm" onclick="catSzAdd(' + a + ')">＋ 同價再加一種尺寸</button></div></div>';
   });
@@ -1600,8 +1602,17 @@ function catSpecPick(a, b, v){
   if (v === '__own__') document.getElementById('sz-' + a + '-' + b + '-spec').focus();
 }
 function catSzMove(a, b, to){ if (to === '') return; catSzRead(); var Z = catEdit.sz, it = Z[a].items.splice(b, 1)[0]; Z[+to].items.push(it); catEdit.sz = Z.filter(function(g){ return g.items.length }); catSzDraw() }
+/* 刪除在卡片上直接確認，不跳視窗：瀏覽器連續跳幾次之後會把視窗擋掉，按了就像沒反應（2026-12-23 大熊：不能個別刪除？） */
+var catDelAsk = '';
+function catSzDelHtml(row){
+  var one = !catRows.some(function(r){ return r.name === row.name && r.id !== row.id && !catIsTier(r) }), sp = row.spec || '這個尺寸';
+  var ad = (catAddons || []).filter(function(x){ var l = catAdSpecs(x); return x.course === row.name && l && l.every(function(v){ return v === row.spec }) }).map(function(x){ return x.name });
+  return '<div class="cdel" style="margin-top:8px;padding:10px 12px;border:1px solid var(--red);border-radius:8px;background:#FFF5F3;font-size:var(--fs-sm);line-height:1.6">' +
+    (one ? '這是最後一個已經存好的尺寸，不能刪。新加的請先儲存；整門課都不要的話，按最下面的「刪除這門課」。' : '<b>確定刪除「' + catEsc(sp) + '」？</b><br>刪了就救不回來，舊預約不受影響。' + (ad.length ? '<br>只有這個尺寸能選的加購也會一起刪：' + ad.map(catEsc).join('、') : '')) +
+    '<div class="cask" style="margin-top:8px">' + (one ? '' : '<button type="button" class="btn btn-del btn-sm" onclick="catDelAsk=\'\';catDelete(false,\'' + row.id + '\',true)">確定刪除</button>') + '<button type="button" class="btn btn-outline btn-sm" onclick="catDelAsk=\'\';catMatRedraw()">' + (one ? '知道了' : '不要刪') + '</button></div></div>';
+}
 function catSzDel(a, b){
-  catSzRead(); var it = catEdit.sz[a].items[b]; if (it.id) { catDelete(false, it.id); return }
+  catSzRead(); var it = catEdit.sz[a].items[b]; if (it.id) { catDelAsk = it.id; catSzDraw(); return }
   catEdit.sz[a].items.splice(b, 1); catEdit.sz = catEdit.sz.filter(function(g){ return g.items.length }); catSzDraw();
 }
 function catSzAll(on){ if (!catEdit || !catEdit.sz) return; catSzRead(); catEdit.sz.forEach(function(g){ g.items.forEach(function(it){ it.on = on }) }); catSzDraw() }
