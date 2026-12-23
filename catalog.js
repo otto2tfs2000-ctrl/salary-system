@@ -926,7 +926,7 @@ async function catSave(){
       }
       if (mates.length) await catLog('sharedAll', { id: e.id, name: v.name }, null, Object.assign({ count: mates.length }, shared));
     }
-    await catSzWrite(todo, row);
+    await catSzWrite(todo, row); catSzCopyMat(row.name);
     catSortRows(); catCloseModal(); renderCatalog(); catToast(catSavedMsg());
     /* 新課程、或剛加了尺寸：留在這頁接著設用料 */
     if (e._new || todo.some(function(t){ return !t.id })) { catOpen(e.id); var ab = document.getElementById('cf-sz') || document.getElementById('cf-addons'); if (ab) ab.closest('.cstep').scrollIntoView() }
@@ -1505,7 +1505,7 @@ function catSzDraw(){
   var box = document.getElementById('cf-sz'); if (!box || !catEdit || !catEdit.sz) return;
   catEdit.sz.forEach(function(g){ g.items = catSzItems(g) });
   var Z = catEdit.sz, many = catSzFlat().length > 1;
-  var h = '<div class="muted" style="font-size:var(--fs-sm);line-height:1.7;margin-bottom:10px">一張卡是一個價錢，<b>同價的尺寸放在同一張卡</b>（可以一次打好幾個，用、分開）。改完按最下面的「儲存」一次存好。</div>';
+  var h = '<div class="muted" style="font-size:var(--fs-sm);line-height:1.7;margin-bottom:10px">一張卡是一個價錢，<b>同價的尺寸放在同一張卡</b>（可以一次打好幾個，用、分開）。改完按最下面的「儲存」一次存好。</div>' + catSzCopyHtml();
   Z.forEach(function(g, a){
     var pin = function(k, lb, tip){ return catCell(lb, catIn('sz-' + a + '-' + k, g.p[k] || '', 'number', '100%'), tip) };
     h += '<div class="szg"><div class="szh"><b id="sz-nm-' + a + '"></b></div><div style="padding:12px">' +
@@ -1534,6 +1534,50 @@ function catSzAdd(a){
   if (a < 0) { a = Z.length; Z.push({ p: { pOrig: 0, pMember: 0, pFirst: 0, early: 0, earlyUntil: '', pair: 0 }, items: [] }) }
   Z[a].items = catSzItems(Z[a]); Z[a].items.push({ id: '', spec: '', dur: (Z[a].items[0] || f[f.length - 1] || {}).dur || '', on: true }); catSzDraw();
   var x = document.getElementById(Z[a].items.length > 1 ? 'sz-' + a + '-' + (Z[a].items.length - 1) + '-spec' : 'sz-' + a + '-pOrig'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus() }
+}
+/* 從別門課帶大小、尺寸、價格、時間過來（2026-12-23 大熊：兩門課一樣，重設很累）。只進草稿，按「儲存」才算 */
+function catSzCopySrc(){
+  var o = catEdit.orig, by = {}, l = []; if (+o.hourly > 0) return l;
+  catRows.forEach(function(r){ if (r.name === o.name || r.on === false || !r.spec || !(+r.pOrig > 0) || +r.hourly > 0 || catIsTier(r) || catIsLegacy(r)) return; if (!by[r.name]) l.push(by[r.name] = { name: r.name, cat: r.cat, rows: [] }); by[r.name].rows.push(r) });
+  return l.filter(function(c){ return c.cat === o.cat }).concat(l.filter(function(c){ return c.cat !== o.cat }));
+}
+function catSzCopyHtml(){
+  var l = catSzCopySrc(), N = catEdit.szNote; if (!l.length) return '';
+  return '<div style="margin-bottom:12px"><select id="sz-copy" onchange="catSzCopy(this.value)" style="width:100%;max-width:420px;padding:8px;border:1px solid var(--gold);border-radius:6px;font-size:var(--fs-sm);background:#fff"><option value="">📋 跟別門課一樣？選一門，整套帶過來</option>' + l.map(function(c){ return '<option value="' + catEsc(c.name) + '">' + catEsc(c.name) + '（' + c.rows.length + ' 種尺寸）</option>' }).join('') + '</select>' +
+    (N ? '<div class="citem" style="background:#FFFBF0;border-color:#E8C874;font-size:var(--fs-sm);line-height:1.7;margin-top:8px"><b>已帶入「' + catEsc(N.name) + '」，還沒儲存</b>' + N.txt.map(function(t){ return '<br>' + catEsc(t) }).join('') +
+      '<div class="cask" style="margin-top:8px;justify-content:space-between"><label style="cursor:pointer"><input type="checkbox"' + (N.mat ? ' checked' : '') + ' onchange="catEdit.szNote.mat=this.checked" style="width:17px;height:17px;vertical-align:-3px"> 核銷要扣的材料也一起帶（已經設好的不動）</label><button type="button" class="btn btn-outline btn-sm" onclick="catSzUndo()">復原</button></div></div>' : '') + '</div>';
+}
+function catSzCore(v){ v = catStr(v).toLowerCase().replace(/[×*]/g, 'x').replace(/\s/g, ''); return (v.match(/\d+x\d+|a[2-6](?!\d)|\d+f/) || [v])[0] }
+function catSzCopy(name){
+  var src = catSzCopySrc().find(function(c){ return c.name === name }); if (!src) return;
+  catSzRead(); var prev = JSON.stringify(catEdit.sz), mine = [], n = function(l, f){ return l.filter(f).length };
+  catEdit.sz.forEach(function(g){ catSzItems(g).forEach(function(it){ if (it.id || it.spec) mine.push({ it: it, p: g.p }) }) });
+  var left = mine.slice(), same = [], add = [], take = function(r){
+    var c = catSzCore(r.spec), hit = left.find(function(m){ return catStr(m.it.spec).toLowerCase() === catStr(r.spec).toLowerCase() });
+    /* 名稱寫法不同但尺寸一樣（40x40cm方形／40x40cm畫布），兩邊都只有一個才算同一個 */
+    if (!hit && n(mine, function(m){ return catSzCore(m.it.spec) === c }) === 1 && n(src.rows, function(x){ return catSzCore(x.spec) === c }) === 1) hit = left.find(function(m){ return catSzCore(m.it.spec) === c });
+    if (!hit && mine.length === 1) hit = left.find(function(m){ return !m.it.spec });   /* 原本只有一種、沒寫尺寸的 */
+    if (hit) left.splice(left.indexOf(hit), 1);
+    return hit && hit.it;
+  };
+  var Z = sizeGroups(src.rows).map(function(g){
+    var p = { earlyUntil: g.r.earlyUntil || '' }; CAT_UP_P.forEach(function(k){ p[k[0]] = +g.r[k[0]] || 0 });
+    return { p: p, items: g.rows.map(function(r){
+      var it = take(r), had = it && it.spec, o = Object.assign({}, it || { id: '' }, { spec: had || r.spec, dur: r.dur || (it && it.dur) || '', on: true, from: catKey(r), fromSpec: had || r.spec });
+      (had ? same : add).push(o.spec); return o }) } });
+  left.forEach(function(m){ var k = szKey(m.p), g = Z.find(function(z){ return szKey(z.p) === k }); if (!g) Z.push(g = { p: m.p, items: [] }); g.items.push(m.it) });
+  catEdit.sz = Z;
+  catEdit.szNote = { name: name, prev: prev, mat: true, txt: [add.length ? '新加：' + add.join('、') : '', same.length ? '原本就有，價格和時間改成一樣：' + same.join('、') : '', left.length ? '「' + name + '」沒有的，先留著：' + left.map(function(m){ return m.it.spec || '（沒寫尺寸）' }).join('、') : ''].filter(Boolean) };
+  catSzDraw();
+}
+function catSzUndo(){ if (!catEdit.szNote) return; catEdit.sz = JSON.parse(catEdit.szNote.prev); catEdit.szNote = null; catSzDraw() }
+/* 儲存時：帶過來的尺寸，還沒設用料的照來源那門課 */
+function catSzCopyMat(name){
+  if (!catEdit || !catEdit.szNote || !catEdit.szNote.mat || typeof rcSetItems !== 'function') return;
+  catEdit.sz.forEach(function(g){ g.items.forEach(function(it){
+    var k = name + '|' + it.spec, src = it.from && it.spec === it.fromSpec && S.recipes && S.recipes[it.from]; if (!src || !(src.items || []).length || ((S.recipes[k] || {}).items || []).length) return;
+    var c = JSON.parse(JSON.stringify(src)), its = c.items; S.recipes[k] = Object.assign(c, { items: [] }); rcSetItems(k, its);
+  }) });
 }
 function catSzMove(a, b, to){ if (to === '') return; catSzRead(); var Z = catEdit.sz, it = Z[a].items.splice(b, 1)[0]; Z[+to].items.push(it); catEdit.sz = Z.filter(function(g){ return g.items.length }); catSzDraw() }
 function catSzDel(a, b){
