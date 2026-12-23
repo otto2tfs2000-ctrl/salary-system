@@ -2698,6 +2698,11 @@ function bkHomeTag(phone,here){
   return '<span class="bk-tag" style="background:'+(x.store==="guotu"?"#FCE4EC;color:#AD1457;border:1.5px solid #E91E63":"#E3F2FD;color:#1565C0;border:1.5px solid #1E88E5")+';font-weight:700" title="這位是'+(x.store==="guotu"?"國圖":"旗艦")+'店的會員">'+BK_HOME[x.store]+'</span>';
 }
 window.bkHomeTag=function(phone,here){ return bkIndexReady?bkHomeTag(phone,here):"" };
+/* 國圖卡片點姓名看點數（2026-12-23）：會員資料兩店共用，直接開旗艦那個視窗；電話先對回會員的主鍵電話 */
+window.bkHomeBalance=async function(phone,name){
+  var p=""; try{ p=await bkFindPhone(phone) }catch(e){ alert("現在讀不到會員資料，請等一下再試。"); return }
+  return bkShowBalance(p||phone,name);
+};
 window.bkHomeLoad=function(){ return bkLoadIndex().catch(function(){}) };
 async function bkLoadIndex(){
   if(bkIndexReady&&Date.now()-bkIndexAt<BK_INDEX_TTL)return;

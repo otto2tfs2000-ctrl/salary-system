@@ -80,7 +80,7 @@ function pplText(b){
 function card(b){
   var online = b.by === '線上預約', two = b.slot2 != null;
   return '<div class="bk-card' + (b.deposit && !/不用|免/.test(b.deposit) ? ' dep' : '') + '">' +
-    '<div class="bk-who"><b class="bk-nm">' + esc(b.name || '—') + '</b>' +
+    '<div class="bk-who"><b class="bk-nm" onclick="gtBal(\'' + esc(b.id) + '\')" title="點一下看目前餘額">' + esc(b.name || '—') + '</b>' +
       (b.childName ? '<span class="bk-childname">・小朋友 ' + esc(b.childName) + '</span>' : '') + ' ' + pplText(b) +
       (window.bkHomeTag && b.phone ? window.bkHomeTag(b.phone, 'guotu') : '') +
       (online ? '<span class="bk-tag ai">線上預約</span>' : '<span class="bk-tag s">現場登記</span>') +
@@ -262,6 +262,7 @@ window.gtManual = function(id){
   };
 };
 window.gtClose = close;
+window.gtBal = function(id){ var b = day && day.list && day.list[id]; if (b && window.bkHomeBalance) window.bkHomeBalance(b.phone, b.name) };
 
 window.gtStore = function(v){
   store = v;
