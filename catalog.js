@@ -351,6 +351,24 @@ async function catStoreSame(){
 }
 /* 時間只填數字的，顯示時補「小時」（預約頁同一條） */
 function catDurTxt(d){ d = catStr(d); return /^[\d.\s~～-]+$/.test(d) && d ? d + ' 小時' : d }
+/* 時間用選的（2026-12-23 大熊）：常用的＋其他課用過的，短到長；都沒有就選「自己填」 */
+var CAT_DURS = ['1小時', '1-1.5小時', '1.5小時', '1.5-2小時', '2小時', '2-2.5小時', '2-3小時', '2.5小時', '2.5-3小時', '3小時', '3-4小時', '4小時'];
+function catDurSel(id, v){
+  v = catStr(v); var N = function(d){ return catDurTxt(d).replace(/\s/g, '').replace(/[~～]/g, '-') }, seen = {}, l = [];
+  [v].concat(CAT_DURS, (catRows || []).map(function(r){ return catStr(r.dur) })).forEach(function(d){ if (d && !seen[N(d)]) { seen[N(d)] = 1; l.push(d) } });
+  var K = function(d){ var a = N(d).match(/\d+(\.\d+)?/g) || [99], h = +a[0], m = N(d).match(/時(\d+)分/); if (m) return [h + m[1] / 60, h + m[1] / 60]; if (!/時/.test(N(d)) && /分/.test(N(d))) h = h / 60; return [h, +(a[1] || h)] };
+  l.sort(function(a, b){ var x = K(a), y = K(b); return x[0] - y[0] || x[1] - y[1] });
+  return '<select id="' + id + '" data-v="' + catEsc(v) + '" onchange="catDurPick(this)" style="width:100%;box-sizing:border-box;padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);background:#fff"><option value="">選時間…</option>' +
+    l.map(function(d){ return '<option value="' + catEsc(d) + '"' + (d === v ? ' selected' : '') + '>' + catEsc(N(d)) + '</option>' }).join('') + '<option value="__own__">自己填…</option></select>';
+}
+function catDurPick(el){
+  if (el.value === '__own__') {
+    var t = catStr(prompt('要做多久？（例：2.5-4小時）', el.dataset.v || ''));
+    if (t && !Array.prototype.some.call(el.options, function(o){ return o.value === t })) el.add(new Option(catDurTxt(t), t), el.options.length - 1);
+    el.value = t || el.dataset.v;
+  }
+  el.dataset.v = el.value;
+}
 function catListHtml(){
   var cats = [];
   catRows.forEach(function(r){ if (cats.indexOf(r.cat) < 0) cats.push(r.cat) });
@@ -633,7 +651,7 @@ function catDrawModal(){
       cats.map(function(c){ return '<option value="' + catEsc(c) + '"' + (c === r.cat ? ' selected' : '') + '>' + catEsc(c || '（沒分類）') + '</option>' }).join('') +
       '<option value="__new__">＋ 新增分類…</option></select>' +
       '<input id="cf-cat" type="text" placeholder="輸入新的分類名稱" style="display:none;margin-top:6px;' + sty + '">', '要新開分類，選最下面'),
-    szOn ? '' : catCell('時間', catIn('cf-dur', r.dur, 'text', W, false, '例：2-2.5小時')),
+    szOn ? '' : catCell('時間', catDurSel('cf-dur', r.dur)),
     catCell('課程名稱', catIn('cf-name', r.name, 'text', W), !e._new ? '同一門課的所有規格會一起改名' : ''),
     szOn ? '' : catCell('尺寸／規格', catIn('cf-spec', r.spec, 'text', W, lockSpec, '例：3F、A5、30x30cm'), lockSpec ? '價格別列，規格不能改' : '有好幾種的，先填最小的那個；只有一種可以留空'),
     catCell('說明', '<textarea id="cf-desc" rows="2" style="' + sty + ';font-family:inherit">' + catEsc(r.desc) + '</textarea>', '', true));
@@ -1462,7 +1480,7 @@ function catSzDraw(){
       '<div style="font-size:var(--fs-sm);font-weight:600;margin-bottom:6px">這個價錢可以選的尺寸</div>';
     g.items.forEach(function(it, b){
       var id = 'sz-' + a + '-' + b, row = it.id && catRows.find(function(x){ return x.id === it.id });
-      h += '<div class="citem" data-sz="' + (it.id || '') + '"><div class="szr">' + catIn(id + '-spec', it.spec, 'text', '100%', false, many || !it.id ? '例：4F 畫布' : '只有一種可以留空') + catIn(id + '-dur', it.dur, 'text', '100%', false, '時間，例：2-2.5') + '</div>' +
+      h += '<div class="citem" data-sz="' + (it.id || '') + '"><div class="szr">' + catIn(id + '-spec', it.spec, 'text', '100%', false, many || !it.id ? '例：4F 畫布' : '只有一種可以留空') + catDurSel(id + '-dur', it.dur) + '</div>' +
         '<div class="cih" style="margin-top:8px;font-size:var(--fs-sm)"><label style="cursor:pointer"><input type="checkbox" id="' + id + '-on" style="width:17px;height:17px;vertical-align:-3px"' + (it.on ? ' checked' : '') + '> 上架</label><span style="flex:1"></span>' + (row ? '' : '<span class="muted">新的</span>') +
         (Z.length > 1 ? '<select onchange="catSzMove(' + a + ',' + b + ',this.value)" style="padding:5px 6px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);width:86px"><option value="">換張卡</option>' + Z.map(function(z, i){ return i === a ? '' : '<option value="' + i + '">' + (z.p.pOrig ? '原價 ' + z.p.pOrig.toLocaleString() : '第 ' + (i + 1) + ' 張') + ' 那張</option>' }).join('') + '</select>' : '') +
         (many ? '<button type="button" class="btn btn-del btn-sm" onclick="catSzDel(' + a + ',' + b + ')">刪除</button>' : '') + '</div>' +
