@@ -201,10 +201,18 @@ function catRecipeCount(r){
     return x && x.items ? x.items.length : 0;
   } catch (e) { return 0 }
 }
-function catGoRecipe(id){
+function catGoRecipe(id, modal){
   var r = catRows.find(function(x){ return x.id === id }); if (!r) return;
+  var bx = document.getElementById('cat-tblbox');
+  rcBackNext = { id: id, name: r.name, modal: !!modal, box: bx ? bx.scrollTop : 0 };
   if (typeof rcFilter !== 'undefined') rcFilter = r.name;
-  switchTab('recipe');
+  switchTab('recipe'); window.scrollTo(0, 0);
+}
+/* 從用料那頁按「← 上一頁」回來：表格捲回原本的位置；從編輯視窗過去的，把那門課再打開 */
+function catAfterRecipe(b){
+  if (!catRows) return;
+  var bx = document.getElementById('cat-tblbox'); if (bx) bx.scrollTop = b.box;
+  if (b.modal) catOpen(b.id);
 }
 
 /* ── 畫面 ── */
@@ -1414,7 +1422,7 @@ function catUpOpen(id){
   var b = catUpBase(x); catUpEdit = Object.assign(JSON.parse(JSON.stringify(x)), { diff: b ? Math.max(0, (+x.pOrig || 0) - (+b.pOrig || 0)) : 0 });
   catUpDraw(); var f = document.getElementById('cf-ups'); if (f) f.scrollIntoView({ block: 'center' });
 }
-function catUpRecipe(id){ catCloseModal(); catGoRecipe(id) }
+function catUpRecipe(id){ catCloseModal(); catGoRecipe(id, true) }
 async function catUpWrite(row, before, act){
   if (before) {
     var cur = await catFb('GET', '/courseCatalog/rows/' + row.id + '/updatedAt');

@@ -7,6 +7,14 @@
 
 var RC_STORE = 'flagship';
 var rcCourses = null, rcFilter = '', rcOpen = null;
+/* 從課程管理跳過來的（2026-12-23）：記住是哪門課，按「← 上一頁」才回得去；從左邊選單點進來，不留著上次跳過來時帶的搜尋字 */
+var rcBack = null, rcBackNext = null;
+function rcEnter(){
+  if (typeof tabGoingBack !== 'undefined' && tabGoingBack) return;   /* 按上一頁回到這裡：維持離開時的樣子 */
+  if (!rcBackNext && rcBack && rcFilter === rcBack.name) rcFilter = '';
+  rcBack = rcBackNext; rcBackNext = null;
+}
+function rcShowAll(){ rcFilter = ''; renderRecipe() }
 
 function rcKey(c){ return c.name + (c.spec ? '|' + c.spec : ''); }
 function rcData(){
@@ -180,8 +188,9 @@ async function renderRecipe(){
   else if (noCost) h += '<div class="muted" style="margin-top:10px;font-size:13.5px">有 ' + noCost + ' 項材料還沒填單位成本，算出來的成本會偏低。</div>';
   h += '</div>';
 
-  h += '<div class="row" style="margin-bottom:10px"><input id="rc-search" placeholder="搜尋課程名稱" value="' +
-       String(rcFilter).replace(/"/g, '&quot;') + '" style="flex:1"></div>';
+  h += '<div class="row" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="rc-search" placeholder="搜尋課程名稱" value="' +
+       String(rcFilter).replace(/"/g, '&quot;') + '" style="flex:1 1 200px;font-size:16px;padding:9px 12px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box">' +
+       (rcFilter ? '<button type="button" class="btn btn-outline" onclick="rcShowAll()">顯示全部課程</button>' : '') + '</div>';
 
   h += '<table><thead><tr><th>課程</th><th style="width:70px">售價</th><th style="width:70px">成本</th>' +
        '<th style="width:70px">毛利</th><th style="width:70px">毛利率</th><th style="width:120px">材料</th></tr></thead><tbody>';
@@ -206,7 +215,16 @@ async function renderRecipe(){
   el.innerHTML = h;
 
   var sb = document.getElementById('rc-search');
-  if (sb) sb.oninput = function(){ rcFilter = this.value.trim(); renderRecipe(); };
+  /* 重畫會換掉輸入框：畫完把游標放回去；注音選字中先不重畫，不然字會打不完 */
+  if (sb) {
+    var go = function(){
+      if (sb.value.trim() === rcFilter) return;
+      rcFilter = sb.value.trim(); renderRecipe();
+      var n = document.getElementById('rc-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length) }
+    };
+    sb.oninput = function(e){ if (!e.isComposing) go() };
+    sb.addEventListener('compositionend', go);
+  }
 }
 
 function rcEdit(encKey){

@@ -818,13 +818,56 @@ function switchTab(tab) {
   doSwitchTab(tab);
 }
 
+/* ══ 每個分頁最上面的「← 上一頁」（2026-12-23 大熊）══
+   記下走過的分頁和捲到哪，按了照原路退回去。剛打開後台、還沒換過頁的時候沒有上一頁，不顯示。 */
+let tabHist = [], tabNow = { tab: 'today', side: '' }, tabGoingBack = false;
+function tabSide(tab) { return tab === 'events' && window.evMode ? evMode() : ''; }   /* 活動公告分「左邊選單」和「小活動」兩面，要記是哪一面 */
+function tabTrack(tab) {
+  let setTop = false;
+  const next = { tab, side: tabSide(tab) };
+  if (!tabGoingBack && (tab !== tabNow.tab || next.side !== tabNow.side)) {
+    tabHist.push(Object.assign({}, tabNow, { y: window.pageYOffset || 0 }));
+    if (tabHist.length > 50) tabHist.shift();
+    setTop = true;
+  }
+  tabNow = next;
+  return setTop;
+}
+function tabName(k) {
+  const f = typeof FUN_ITEMS !== 'undefined' && FUN_ITEMS.find(x => x.tab === k);
+  const n = window.mnName ? mnName(k) : k;
+  return (n && n !== k ? n : f ? f.nm : '').replace(/^[^\u4e00-\u9fffA-Za-z0-9]+|[^\u4e00-\u9fffA-Za-z0-9）)]+$/g, '');
+}
+function tabBackDraw() {
+  const el = document.getElementById('tab-back'); if (!el) return;
+  const p = tabHist[tabHist.length - 1];
+  el.style.display = p ? '' : 'none';
+  if (p) { const n = tabName(p.tab); el.firstElementChild.textContent = '← 上一頁' + (n ? '（' + n + '）' : ''); }
+}
+function tabBackReset() { tabHist = []; tabBackDraw(); }
+function tabBack() {
+  const p = tabHist.pop(); if (!p) return tabBackDraw();
+  const rc = tabNow.tab === 'recipe' && p.tab === 'catalog' ? rcBack : null;
+  if (p.side && window.evGo) evGo(p.side === 'live' ? 'live' : 'park');
+  tabGoingBack = true;
+  try { doSwitchTab(p.tab); } finally { tabGoingBack = false; }
+  if (rc && window.catAfterRecipe) catAfterRecipe(rc);
+  /* 有些頁要等資料回來才夠長，晚一點再捲一次；這段時間自己動過畫面就不搶 */
+  window.scrollTo(0, p.y);
+  let moved = false; const stop = () => { moved = true; };
+  ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(e => window.addEventListener(e, stop, { once: true, passive: true }));
+  [150, 600].forEach(t => setTimeout(() => { if (!moved && tabNow.tab === p.tab) window.scrollTo(0, p.y); }, t));
+}
+
 function doSwitchTab(tab) {
+  const fresh = tabTrack(tab); tabBackDraw();
   /* 用 data-tab 對應，之後再加分頁也不會錯位 */
   document.querySelectorAll('.tab').forEach(el => {
     el.classList.toggle('active', el.dataset.tab === tab || (el.dataset.sub || '').split(' ').indexOf(tab) >= 0);
   });
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   document.getElementById('tab-' + tab).classList.add('active');
+  if (fresh) window.scrollTo(0, 0);   /* 換到別頁從最上面開始，不然停在上一頁捲到的位置，「← 上一頁」會看不到 */
   updateMonthNav(tab);
   if (tab==='today' && window.bkRender) bkRender();
   if (tab==='sched' && window.bkSchedRender) bkSchedRender();
@@ -847,7 +890,7 @@ function doSwitchTab(tab) {
   if (tab==='dinner' && window.renderDinner) renderDinner();
   if (tab==='shop' && window.renderShop) renderShop();
   if (tab==='catalog' && window.renderCatalog) renderCatalog();
-  if (tab==='recipe') { rcCourses = null; renderRecipe(); }   /* 每次點開都重新讀課程，課程管理剛新增的課才會出現 */
+  if (tab==='recipe') { rcCourses = null; rcEnter(); renderRecipe(); }   /* 每次點開都重新讀課程，課程管理剛新增的課才會出現 */
   if (tab==='daily') renderDaily();
   if (tab==='monthly') renderMonthly();
   if (tab==='finance' && window.renderFinance) renderFinance();

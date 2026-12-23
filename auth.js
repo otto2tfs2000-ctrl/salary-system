@@ -266,7 +266,7 @@ function authApplyTabs(){
   /* 目前這頁不在權限內就跳到第一個看得到的 */
   var cur = document.querySelector(".page.active");
   var curKey = cur ? String(cur.id).replace("tab-", "") : "";
-  if (first && allowed.indexOf(curKey) < 0 && window.switchTab) switchTab(first);
+  if (first && allowed.indexOf(curKey) < 0 && window.switchTab) { switchTab(first); if (window.tabBackReset) tabBackReset(); }   /* 沒權限的那頁不能當「上一頁」 */
   if (window.mnApply) mnApply();
 }
 
