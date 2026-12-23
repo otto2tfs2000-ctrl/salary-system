@@ -348,7 +348,13 @@ function bkCatEntries(j){
   return out;
 }
 async function bkLoadCourses(){
-  if(bkCourses)return;
+  if(bkCourses&&!window.bkCatDirty)return;
+  if(bkCourses){   /* 剛在課程管理改過（catalog.js 會標記）：重抓一次，不用重新整理就看得到新尺寸 */
+    var c2=await bkCatalogFetch(true);
+    if(c2){ bkCatLive=true; bkCatToday=c2.today||""; bkCourses=bkCatEntries(c2) }
+    if(Date.now()-window.bkCatDirty>90000)window.bkCatDirty=0;
+    return;
+  }
   try{
     var cat=await bkCatalogFetch();
     if(cat){ bkCatLive=true; bkCatToday=cat.today||""; bkCourses=bkCatEntries(cat); return }
@@ -395,7 +401,7 @@ async function bkLoadCourses(){
    規格留空＝不分尺寸都出現；填了＝只在選到那個規格時才出現（例如雙層流動依尺寸不同價）。 */
 var bkAddons = null; // 課程名稱 -> [{name,price,sort,spec}]
 async function bkLoadAddons(){
-  if(bkAddons)return;
+  if(bkAddons&&!window.bkCatDirty)return;
   try{
     var cat=await bkCatalogFetch();
     if(cat){
@@ -441,9 +447,10 @@ var BK_HOUR_MIN=2, BK_HOUR_MAX=4;
    用 optgroup 分組，分類的順序照試算表由上而下，不另外排序——
    你在試算表怎麼排，下拉就怎麼出現，改順序不用動程式。
    順便把價格帶進選項，選之前就看得到，不用選完再確認。 */
-function bkCourseOptions(sel){
+function bkCourseOptions(sel,store){
   var order=[], byCat={};
   bkCourses.forEach(function(c,i){
+    if(!bkInStore(c,store)&&String(sel)!==String(i))return;   /* 這間店沒開的尺寸不列（已經選到的留著） */
     var k=c.cat||"未分類";
     if(!byCat[k]){ byCat[k]=[]; order.push(k) }
     byCat[k].push({c:c,i:i});
@@ -1394,6 +1401,11 @@ window.bkGt={
     root.querySelectorAll(".bk-nm").forEach(function(el){ el.onclick=function(){
       var b=bkAnyBk(el.dataset.bid); if(b)bkShowBalance(bkResolvedPhone(b),b.customer.name,b) } });
   },
+  /* 國圖登記、核銷的課程欄位：跟旗艦同一套 */
+  items:async function(o){
+    await Promise.all([bkLoadCourses(), bkLoadAddons(), bkLoadMembers()]);
+    if(o.text&&!(o.tmpl&&o.tmpl.items&&o.tmpl.items.length))o.tmpl={items:bkTextItems(o.text,o.people())};
+    return bkItemsUI(o) },
   dep:bkDepState, way:bkWayName, ways:PAYWAYS, amt:DEPOSIT_AMT
 };
 function bkMarkSheet(id){
@@ -4707,21 +4719,13 @@ async function bkCheckout(id){
   function ckItemsQty(){
     return ckItems.reduce(function(s,r){ return s+(r.ci===""&&!r.lostName?0:(+r.qty||0)) },0);
   }
-  /* 同一門課、同價的其他尺寸（2026-12-23）：客人當場想換，點一下就換，用料跟著換；價格不同的照舊從下拉選 */
-  function ckSizes(r){
-    var c=r.ci===""?null:bkCourses[+r.ci]; if(!c||!c.spec||+c.hourly>0||!c._row||c._row.tier)return [];
-    var pk=function(x){ return JSON.stringify([+x.price||0,+x.pair||0,x.tiers?[x.tiers.orig,x.tiers.member,x.tiers.first]:0]) };
-    var up=function(x){ return !!(x._row&&x._row.up) };
-    return bkCourses.map(function(x,i){ return {x:x,i:i} }).filter(function(o){
-      return o.x.name===c.name&&o.x.spec&&!(o.x._row&&o.x._row.tier)&&(o.x===c||!up(o.x)&&!up(c)&&pk(o.x)===pk(c)) });
-  }
   function ckDrawItems(){
     var box=document.getElementById("ckItems"); if(!box)return;
     box.innerHTML=ckItems.map(function(r,i){
       var c=r.ci===""?null:bkCourses[+r.ci];
       var opts='<option value="">（不指定）</option>'+
         (r.lostName?'<option value="" selected>'+esc(r.lostName)+'（原資料，課表裡沒有）</option>':'')+
-        bkCourseOptions(r.ci);
+        bkCourseOptions(r.ci,"flagship");
       return '<div class="bk-irow">'+
         '<select data-cr="'+i+'" data-cf="ci">'+opts+'</select>'+
         '<input data-cr="'+i+'" data-cf="qty" inputmode="numeric" value="'+(r.qty||0)+'" placeholder="位">'+
@@ -4730,9 +4734,8 @@ async function bkCheckout(id){
         '</div>'+
         (c?'<div class="bk-left bk-iinfo">單價 $'+(+c.price||0).toLocaleString()+
             (+c.pair>0&&!(+c.hourly>0)?"・兩人 $"+(+c.pair).toLocaleString():"")+
-            (c.dur?"　時長 "+esc(c.dur):"")+'</div>':'')+
-        (function(){ var l=ckSizes(r); return l.length<2?'':'<div class="bk-left" style="margin:2px 0 4px">尺寸（同價，可以直接換）</div><div class="bk-ways" style="margin-bottom:10px">'+
-          l.map(function(o){ return '<div class="bk-way'+(String(o.i)===String(r.ci)?" on":"")+'" data-csz="'+i+'" data-ci="'+o.i+'">'+esc(o.x.spec)+'</div>' }).join("")+'</div>' })();
+            (c.dur?"　時長 "+esc(bkDurTxt(c.dur)):"")+'</div>':'')+
+        bkSizeHtml(r.ci,"flagship","csz",i);
     }).join("");
     box.querySelectorAll("[data-csz]").forEach(function(el){ el.onclick=function(){
       ckItems[+el.dataset.csz].ci=el.dataset.ci; ckItemsDirty=true; ckDrawItems(); drawMats(); calc() } });
@@ -5464,7 +5467,386 @@ function bkSlotUsedOn(dateStr,slot){
 }
 
 /* ══ 手動登記（代客人預約）══ */
+/* ══ 品項表單（兩店共用，2026-12-23 大熊：旗艦有的國圖要一模一樣）══
+   選課程、件數、價別、同價尺寸、加大、加購都在這裡，旗艦手動登記和國圖的登記／核銷呼叫同一份，改一次兩邊都改。
+   o：store 哪一店（只列那店有開的尺寸）、tmpl 帶入的預約、keepAmt／total 沿用原本金額、repeat 約下次（照現價重算）、
+      box／sum／add 三個元素 id、people()／phone()／date()／who() 讀表單、onSum(合計) 金額變動時通知。 */
+function bkItemsUI(o){
+  var tmpl=o.tmpl;
+  var mItems=[], mItemsDirty=false;
+  if(tmpl&&tmpl.items&&tmpl.items.length){
+    tmpl.items.forEach(function(it){
+      var ci=-1;
+      bkCourses.forEach(function(c,i){
+        if(ci<0&&c.name===it.name&&String(c.spec||"")===String(it.spec||""))ci=i });
+      var qty=+it.qty||1, price=+it.price||0;
+      mItems.push({ ci: ci>=0?String(ci):"", qty:qty, amt:bkPairTotal(price,+it.pair||0,qty),
+                    hours:+it.hours||0,
+                    qtyManual:true, amtManual:false,
+                    lostName: ci<0 ? (it.name||"") : "",
+                    addons:(it.addons||[]).map(function(a){var o={name:a.name,price:+a.price||0}; if(+a.qty>1){o.qty=+a.qty;o.unit=+a.unit||0} if(a.perHour)o.perHour=1; return o}) });
+    });
+  }
+  if(!mItems.length) mItems.push({ ci:"", qty:0, amt:0, qtyManual:false, amtManual:false, lostName:"", addons:[] });
+  /* 編輯既有預約時，金額以原本存的為準，不要被單價重算蓋掉。
+     「約下次」則相反：故意不鎖，讓 mDraw 用目前的課程單價重算，
+     不要沿用上一次可能已經過期的報價。 */
+  if(o.keepAmt) mItems.forEach(function(r){ r.amtManual=true });
+  if(o.keepAmt&&mItems.length===1) mItems[0].amt=o.total||mItems[0].amt;
+  /* 約下次：品項套用上一筆選的課程，但金額用「現在」的單價重算，
+     不要照抄上次存的舊金額（課程可能後來調過價）。mRowPrice／
+     mAddonsTotal 是下面才宣告的 function，函式宣告會整段 hoist，
+     這裡先呼叫沒問題。 */
+  if(o.repeat) mItems.forEach(function(r){
+    if(r.ci!=="")r.amt=mRowCourse(r)+mAddonsTotal(r);
+  });
+
+  function mPplNow(){
+    return o.people();
+  }
+  /* 這位客人預設用哪個價（課程管理開著才有用）：有方案／點數堂數的會員 → 會員價；
+     2026-10-25 起分兩類看：這一列是繪畫還是多媒材，之前上過同一類 → 原價，沒上過 → 初次體驗價；
+     有會員檔案但系統裡沒有來店紀錄（7/30 以前的老客人）、還沒填電話 → 原價。每一列可以手動改。跟客人端 index.html 的 catStatus 同一條規則。 */
+  function mAutoKind(r){
+    var ph0=o.phone(), ph=bkNorm(ph0), who=o.who?o.who():null;
+    if(!who&&bkMembers&&ph)who=bkMembers.filter(function(m){ return bkNorm(m.phone)===ph })[0]||null;
+    if(who&&(+who.points>0||+who.sessions>0||+who.tkt>0))return "member";
+    if(!ph&&!who)return "orig";                       /* 還沒填電話，先照原價，行政再改 */
+    var pb={id:"",date:(o.date()||"").replace(/-/g,"/")||new Date(Date.now()+288e5).toISOString().slice(0,10).replace(/-/g,"/"),customer:{phone:ph0},memberPhone:""};
+    var pv=[]; try{ pv=bkPastVisits(pb) }catch(e){}
+    if(who&&!pv.length)return "orig";                 /* 有會員檔案、但查不到上過什麼 */
+    var c=r&&r.ci!==""?bkCourses[+r.ci]:null;
+    if(!c)return pv.length?"orig":"first";
+    var g=bkItemGrp(c);
+    return pv.some(function(v){ return (v.items||[]).some(function(i){ return bkItemGrp(i)===g }) })?"orig":"first";
+  }
+  var BK_KIND_NM={orig:"原價",member:"會員價",first:"初次體驗價"};
+  function mKindOf(r){ return (r.kind&&r.kind!=="auto")?r.kind:mAutoKind(r) }
+  function mRowPrice(r){
+    if(r.ci==="")return 0;
+    var c=bkCourses[+r.ci]; if(!c)return 0;
+    /* 計時課的單價＝每小時 × 時數 */
+    if(+c.hourly>0)return (+c.hourly)*(+r.hours||BK_HOUR_MIN);
+    if(c.tiers)return +c.tiers[mKindOf(r)]||+c.price||0;
+    return +c.price||0;
+  }
+  /* 認到會員／改了電話或日期以後，沒手動改過金額的列照新的價別重算 */
+  function mReprice(){
+    if(!bkCatLive||typeof mItems==="undefined"||!mItems)return;
+    var any=false;
+    mItems.forEach(function(r){
+      if(r.ci!==""&&!r.amtManual&&(!r.kind||r.kind==="auto")){ r.amt=mRowCourse(r)+mAddonsTotal(r); any=true }
+    });
+    if(any)mDraw();
+  }
+  /* 這一列的課程費（不含加購）：有兩人價就每兩件算一次兩人價 */
+  function mRowCourse(r){
+    var c=r.ci===""?null:bkCourses[+r.ci];
+    var pair=(c&&!(+c.hourly>0))?(+c.pair||0):0;
+    var unit=mRowPrice(r);
+    if(c&&c.tiers&&pair>=2*unit)pair=0;              /* 兩人價沒有比兩個單人價便宜就不套（跟客人端一樣） */
+    return bkPairTotal(unit,pair,+r.qty||0);
+  }
+  /* 加購是一組客人加一次（不管幾位），不隨件數倍增，跟客人端算法一致 */
+  /* 加購每一項存「這一項的總額」price（客人端、核銷加總都靠它）；有單價 unit 的（課程管理的加購）照
+     單價 ×［每小時的乘小時數］× 數量 重算，改了小時數或數量會跟著變 */
+  /* auto：急件照作品算，沒手動改過數量就跟著這一列的件數走 */
+  function mAddonRecalc(r){
+    (r.addons||[]).forEach(function(a){
+      if(a&&a.auto)a.qty=Math.max(1,Math.min(a.max||1,+r.qty||1));
+      if(a&&a.unit>0){
+        var c=r.ci===""?null:bkCourses[+r.ci], hrs=(c&&+c.hourly>0)?(+r.hours||BK_HOUR_MIN):1;
+        a.price=(+a.unit)*(a.perHour?hrs:1)*(+a.qty||1);
+      }
+    });
+  }
+  function mAddonsTotal(r){
+    mAddonRecalc(r);
+    return (r.addons||[]).reduce(function(s,a){return s+(+a.price||0)},0);
+  }
+  function mRecalc(){
+    var t=0; mItems.forEach(function(r){ t+=+r.amt||0 });
+    if(o.onSum)o.onSum(t);   /* 旗艦：換課程，「會排到哪區」跟著變 */
+    var sum=document.getElementById(o.sum); if(!sum)return;
+    var q=0, chosen=0;
+    mItems.forEach(function(r){ q+=+r.qty||0; if(r.ci!=="")chosen++ });
+    var ppl=mPplNow();
+    if(!chosen&&mItems.length===1){ sum.innerHTML="不指定課程時，直接在右邊的金額欄手動填。"; return }
+    /* 這個數字是「件數」不是「人數」。一個人畫一整天做三件作品
+       就該填 3，用料也是照件數扣的。所以只有「件數比人數少」才
+       值得提醒——那通常是漏填；件數多於人數是正常的。 */
+    var h="品項合計 <b>"+q+"</b> 件・<b>$"+t.toLocaleString()+"</b>";
+    if(mItems.length>1||q!==ppl){
+      if(q<ppl)
+        h+='　<span class="bk-full">現場有 '+ppl+' 位，但只填了 '+q+' 件，'+
+           '少的那 '+(ppl-q)+' 位不會扣到用料</span>';
+      else if(q>ppl)
+        h+='　<span class="bk-cap">'+ppl+' 位做 '+q+' 件（用料扣 '+q+' 份）</span>';
+      else
+        h+='　<span class="bk-ok">'+ppl+' 位各一件</span>';
+    }
+    sum.innerHTML=h;
+  }
+  /* ══ 加購升級（2026-12-23）══ 跟客人預約頁同一套：加大尺寸／加內容／急件，放同一個框。
+     加大款（課程管理勾「這是加大款」）在資料裡是獨立規格，按了就把這一列換成那個規格，再按一次換回標準款。
+     加購價格一組客人算一次；可選數量的照數量算；急件預設跟著件數走。 */
+  function mUpFam(c){
+    if(!c)return null;
+    var ups=[],base=-1;
+    bkCourses.forEach(function(x,i){ if(x.name!==c.name||x.cat!==c.cat||!bkInStore(x,o.store))return;
+      if(x._row&&x._row.up)ups.push(i); else if(base<0)base=i });
+    return ups.length&&base>=0?{ups:ups,base:base}:null;
+  }
+  function mPriceAs(r,ci){ return mRowPrice(Object.assign({},r,{ci:String(ci)})) }
+  function mUpgradeHtml(r,i,c){
+    if(!c)return "";
+    var fam=mUpFam(c), ads=bkAddonsFor(c), btn='style="font-size:12.5px;padding:7px 11px"';
+    if(!fam&&!ads.length)return "";
+    var sec=[["size","⬆ 加大尺寸"],["extra","➕ 加內容"],["rush","⚡ 急件"]].map(function(k){
+      var h="";
+      if(k[0]==="size"&&fam)h+=fam.ups.map(function(u){
+        var d=mPriceAs(r,u)-mPriceAs(r,fam.base);
+        return '<button type="button" class="bk-way'+(+r.ci===u?' on':'')+'" data-up-i="'+i+'" data-up-ci="'+u+'" '+btn+'>加大到 '+
+          esc(bkCourses[u].spec)+'　'+(d>0?'+$'+d.toLocaleString()+'／件':'$'+mPriceAs(r,u).toLocaleString())+'</button>' }).join("");
+      h+=ads.map(function(a,ai){
+        if((a.kind||"extra")!==k[0])return "";
+        var cur=(r.addons||[]).filter(function(x){return x.name===a.name})[0], on=!!cur, mx=a.maxQty||1;
+        return '<button type="button" class="bk-way'+(on?' on':'')+'" title="'+esc(a.desc||"")+'" data-addon-i="'+i+'" data-addon-ai="'+ai+'" '+btn+'>'+
+          esc(a.name)+'　+$'+a.price.toLocaleString()+(a.unit==="hour"?'／小時':'')+(mx>1?(k[0]==="rush"?'／件':'／個'):'')+'</button>'+
+          (on&&mx>1
+            ? '<span style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px">數量'+
+              '<button type="button" class="bk-way" data-aq-i="'+i+'" data-aq-ai="'+ai+'" data-d="-1" style="padding:3px 9px">−</button><b'+(cur.auto?' data-aqn="'+i+'"':'')+'>'+(+cur.qty||1)+'</b>'+
+              '<button type="button" class="bk-way" data-aq-i="'+i+'" data-aq-ai="'+ai+'" data-d="1" style="padding:3px 9px">＋</button>'+
+              (k[0]==="rush"?'件':'<span class="bk-cap">最多 '+mx+'</span>')+'</span>'
+            : '');
+      }).join("");
+      return h?'<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:7px"><span style="flex:0 0 76px;font-size:12.5px">'+k[1]+'</span>'+h+'</div>':"";
+    }).join("");
+    return '<div class="bk-left bk-iinfo" style="margin-top:6px;padding:9px 11px;border:1px solid #E8C874;border-radius:9px;background:#FFFBF0"><b>加購升級</b>（客人有要才按，再按一次取消）'+sec+'</div>';
+  }
+  /* 已經勾的加購：新尺寸也有的留著（換成新尺寸的價），沒有的拿掉 */
+  function mKeepAddons(r){
+    var nl=bkAddonsFor(bkCourses[+r.ci]);
+    r.addons=(r.addons||[]).filter(function(x){
+      var a=nl.filter(function(y){return y.name===x.name})[0]; if(!a)return false;
+      x.unit=a.price; x.perHour=a.unit==="hour"?1:0; return true });
+  }
+  function mDraw(){
+    var box=document.getElementById(o.box); if(!box)return;
+    /* 只有一列而且沒手動改過人數時，人數跟著大人＋小孩走 */
+    if(mItems.length===1&&!mItems[0].qtyManual){
+      mItems[0].qty=mPplNow()||1;
+      if(mItems[0].ci!==""&&!mItems[0].amtManual)
+        mItems[0].amt=mRowCourse(mItems[0])+mAddonsTotal(mItems[0]);
+    }
+    box.innerHTML=mItems.map(function(r,i){
+      var c=r.ci===""?null:bkCourses[+r.ci];
+      var opts='<option value="">（不指定，手動填金額）</option>'+
+        (r.lostName?'<option value="" selected>'+esc(r.lostName)+'（原資料，清單裡沒有）</option>':'')+
+        bkCourseOptions(r.ci,o.store);
+      return '<div class="bk-irow">'+
+        '<select data-ir="'+i+'" data-f="ci">'+opts+'</select>'+
+        '<input data-ir="'+i+'" data-f="qty" inputmode="numeric" value="'+(r.qty||0)+'" placeholder="件">'+
+        '<input data-ir="'+i+'" data-f="amt" inputmode="numeric" value="'+(r.amt||"")+'" placeholder="小計">'+
+        (mItems.length>1?'<button type="button" class="bk-idel" data-del="'+i+'">✕</button>':'<span class="bk-ipad"></span>')+
+        '</div>'+
+        /* 計時課才出現時數欄。金額＝每小時 × 時數 × 件數 */
+        (c&&+c.hourly>0
+          ? '<div class="bk-left bk-iinfo">上幾小時：'+
+            '<input data-ir="'+i+'" data-f="hours" inputmode="numeric" style="width:64px;margin:0 6px" '+
+            'value="'+(+r.hours||BK_HOUR_MIN)+'">小時　每小時 $'+(+c.hourly).toLocaleString()+
+            '　佔 '+(+c.seats||1)+' 個位子</div>'
+          : "")+
+        (c&&c.tiers&&!c.early&&(c.tiers.member!==c.tiers.orig||c.tiers.first!==c.tiers.orig)
+          ? '<div class="bk-left bk-iinfo">價別：<select data-ir="'+i+'" data-f="kind" style="margin:0 6px">'+
+            '<option value="auto"'+((!r.kind||r.kind==="auto")?" selected":"")+'>自動（目前判斷：'+BK_KIND_NM[mAutoKind(r)]+'）</option>'+
+            ["orig","member","first"].map(function(k){ return '<option value="'+k+'"'+(r.kind===k?" selected":"")+'>'+BK_KIND_NM[k]+' $'+(+c.tiers[k]).toLocaleString()+'</option>' }).join("")+
+            '</select></div>':'')+
+        (c?'<div class="bk-left bk-iinfo">單價 $'+mRowPrice(r).toLocaleString()+
+            (+c.pair>0&&!(+c.hourly>0)?"・兩人 $"+(+c.pair).toLocaleString():"")+
+            (c.dur?"　時長 "+esc(bkDurTxt(c.dur)):"")+
+            (+c.seats>0&&!(+c.hourly>0)?"　佔 "+(+c.seats)+" 個位子":"")+'</div>':'')+
+        bkSizeHtml(r.ci,o.store,"iz",i)+
+        mUpgradeHtml(r,i,c);
+    }).join("");
+
+    box.querySelectorAll("select[data-f=ci]").forEach(function(el){
+      el.onchange=function(){
+        var r=mItems[+el.dataset.ir];
+        r.ci=el.value; r.lostName=""; r.amtManual=false; mItemsDirty=true;
+        r.addons=[]; /* 換課程，舊課程的加購清單對不上了 */
+        if(!r.qty) r.qty=mItems.length===1?(mPplNow()||1):1;
+        r.amt=mRowCourse(r)+mAddonsTotal(r);
+        mDraw();
+      };
+    });
+    /* 換同價的尺寸：金額不動，加購照名稱對到新尺寸 */
+    box.querySelectorAll("[data-iz]").forEach(function(el){
+      el.onclick=function(){
+        var r=mItems[+el.dataset.iz]; r.ci=el.dataset.ci; r.lostName=""; mItemsDirty=true; mKeepAddons(r);
+        if(!r.amtManual)r.amt=mRowCourse(r)+mAddonsTotal(r);
+        mDraw();
+      };
+    });
+    box.querySelectorAll("[data-up-i]").forEach(function(el){
+      el.onclick=function(){
+        var r=mItems[+el.dataset.upI], u=+el.dataset.upCi, fam=mUpFam(bkCourses[+r.ci]); if(!fam)return;
+        r.ci=String(+r.ci===u?fam.base:u); r.lostName=""; r.amtManual=false; mItemsDirty=true;
+        mKeepAddons(r);
+        r.amt=mRowCourse(r)+mAddonsTotal(r);
+        mDraw();
+      };
+    });
+    box.querySelectorAll("select[data-f=kind]").forEach(function(el){
+      el.onchange=function(){
+        var r=mItems[+el.dataset.ir];
+        r.kind=el.value; r.amtManual=false; mItemsDirty=true;
+        r.amt=mRowCourse(r)+mAddonsTotal(r);
+        mDraw();
+      };
+    });
+    box.querySelectorAll("[data-aq-i]").forEach(function(el){
+      el.onclick=function(){
+        var r=mItems[+el.dataset.aqI], c=bkCourses[+r.ci], a=bkAddonsFor(c)[+el.dataset.aqAi];
+        var cur=(r.addons||[]).filter(function(x){return x.name===a.name})[0]; if(!cur)return;
+        cur.auto=0; if(!(cur.unit>0))cur.unit=a.price;   /* 存檔時只有 1 個的不會留單價，要補回來才算得對 */
+        cur.qty=Math.max(1,Math.min(a.maxQty||1,(+cur.qty||1)+(+el.dataset.d)));
+        mItemsDirty=true;
+        if(!r.amtManual)r.amt=mRowCourse(r)+mAddonsTotal(r);
+        mDraw();
+      };
+    });
+    box.querySelectorAll("input[data-f=hours]").forEach(function(el){
+      el.oninput=function(){
+        var r=mItems[+el.dataset.ir];
+        r.hours=Math.max(BK_HOUR_MIN,Math.min(BK_HOUR_MAX,+el.value||BK_HOUR_MIN));
+        if(!r.amtManual)r.amt=mRowCourse(r)+mAddonsTotal(r);
+        mItemsDirty=true; mRecalc();
+        var ae=box.querySelector('input[data-f=amt][data-ir="'+el.dataset.ir+'"]');
+        if(ae&&!r.amtManual)ae.value=r.amt||"";
+      };
+      el.onblur=function(){ mDraw() };
+    });
+    box.querySelectorAll("input[data-f=qty]").forEach(function(el){
+      el.oninput=function(){
+        var r=mItems[+el.dataset.ir];
+        r.qty=+el.value||0; r.qtyManual=true; mItemsDirty=true;
+        if(r.ci!==""&&!r.amtManual){
+          r.amt=mRowCourse(r)+mAddonsTotal(r);
+          var ae=box.querySelector('input[data-f=amt][data-ir="'+el.dataset.ir+'"]');
+          if(ae)ae.value=r.amt||"";
+        }
+        mAddonRecalc(r);
+        var an=box.querySelector('[data-aqn="'+el.dataset.ir+'"]'), au=(r.addons||[]).filter(function(x){return x.auto})[0];
+        if(an&&au)an.textContent=au.qty;
+        mRecalc();
+      };
+    });
+    box.querySelectorAll("input[data-f=amt]").forEach(function(el){
+      el.oninput=function(){
+        var r=mItems[+el.dataset.ir];
+        r.amt=+el.value||0; r.amtManual=true; mItemsDirty=true; mRecalc();
+      };
+    });
+    box.querySelectorAll("[data-addon-i]").forEach(function(el){
+      el.onclick=function(){
+        var r=mItems[+el.dataset.addonI];
+        var c=bkCourses[+r.ci];
+        var a=bkAddonsFor(c)[+el.dataset.addonAi];
+        r.addons=r.addons||[];
+        var idx=r.addons.findIndex(function(x){return x.name===a.name});
+        if(idx>=0)r.addons.splice(idx,1);
+        else r.addons.push(a.unit==="hour"||(a.maxQty||1)>1?{name:a.name,price:a.price,qty:1,unit:a.price,perHour:a.unit==="hour"?1:0,auto:a.kind==="rush"?1:0,max:a.maxQty||1}:{name:a.name,price:a.price});
+        mItemsDirty=true;
+        if(!r.amtManual)r.amt=mRowCourse(r)+mAddonsTotal(r);
+        mDraw();
+      };
+    });
+    box.querySelectorAll("[data-del]").forEach(function(el){
+      el.onclick=function(){
+        mItems.splice(+el.dataset.del,1); mItemsDirty=true;
+        if(!mItems.length)mItems.push({ci:"",qty:mPplNow()||1,amt:0,qtyManual:false,amtManual:false,lostName:"",addons:[]});
+        mDraw();
+      };
+    });
+    mRecalc();
+  }
+  document.getElementById(o.add).onclick=function(){
+    mItemsDirty=true;
+    /* 加第二列時，第一列的人數就得定下來，不然它還會跟著總人數跑 */
+    if(mItems.length===1) mItems[0].qtyManual=true;
+    mItems.push({ci:"",qty:1,amt:0,qtyManual:true,amtManual:false,lostName:"",addons:[]});
+    mDraw();
+  };
+  function mItemsOut(){
+    var out=[];
+    mItems.forEach(function(r){
+      if(r.ci==="")return;
+      var c=bkCourses[+r.ci]; if(!c)return;
+      var row={name:c.name,spec:c.spec,qty:+r.qty||1,price:mRowPrice(r)};
+      if(c.tiers){ var kd=mKindOf(r); if(kd!=="orig"&&!c.early){ row.tier=kd; row.origPrice=+c.tiers.orig||0 } if(c.early){ row.early=1; row.origPrice=+c.origPrice||0 } }
+      if(+c.pair>0&&!(+c.hourly>0))row.pair=+c.pair;
+      if(+c.hourly>0)row.hours=+r.hours||BK_HOUR_MIN;
+      if(+c.seats>0)row.seats=+c.seats;
+      mAddonRecalc(r);
+      if(r.addons&&r.addons.length)row.addons=r.addons.map(function(a){
+        var o={name:a.name,price:+a.price||0}; if(+a.qty>1){ o.qty=+a.qty; o.unit=+a.unit||0 } if(a.perHour)o.perHour=1; return o });
+      out.push(row);
+    });
+    /* 沒動過品項就別把原本的資料洗掉（「約下次」也一樣，套用來源那筆） */
+    if(!out.length&&tmpl&&!mItemsDirty)return tmpl.items||[];
+    return out;
+  }
+  /* 國圖舊的預約只有一段文字和總額，差額補在第一列，合計才會等於原本的金額 */
+  if(o.fit&&o.keepAmt){
+    var had=0; mItems.forEach(function(r){ had+=+r.amt||0 });
+    mItems[0].amt=(+mItems[0].amt||0)+(o.total||0)-had;
+  }
+  function mText(){
+    return mItems.map(function(r){
+      var c=r.ci===""?null:bkCourses[+r.ci]; if(!c)return r.lostName||"";
+      var ad=(r.addons||[]).map(function(a){ return a.name+(+a.qty>1?"×"+a.qty:"") });
+      return c.name+(c.spec?"（"+c.spec+"）":"")+"×"+(+r.qty||1)+(ad.length?"＋"+ad.join("＋"):"") }).filter(Boolean).join("、");
+  }
+  return { items:mItems, text:mText, draw:mDraw, out:mItemsOut, reprice:mReprice, dirty:function(){ return mItemsDirty } };
+}
+/* 這個尺寸這間店有沒有開；讀舊試算表時沒有店別，一律當有 */
+function bkInStore(c,k){ var v=(c&&c._row&&c._row.store)||(c&&c._row?"flagship":"both"); return !k||v==="both"||v===k }
+/* 同一門課、同價的其他尺寸：點一下就換，用料跟著換；價格不同的照舊從下拉選 */
+function bkSizes(ci,k){
+  var c=ci===""||ci==null?null:bkCourses[+ci]; if(!c||!c.spec||+c.hourly>0||!c._row||c._row.tier)return [];
+  var pk=function(x){ return JSON.stringify([+x.price||0,+x.pair||0,x.tiers?[x.tiers.orig,x.tiers.member,x.tiers.first]:0]) };
+  var up=function(x){ return !!(x._row&&x._row.up) };
+  return bkCourses.map(function(x,i){ return {x:x,i:i} }).filter(function(o){
+    return o.x.name===c.name&&o.x.spec&&!(o.x._row&&o.x._row.tier)&&(o.x===c||bkInStore(o.x,k)&&!up(o.x)&&!up(c)&&pk(o.x)===pk(c)) });
+}
+/* 尺寸按鈕，時間不一樣的一起標出來 */
+function bkSizeHtml(ci,k,attr,i){
+  var l=bkSizes(ci,k); if(l.length<2)return '';
+  var diff=l.some(function(o){ return o.x.dur!==l[0].x.dur });
+  return '<div class="bk-left" style="margin:2px 0 4px">尺寸（同價，可以直接換）</div><div class="bk-ways" style="margin-bottom:10px">'+
+    l.map(function(o){ return '<div class="bk-way'+(String(o.i)===String(ci)?" on":"")+'" data-'+attr+'="'+i+'" data-ci="'+o.i+'">'+esc(o.x.spec)+
+      (diff&&o.x.dur?'<div style="font-size:12px;font-weight:400;opacity:.8">'+esc(bkDurTxt(o.x.dur))+'</div>':'')+'</div>' }).join("")+'</div>';
+}
+/* 國圖以前只存「課名（尺寸）×2＋加購」這段文字，拆回品項；認不得的原樣留著 */
+function bkTextItems(t,ppl){
+  var out=[];
+  String(t).split("、").forEach(function(s){
+    s=s.trim(); if(!s)return;
+    var m=s.match(/^(.*?)(?:\s*[×x]\s*(\d+))?\s*(?:＋(.*))?$/), nm=(m?m[1]:s).trim();
+    var c=bkCourses.filter(function(x){ return x.label===nm })[0]||
+      bkCourses.filter(function(x){ return x.name===nm&&(!x.spec||(x._row&&x._row.tier==="base")) })[0]||
+      bkCourses.filter(function(x){ return x.name===nm })[0];
+    var last=out[out.length-1], ad=function(c0,l){ return bkAddonsFor(c0).filter(function(a){ return l.indexOf(a.name)>=0 }).map(function(a){ return {name:a.name,price:a.price} }) };
+    if(!c&&last&&last._c&&ad(last._c,[nm]).length){ last.addons=last.addons.concat(ad(last._c,[nm])); return }   /* 加購也是用「、」隔開的 */
+    out.push({name:c?c.name:s,spec:c?c.spec:"",qty:m&&m[2]?+m[2]:0,price:0,addons:c&&m&&m[3]?ad(c,m[3].split("＋")):[],_c:c});
+  });
+  out.forEach(function(x){ if(!x.qty)x.qty=out.length===1?(ppl||1):1; delete x._c });
+  return out;
+}
+function bkDurTxt(d){ d=String(d||"").trim(); return /^[\d.\s~～-]+$/.test(d)&&d?d+" 小時":d }
 async function bkManual(editId,repeatId,holdId){
+  var mIt=null;
   /* 帶 editId 就是改一筆既有的。手動登記常常打錯人數或選錯時段，
      原本只能取消重開，客人的 LINE 通知會再發一次。 */
   var eb=editId?bkList.filter(function(x){return x.id===editId})[0]:null;
@@ -5687,7 +6069,7 @@ async function bkManual(editId,repeatId,holdId){
       var g=bkDayRows(d).filter(function(b){ return bkHitsSlot(b,sl)&&b.id!==editId });
       var areas=bkSeatAreasFrom(bkSeatCfg(d,sl));
       /* 選了區就把這筆一起算進去，看得到加上之後各區變怎樣 */
-      var items=(mItems||[]).map(function(x){
+      var items=(mIt?mIt.items:[]).map(function(x){
         var c=x.ci===""?null:bkCourses[+x.ci]; return {name:c?c.name:x.lostName||""} }).filter(function(x){ return x.name });
       var mine={id:"_new",people:ppl,items:items,seatArea:mSeat};
       var res=bkSeatAssign(g.concat(mine),areas), auto=res.placements._new[0].area;
@@ -5732,7 +6114,7 @@ async function bkManual(editId,repeatId,holdId){
        欄位本身還留在畫面上（只是藏起來），存檔讀值不會撲空。 */
     var box=document.getElementById("mChildNameBox");
     if(box)box.style.display=k>0?"":"none";
-    showLeft(); fillAmt();
+    showLeft(); if(mIt)mIt.draw();
   }
   document.getElementById("mAdult").oninput=syncPpl;
   document.getElementById("mKid").oninput=syncPpl;
@@ -5808,325 +6190,15 @@ async function bkManual(editId,repeatId,holdId){
      只有一列的時候 qty 自動跟著大人＋小孩走，維持舊習慣；
      加到第二列就得自己填，畫面會比對合計對不對得起來。
      ═════════════════════════════════════════════════════ */
-  var mItems=[], mItemsDirty=false;
-  if(tmpl&&tmpl.items&&tmpl.items.length){
-    tmpl.items.forEach(function(it){
-      var ci=-1;
-      bkCourses.forEach(function(c,i){
-        if(ci<0&&c.name===it.name&&String(c.spec||"")===String(it.spec||""))ci=i });
-      var qty=+it.qty||1, price=+it.price||0;
-      mItems.push({ ci: ci>=0?String(ci):"", qty:qty, amt:bkPairTotal(price,+it.pair||0,qty),
-                    hours:+it.hours||0,
-                    qtyManual:true, amtManual:false,
-                    lostName: ci<0 ? (it.name||"") : "",
-                    addons:(it.addons||[]).map(function(a){var o={name:a.name,price:+a.price||0}; if(+a.qty>1){o.qty=+a.qty;o.unit=+a.unit||0} if(a.perHour)o.perHour=1; return o}) });
-    });
-  }
-  if(!mItems.length) mItems.push({ ci:"", qty:0, amt:0, qtyManual:false, amtManual:false, lostName:"", addons:[] });
-  /* 編輯既有預約時，金額以原本存的為準，不要被單價重算蓋掉。
-     「約下次」則相反：故意不鎖，讓 mDraw 用目前的課程單價重算，
-     不要沿用上一次可能已經過期的報價。 */
-  if(eb) mItems.forEach(function(r){ r.amtManual=true });
-  if(eb&&mItems.length===1) mItems[0].amt=+eb.total||mItems[0].amt;
-  /* 約下次：品項套用上一筆選的課程，但金額用「現在」的單價重算，
-     不要照抄上次存的舊金額（課程可能後來調過價）。mRowPrice／
-     mAddonsTotal 是下面才宣告的 function，函式宣告會整段 hoist，
-     這裡先呼叫沒問題。 */
-  if(rp) mItems.forEach(function(r){
-    if(r.ci!=="")r.amt=mRowCourse(r)+mAddonsTotal(r);
-  });
-
-  function mPplNow(){
-    return (+document.getElementById("mAdult").value||0)+(+document.getElementById("mKid").value||0);
-  }
-  /* 這位客人預設用哪個價（課程管理開著才有用）：有方案／點數堂數的會員 → 會員價；
-     2026-10-25 起分兩類看：這一列是繪畫還是多媒材，之前上過同一類 → 原價，沒上過 → 初次體驗價；
-     有會員檔案但系統裡沒有來店紀錄（7/30 以前的老客人）、還沒填電話 → 原價。每一列可以手動改。跟客人端 index.html 的 catStatus 同一條規則。 */
-  function mAutoKind(r){
-    var phEl=document.getElementById("mPhone"), ph=bkNorm((phEl&&phEl.value)||"");
-    var who=picked;
-    if(!who&&bkMembers&&ph)who=bkMembers.filter(function(m){ return bkNorm(m.phone)===ph })[0]||null;
-    if(who&&(+who.points>0||+who.sessions>0||+who.tkt>0))return "member";
-    if(!ph&&!who)return "orig";                       /* 還沒填電話，先照原價，行政再改 */
-    var dEl=document.getElementById("mDate");
-    var pb={id:"",date:((dEl&&dEl.value)||"").replace(/-/g,"/")||new Date(Date.now()+288e5).toISOString().slice(0,10).replace(/-/g,"/"),customer:{phone:phEl.value},memberPhone:""};
-    var pv=[]; try{ pv=bkPastVisits(pb) }catch(e){}
-    if(who&&!pv.length)return "orig";                 /* 有會員檔案、但查不到上過什麼 */
-    var c=r&&r.ci!==""?bkCourses[+r.ci]:null;
-    if(!c)return pv.length?"orig":"first";
-    var g=bkItemGrp(c);
-    return pv.some(function(v){ return (v.items||[]).some(function(i){ return bkItemGrp(i)===g }) })?"orig":"first";
-  }
-  var BK_KIND_NM={orig:"原價",member:"會員價",first:"初次體驗價"};
-  function mKindOf(r){ return (r.kind&&r.kind!=="auto")?r.kind:mAutoKind(r) }
-  function mRowPrice(r){
-    if(r.ci==="")return 0;
-    var c=bkCourses[+r.ci]; if(!c)return 0;
-    /* 計時課的單價＝每小時 × 時數 */
-    if(+c.hourly>0)return (+c.hourly)*(+r.hours||BK_HOUR_MIN);
-    if(c.tiers)return +c.tiers[mKindOf(r)]||+c.price||0;
-    return +c.price||0;
-  }
-  /* 認到會員／改了電話或日期以後，沒手動改過金額的列照新的價別重算 */
-  function mReprice(){
-    if(!bkCatLive||typeof mItems==="undefined"||!mItems)return;
-    var any=false;
-    mItems.forEach(function(r){
-      if(r.ci!==""&&!r.amtManual&&(!r.kind||r.kind==="auto")){ r.amt=mRowCourse(r)+mAddonsTotal(r); any=true }
-    });
-    if(any)mDraw();
-  }
-  /* 這一列的課程費（不含加購）：有兩人價就每兩件算一次兩人價 */
-  function mRowCourse(r){
-    var c=r.ci===""?null:bkCourses[+r.ci];
-    var pair=(c&&!(+c.hourly>0))?(+c.pair||0):0;
-    var unit=mRowPrice(r);
-    if(c&&c.tiers&&pair>=2*unit)pair=0;              /* 兩人價沒有比兩個單人價便宜就不套（跟客人端一樣） */
-    return bkPairTotal(unit,pair,+r.qty||0);
-  }
-  /* 加購是一組客人加一次（不管幾位），不隨件數倍增，跟客人端算法一致 */
-  /* 加購每一項存「這一項的總額」price（客人端、核銷加總都靠它）；有單價 unit 的（課程管理的加購）照
-     單價 ×［每小時的乘小時數］× 數量 重算，改了小時數或數量會跟著變 */
-  /* auto：急件照作品算，沒手動改過數量就跟著這一列的件數走 */
-  function mAddonRecalc(r){
-    (r.addons||[]).forEach(function(a){
-      if(a&&a.auto)a.qty=Math.max(1,Math.min(a.max||1,+r.qty||1));
-      if(a&&a.unit>0){
-        var c=r.ci===""?null:bkCourses[+r.ci], hrs=(c&&+c.hourly>0)?(+r.hours||BK_HOUR_MIN):1;
-        a.price=(+a.unit)*(a.perHour?hrs:1)*(+a.qty||1);
-      }
-    });
-  }
-  function mAddonsTotal(r){
-    mAddonRecalc(r);
-    return (r.addons||[]).reduce(function(s,a){return s+(+a.price||0)},0);
-  }
-  function mRecalc(){
-    drawSeat(); /* 換課程，「會排到哪區」跟著變 */
-    var t=0; mItems.forEach(function(r){ t+=+r.amt||0 });
-    var amtEl=document.getElementById("mAmt");
-    if(amtEl) amtEl.value=t||"";
-    var sum=document.getElementById("mItemSum"); if(!sum)return;
-    var q=0, chosen=0;
-    mItems.forEach(function(r){ q+=+r.qty||0; if(r.ci!=="")chosen++ });
-    var ppl=mPplNow();
-    if(!chosen&&mItems.length===1){ sum.innerHTML="不指定課程時，直接在右邊的金額欄手動填。"; return }
-    /* 這個數字是「件數」不是「人數」。一個人畫一整天做三件作品
-       就該填 3，用料也是照件數扣的。所以只有「件數比人數少」才
-       值得提醒——那通常是漏填；件數多於人數是正常的。 */
-    var h="品項合計 <b>"+q+"</b> 件・<b>$"+t.toLocaleString()+"</b>";
-    if(mItems.length>1||q!==ppl){
-      if(q<ppl)
-        h+='　<span class="bk-full">現場有 '+ppl+' 位，但只填了 '+q+' 件，'+
-           '少的那 '+(ppl-q)+' 位不會扣到用料</span>';
-      else if(q>ppl)
-        h+='　<span class="bk-cap">'+ppl+' 位做 '+q+' 件（用料扣 '+q+' 份）</span>';
-      else
-        h+='　<span class="bk-ok">'+ppl+' 位各一件</span>';
-    }
-    sum.innerHTML=h;
-  }
-  /* ══ 加購升級（2026-12-23）══ 跟客人預約頁同一套：加大尺寸／加內容／急件，放同一個框。
-     加大款（課程管理勾「這是加大款」）在資料裡是獨立規格，按了就把這一列換成那個規格，再按一次換回標準款。
-     加購價格一組客人算一次；可選數量的照數量算；急件預設跟著件數走。 */
-  function mUpFam(c){
-    if(!c)return null;
-    var ups=[],base=-1;
-    bkCourses.forEach(function(x,i){ if(x.name!==c.name||x.cat!==c.cat)return;
-      if(x._row&&x._row.up)ups.push(i); else if(base<0)base=i });
-    return ups.length&&base>=0?{ups:ups,base:base}:null;
-  }
-  function mPriceAs(r,ci){ return mRowPrice(Object.assign({},r,{ci:String(ci)})) }
-  function mUpgradeHtml(r,i,c){
-    if(!c)return "";
-    var fam=mUpFam(c), ads=bkAddonsFor(c), btn='style="font-size:12.5px;padding:7px 11px"';
-    if(!fam&&!ads.length)return "";
-    var sec=[["size","⬆ 加大尺寸"],["extra","➕ 加內容"],["rush","⚡ 急件"]].map(function(k){
-      var h="";
-      if(k[0]==="size"&&fam)h+=fam.ups.map(function(u){
-        var d=mPriceAs(r,u)-mPriceAs(r,fam.base);
-        return '<button type="button" class="bk-way'+(+r.ci===u?' on':'')+'" data-up-i="'+i+'" data-up-ci="'+u+'" '+btn+'>加大到 '+
-          esc(bkCourses[u].spec)+'　'+(d>0?'+$'+d.toLocaleString()+'／件':'$'+mPriceAs(r,u).toLocaleString())+'</button>' }).join("");
-      h+=ads.map(function(a,ai){
-        if((a.kind||"extra")!==k[0])return "";
-        var cur=(r.addons||[]).filter(function(x){return x.name===a.name})[0], on=!!cur, mx=a.maxQty||1;
-        return '<button type="button" class="bk-way'+(on?' on':'')+'" title="'+esc(a.desc||"")+'" data-addon-i="'+i+'" data-addon-ai="'+ai+'" '+btn+'>'+
-          esc(a.name)+'　+$'+a.price.toLocaleString()+(a.unit==="hour"?'／小時':'')+(mx>1?(k[0]==="rush"?'／件':'／個'):'')+'</button>'+
-          (on&&mx>1
-            ? '<span style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px">數量'+
-              '<button type="button" class="bk-way" data-aq-i="'+i+'" data-aq-ai="'+ai+'" data-d="-1" style="padding:3px 9px">−</button><b'+(cur.auto?' data-aqn="'+i+'"':'')+'>'+(+cur.qty||1)+'</b>'+
-              '<button type="button" class="bk-way" data-aq-i="'+i+'" data-aq-ai="'+ai+'" data-d="1" style="padding:3px 9px">＋</button>'+
-              (k[0]==="rush"?'件':'<span class="bk-cap">最多 '+mx+'</span>')+'</span>'
-            : '');
-      }).join("");
-      return h?'<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:7px"><span style="flex:0 0 76px;font-size:12.5px">'+k[1]+'</span>'+h+'</div>':"";
-    }).join("");
-    return '<div class="bk-left bk-iinfo" style="margin-top:6px;padding:9px 11px;border:1px solid #E8C874;border-radius:9px;background:#FFFBF0"><b>加購升級</b>（客人有要才按，再按一次取消）'+sec+'</div>';
-  }
-  function mDraw(){
-    var box=document.getElementById("mItems"); if(!box)return;
-    /* 只有一列而且沒手動改過人數時，人數跟著大人＋小孩走 */
-    if(mItems.length===1&&!mItems[0].qtyManual){
-      mItems[0].qty=mPplNow()||1;
-      if(mItems[0].ci!==""&&!mItems[0].amtManual)
-        mItems[0].amt=mRowCourse(mItems[0])+mAddonsTotal(mItems[0]);
-    }
-    box.innerHTML=mItems.map(function(r,i){
-      var c=r.ci===""?null:bkCourses[+r.ci];
-      var opts='<option value="">（不指定，手動填金額）</option>'+
-        (r.lostName?'<option value="" selected>'+esc(r.lostName)+'（原資料，清單裡沒有）</option>':'')+
-        bkCourseOptions(r.ci);
-      return '<div class="bk-irow">'+
-        '<select data-ir="'+i+'" data-f="ci">'+opts+'</select>'+
-        '<input data-ir="'+i+'" data-f="qty" inputmode="numeric" value="'+(r.qty||0)+'" placeholder="件">'+
-        '<input data-ir="'+i+'" data-f="amt" inputmode="numeric" value="'+(r.amt||"")+'" placeholder="小計">'+
-        (mItems.length>1?'<button type="button" class="bk-idel" data-del="'+i+'">✕</button>':'<span class="bk-ipad"></span>')+
-        '</div>'+
-        /* 計時課才出現時數欄。金額＝每小時 × 時數 × 件數 */
-        (c&&+c.hourly>0
-          ? '<div class="bk-left bk-iinfo">上幾小時：'+
-            '<input data-ir="'+i+'" data-f="hours" inputmode="numeric" style="width:64px;margin:0 6px" '+
-            'value="'+(+r.hours||BK_HOUR_MIN)+'">小時　每小時 $'+(+c.hourly).toLocaleString()+
-            '　佔 '+(+c.seats||1)+' 個位子</div>'
-          : "")+
-        (c&&c.tiers&&!c.early&&(c.tiers.member!==c.tiers.orig||c.tiers.first!==c.tiers.orig)
-          ? '<div class="bk-left bk-iinfo">價別：<select data-ir="'+i+'" data-f="kind" style="margin:0 6px">'+
-            '<option value="auto"'+((!r.kind||r.kind==="auto")?" selected":"")+'>自動（目前判斷：'+BK_KIND_NM[mAutoKind(r)]+'）</option>'+
-            ["orig","member","first"].map(function(k){ return '<option value="'+k+'"'+(r.kind===k?" selected":"")+'>'+BK_KIND_NM[k]+' $'+(+c.tiers[k]).toLocaleString()+'</option>' }).join("")+
-            '</select></div>':'')+
-        (c?'<div class="bk-left bk-iinfo">單價 $'+mRowPrice(r).toLocaleString()+
-            (+c.pair>0&&!(+c.hourly>0)?"・兩人 $"+(+c.pair).toLocaleString():"")+
-            (c.dur?"　時長 "+esc(c.dur):"")+
-            (+c.seats>0&&!(+c.hourly>0)?"　佔 "+(+c.seats)+" 個位子":"")+'</div>':'')+
-        mUpgradeHtml(r,i,c);
-    }).join("");
-
-    box.querySelectorAll("select[data-f=ci]").forEach(function(el){
-      el.onchange=function(){
-        var r=mItems[+el.dataset.ir];
-        r.ci=el.value; r.lostName=""; r.amtManual=false; mItemsDirty=true;
-        r.addons=[]; /* 換課程，舊課程的加購清單對不上了 */
-        if(!r.qty) r.qty=mItems.length===1?(mPplNow()||1):1;
-        r.amt=mRowCourse(r)+mAddonsTotal(r);
-        mDraw();
-      };
-    });
-    box.querySelectorAll("[data-up-i]").forEach(function(el){
-      el.onclick=function(){
-        var r=mItems[+el.dataset.upI], u=+el.dataset.upCi, fam=mUpFam(bkCourses[+r.ci]); if(!fam)return;
-        r.ci=String(+r.ci===u?fam.base:u); r.lostName=""; r.amtManual=false; mItemsDirty=true;
-        /* 已經勾的加購：新尺寸也有的留著（換成新尺寸的價），沒有的拿掉 */
-        var nl=bkAddonsFor(bkCourses[+r.ci]);
-        r.addons=(r.addons||[]).filter(function(x){
-          var a=nl.filter(function(y){return y.name===x.name})[0]; if(!a)return false;
-          x.unit=a.price; x.perHour=a.unit==="hour"?1:0; return true });
-        r.amt=mRowCourse(r)+mAddonsTotal(r);
-        mDraw();
-      };
-    });
-    box.querySelectorAll("select[data-f=kind]").forEach(function(el){
-      el.onchange=function(){
-        var r=mItems[+el.dataset.ir];
-        r.kind=el.value; r.amtManual=false; mItemsDirty=true;
-        r.amt=mRowCourse(r)+mAddonsTotal(r);
-        mDraw();
-      };
-    });
-    box.querySelectorAll("[data-aq-i]").forEach(function(el){
-      el.onclick=function(){
-        var r=mItems[+el.dataset.aqI], c=bkCourses[+r.ci], a=bkAddonsFor(c)[+el.dataset.aqAi];
-        var cur=(r.addons||[]).filter(function(x){return x.name===a.name})[0]; if(!cur)return;
-        cur.auto=0; if(!(cur.unit>0))cur.unit=a.price;   /* 存檔時只有 1 個的不會留單價，要補回來才算得對 */
-        cur.qty=Math.max(1,Math.min(a.maxQty||1,(+cur.qty||1)+(+el.dataset.d)));
-        mItemsDirty=true;
-        if(!r.amtManual)r.amt=mRowCourse(r)+mAddonsTotal(r);
-        mDraw();
-      };
-    });
-    box.querySelectorAll("input[data-f=hours]").forEach(function(el){
-      el.oninput=function(){
-        var r=mItems[+el.dataset.ir];
-        r.hours=Math.max(BK_HOUR_MIN,Math.min(BK_HOUR_MAX,+el.value||BK_HOUR_MIN));
-        if(!r.amtManual)r.amt=mRowCourse(r)+mAddonsTotal(r);
-        mItemsDirty=true; mRecalc();
-        var ae=box.querySelector('input[data-f=amt][data-ir="'+el.dataset.ir+'"]');
-        if(ae&&!r.amtManual)ae.value=r.amt||"";
-      };
-      el.onblur=function(){ mDraw() };
-    });
-    box.querySelectorAll("input[data-f=qty]").forEach(function(el){
-      el.oninput=function(){
-        var r=mItems[+el.dataset.ir];
-        r.qty=+el.value||0; r.qtyManual=true; mItemsDirty=true;
-        if(r.ci!==""&&!r.amtManual){
-          r.amt=mRowCourse(r)+mAddonsTotal(r);
-          var ae=box.querySelector('input[data-f=amt][data-ir="'+el.dataset.ir+'"]');
-          if(ae)ae.value=r.amt||"";
-        }
-        mAddonRecalc(r);
-        var an=box.querySelector('[data-aqn="'+el.dataset.ir+'"]'), au=(r.addons||[]).filter(function(x){return x.auto})[0];
-        if(an&&au)an.textContent=au.qty;
-        mRecalc();
-      };
-    });
-    box.querySelectorAll("input[data-f=amt]").forEach(function(el){
-      el.oninput=function(){
-        var r=mItems[+el.dataset.ir];
-        r.amt=+el.value||0; r.amtManual=true; mItemsDirty=true; mRecalc();
-      };
-    });
-    box.querySelectorAll("[data-addon-i]").forEach(function(el){
-      el.onclick=function(){
-        var r=mItems[+el.dataset.addonI];
-        var c=bkCourses[+r.ci];
-        var a=bkAddonsFor(c)[+el.dataset.addonAi];
-        r.addons=r.addons||[];
-        var idx=r.addons.findIndex(function(x){return x.name===a.name});
-        if(idx>=0)r.addons.splice(idx,1);
-        else r.addons.push(a.unit==="hour"||(a.maxQty||1)>1?{name:a.name,price:a.price,qty:1,unit:a.price,perHour:a.unit==="hour"?1:0,auto:a.kind==="rush"?1:0,max:a.maxQty||1}:{name:a.name,price:a.price});
-        mItemsDirty=true;
-        if(!r.amtManual)r.amt=mRowCourse(r)+mAddonsTotal(r);
-        mDraw();
-      };
-    });
-    box.querySelectorAll("[data-del]").forEach(function(el){
-      el.onclick=function(){
-        mItems.splice(+el.dataset.del,1); mItemsDirty=true;
-        if(!mItems.length)mItems.push({ci:"",qty:mPplNow()||1,amt:0,qtyManual:false,amtManual:false,lostName:"",addons:[]});
-        mDraw();
-      };
-    });
-    mRecalc();
-  }
-  document.getElementById("mAddItem").onclick=function(){
-    mItemsDirty=true;
-    /* 加第二列時，第一列的人數就得定下來，不然它還會跟著總人數跑 */
-    if(mItems.length===1) mItems[0].qtyManual=true;
-    mItems.push({ci:"",qty:1,amt:0,qtyManual:true,amtManual:false,lostName:"",addons:[]});
-    mDraw();
-  };
-  /* 大人／小孩變動時沿用原本的 fillAmt 名稱，syncPpl 不用改 */
-  function fillAmt(){ mDraw() }
-  function mItemsOut(){
-    var out=[];
-    mItems.forEach(function(r){
-      if(r.ci==="")return;
-      var c=bkCourses[+r.ci]; if(!c)return;
-      var row={name:c.name,spec:c.spec,qty:+r.qty||1,price:mRowPrice(r)};
-      if(c.tiers){ var kd=mKindOf(r); if(kd!=="orig"&&!c.early){ row.tier=kd; row.origPrice=+c.tiers.orig||0 } if(c.early){ row.early=1; row.origPrice=+c.origPrice||0 } }
-      if(+c.pair>0&&!(+c.hourly>0))row.pair=+c.pair;
-      if(+c.hourly>0)row.hours=+r.hours||BK_HOUR_MIN;
-      if(+c.seats>0)row.seats=+c.seats;
-      mAddonRecalc(r);
-      if(r.addons&&r.addons.length)row.addons=r.addons.map(function(a){
-        var o={name:a.name,price:+a.price||0}; if(+a.qty>1){ o.qty=+a.qty; o.unit=+a.unit||0 } if(a.perHour)o.perHour=1; return o });
-      out.push(row);
-    });
-    /* 沒動過品項就別把原本的資料洗掉（「約下次」也一樣，套用來源那筆） */
-    if(!out.length&&tmpl&&!mItemsDirty)return tmpl.items||[];
-    return out;
-  }
-  mDraw();
+  /* 整套品項表單在 bkItemsUI，國圖的手動登記、核銷也用同一套（2026-12-23） */
+  mIt=bkItemsUI({ store:"flagship", tmpl:tmpl, keepAmt:!!eb, total:eb?+eb.total||0:0, repeat:!!rp,
+    box:"mItems", sum:"mItemSum", add:"mAddItem",
+    people:function(){ return (+document.getElementById("mAdult").value||0)+(+document.getElementById("mKid").value||0) },
+    phone:function(){ var el=document.getElementById("mPhone"); return (el&&el.value)||"" },
+    date:function(){ var el=document.getElementById("mDate"); return (el&&el.value)||"" },
+    who:function(){ return picked },
+    onSum:function(t){ drawSeat(); var el=document.getElementById("mAmt"); if(el)el.value=t||"" } });
+  mIt.draw();
   showLeft();
 
   /* 會員搜尋。bkLoadMembers() 已經併進上面那個 Promise.all 提早載入過了，
@@ -6146,7 +6218,7 @@ async function bkManual(editId,repeatId,holdId){
   }
   function renderPickCard(){
     syncWaitDep();
-    mReprice();
+    if(mIt)mIt.reprice();
     document.getElementById("mPick").innerHTML=picked?
       '<div class="bk-info"><b>'+esc(picked.name||"（未填姓名）")+'</b> '+picked.phone+
       '<div>可用點數 <b>'+picked.points.toLocaleString()+'</b>　堂數 <b>'+picked.sessions+
@@ -6249,7 +6321,7 @@ async function bkManual(editId,repeatId,holdId){
     tryPhoneMatch();
     syncWaitDep();
     drawMark();
-    mReprice();
+    if(mIt)mIt.reprice();
   });
   /* ══ 姓名欄直接搜會員（2026-09-22，取代原本另外收合的「找會員」）══
      大熊回報：打了姓名（例如「邱宗洲」）什麼都沒發生，還要另外點開
@@ -6364,7 +6436,7 @@ async function bkManual(editId,repeatId,holdId){
     if(!(await markAsk()))return;
     var ppl=nA+nK;
     var amt=+g("mAmt")||0;
-    var outItems=mItemsOut();
+    var outItems=mIt.out();
     if(outItems.length>1){
       var iq=outItems.reduce(function(a,x){ return a+(+x.qty||0) },0);
       /* 件數多於人數是正常的（一個人做好幾件），少於才可疑 */

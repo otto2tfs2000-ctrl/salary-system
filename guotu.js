@@ -58,16 +58,6 @@ function theme(){
   var st = document.createElement('style'); st.id = 'gtTheme'; st.textContent = out.join('\n'); document.head.appendChild(st);
 }
 
-/* 國圖可以上的課（課程管理勾「國圖」或「兩店」），照分類分組，跟旗艦手動登記的課程下拉一樣 */
-function courseRows(){
-  if (typeof catRows === 'undefined' || !catRows) return [];
-  var seen = {};
-  return catRows.filter(function(r){ return r.on !== false && (r.store === 'guotu' || r.store === 'both') && !/體驗價|會員價/.test(r.spec || '') })
-    .sort(function(a, b){ return (+a.sort || 999) - (+b.sort || 999) })
-    .map(function(r){ return { cat: r.cat || '其他', nm: r.name + (r.spec && !/原價|優惠價/.test(r.spec) ? '（' + r.spec + '）' : ''), price: +r.price || +r.pOrig || 0 } })
-    .filter(function(r){ return seen[r.nm] ? false : (seen[r.nm] = 1) });
-}
-
 function list(){
   return Object.keys((day && day.list) || {}).map(function(k){ return Object.assign({ id: k }, day.list[k]) })
     .filter(function(b){ return !b.cancelledAt }).sort(function(a, b){ return String(a.at).localeCompare(String(b.at)) });
@@ -90,9 +80,10 @@ function toBk(b){
   return { id: b.id, gt: 1, date: date.replace(/-/g, '/'), slot: SLOTS[b.slot].replace('–', '-'), people: +b.people || 1,
     adults: b.adults || b.kids ? +b.adults || 0 : null, kids: b.adults || b.kids ? +b.kids || 0 : null,
     customer: { name: b.name || '', phone: b.phone || '', childName: b.childName || '', note: b.note || '' },
-    items: c.split('、').map(function(t){ var n = t.replace(/[（(×＋].*$/, '').trim(); return n ? { name: n, spec: (t.match(/[（(]([^）)]*)[）)]/) || [])[1] || '' } : null }).filter(Boolean),
+    items: b.items && b.items.length ? b.items : c.split('、').map(function(t){ var n = t.replace(/[（(×＋].*$/, '').trim(); return n ? { name: n, spec: (t.match(/[（(]([^）)]*)[）)]/) || [])[1] || '' } : null }).filter(Boolean),
     itemsText: c && !/×\s*\d/.test(c) ? c + ' ×' + (+b.people || 1) : c,
     source: online ? 'web' : 'manual', createdBy: online ? '' : b.by || '', attend: b.attend || null, mark: b.mark || null,
+    refImages: b.refImages || null,
     line: b.userId ? { userId: b.userId } : null, deposit: dep, checkout: ck || null,
     gtTags: (online ? '<span class="bk-tag ai">線上預約</span>' : '') +
       (two ? '<span class="bk-tag t">連堂 ' + SLOTS[b.slot].slice(0, 5) + '–' + SLOTS[b.slot2].slice(-5) + '</span>' : '') +
@@ -227,7 +218,6 @@ window.gtManual = function(id, repeatId){
   /* 約下次：帶同一位客人的資料開新的一筆，日期先抓下週同一天 */
   var rp = !eb && repeatId && day && day.list && day.list[repeatId], src = eb || rp, day0 = date;
   if (rp) { var nx = new Date(date + 'T12:00:00'); nx.setDate(nx.getDate() + 7); day0 = ymd(nx) }
-  if (typeof catLoad === 'function' && (typeof catRows === 'undefined' || !catRows)) catLoad().then(function(){ if ($('gtSheet') && $('gm-course')) fillCourses() }).catch(function(){});
   var picked = src ? [src.slot].concat(src.slot2 != null ? [src.slot2] : []) : [];
   var adults = src ? (src.adults != null || src.kids != null ? +src.adults || 0 : +src.people || 1) : 1, kids = src ? +src.kids || 0 : 0;
   sheet('<h3>' + (eb ? '修改預約' : rp ? '約下次' : '手動登記預約') + '</h3><div class="bk-sh2">' + (eb ? '改完會直接覆蓋・國圖店' : '代客人預約、現場加開・國圖店') + '</div>' +
@@ -238,13 +228,13 @@ window.gtManual = function(id, repeatId){
     '<div class="bk-f" id="gm-childBox" style="display:' + (kids ? '' : 'none') + '"><label>小朋友姓名（選填）</label><input id="gm-child" placeholder="方便老師點名、稱呼小朋友" value="' + esc(src ? src.childName : '') + '"></div>' +
     '<div class="bk-f2"><div class="bk-f"><label>日期</label><input type="date" id="gm-date" value="' + day0 + '"></div>' +
       '<div class="bk-f"><label>時段（可複選，連堂就選兩個相鄰的）</label><div class="bk-ways" id="gm-slots"></div><div class="bk-left" id="gm-left"></div></div></div>' +
-    '<div class="bk-f"><label>課程</label><select id="gm-course"></select>' +
-      '<input id="gm-course2" placeholder="其他課程（自己打）" style="margin-top:8px;display:none" value=""></div>' +
-    '<div class="bk-f"><label>金額</label><input id="gm-amt" inputmode="numeric" value="' + (src && +src.total ? +src.total : '') + '"><div class="bk-left">選課程後自動帶入（單價 × 人數），不選也能直接手打</div></div>' +
+    '<div class="bk-f"><label>課程</label><div id="gm-items"><div class="bk-left">載入課程中…</div></div>' +
+      '<button type="button" class="bk-mini" id="gm-add">＋ 再加一門課</button><div class="bk-left" id="gm-sum"></div></div>' +
+    '<div class="bk-f"><label>金額</label><input id="gm-amt" inputmode="numeric" value="' + (src && +src.total ? +src.total : '') + '"><div class="bk-left">選課程後自動帶入，不選也能直接手打</div></div>' +
     '<div class="bk-f"><label>備註</label><textarea id="gm-note" rows="2" placeholder="例：想畫自己的貓">' + esc(eb ? eb.note : '') + '</textarea></div>' +
     '<div class="bk-act"><button class="bk-cancel" onclick="gtClose()">取消</button><button class="bk-save" id="gm-ok">' + (eb ? '儲存修改' : '登記') + '</button></div>');
 
-  var amtTouched = !!(src && +src.total);
+  var it = null;   /* 課程欄位：跟旗艦手動登記同一套（booking.js bkItemsUI） */
   function people(){ return (+$('gm-adult').value || 0) + (+$('gm-kid').value || 0) }
   function drawSlots(){
     $('gm-slots').innerHTML = SLOTS.map(function(t, i){ return '<div class="bk-way' + (picked.indexOf(i) >= 0 ? ' on' : '') + '" data-i="' + i + '">' + t + '</div>' }).join('');
@@ -259,33 +249,28 @@ window.gtManual = function(id, repeatId){
     $('gm-left').textContent = picked.length && sameDay ? picked.map(function(i){ var l = capOf(i) - used(i, eb && eb.id); return SLOTS[i].slice(0, 5) + (l < 0 ? ' 已超過 ' + -l : ' 剩 ' + l) + ' 位' }).join('　') : '';
   }
   function fillCourses(){
-    var rows = courseRows(), cur = src ? src.course || '' : '', hit = false, cats = [];
-    rows.forEach(function(r){ if (cats.indexOf(r.cat) < 0) cats.push(r.cat) });
-    var opts = '<option value="">— 選課程 —</option>' + cats.map(function(c){
-      return '<optgroup label="' + esc(c) + '">' + rows.filter(function(r){ return r.cat === c }).map(function(r){
-        if (r.nm === cur) hit = true;
-        return '<option value="' + esc(r.nm) + '" data-p="' + r.price + '"' + (r.nm === cur ? ' selected' : '') + '>' + esc(r.nm) + (r.price ? '　$' + r.price.toLocaleString() : '') + '</option>' }).join('') + '</optgroup>' }).join('') +
-      '<option value="__other"' + (cur && !hit ? ' selected' : '') + '>其他（自己打）</option>';
-    $('gm-course').innerHTML = opts;
-    if (cur && !hit) { $('gm-course2').style.display = ''; $('gm-course2').value = cur }
+    return window.bkGt.items({ store: 'guotu', tmpl: src && src.items ? { items: src.items } : null, text: src ? src.course || '' : '',
+      keepAmt: !!(eb && +eb.total), total: eb ? +eb.total || 0 : 0, fit: true, repeat: !(eb && +eb.total),
+      box: 'gm-items', sum: 'gm-sum', add: 'gm-add', people: people,
+      phone: function(){ return ($('gm-phone') || {}).value || '' }, date: function(){ return ($('gm-date') || {}).value || '' },
+      onSum: function(t){ if ($('gm-amt') && it && (t || it.dirty())) $('gm-amt').value = t || '' }
+    }).then(function(x){ if (!document.body.contains(box0)) return; it = x; x.draw() })
+      .catch(function(e){ if (document.body.contains(box0)) box0.innerHTML = '<div class="bk-err">讀不到課程：' + esc(e.message) + '</div>' });
   }
-  function autoAmt(){
-    if (amtTouched) return;
-    var o = $('gm-course').selectedOptions[0], p = o ? +o.dataset.p || 0 : 0;
-    $('gm-amt').value = p ? p * Math.max(1, people()) : '';
-  }
+  var box0 = $('gm-items');
   fillCourses(); drawSlots();
   $('gm-date').onchange = drawSlots;
-  $('gm-kid').oninput = function(){ $('gm-childBox').style.display = +this.value > 0 ? '' : 'none'; autoAmt() };
-  $('gm-adult').oninput = autoAmt;
-  $('gm-amt').oninput = function(){ amtTouched = this.value !== '' };
-  $('gm-course').onchange = function(){ $('gm-course2').style.display = this.value === '__other' ? '' : 'none'; autoAmt() };
+  $('gm-kid').oninput = function(){ $('gm-childBox').style.display = +this.value > 0 ? '' : 'none'; if (it) it.draw() };
+  $('gm-adult').oninput = function(){ if (it) it.draw() };
+  $('gm-phone').onchange = function(){ if (it) it.reprice() };
   $('gm-ok').onclick = async function(){
     if (busy) return;
+    if (!it) return alert('課程還在載入，請等一下再按。');
     var a = +$('gm-adult').value || 0, k = +$('gm-kid').value || 0, n = a + k, to = $('gm-date').value;
-    var course = $('gm-course').value === '__other' ? $('gm-course2').value.trim() : $('gm-course').value;
+    /* 沒動過課程就原樣留著，舊資料不會被改寫 */
+    var same = eb && !it.dirty(), course = same ? eb.course || '' : it.text(), items = same ? eb.items || null : it.out();
     var x = { name: $('gm-name').value.trim(), phone: $('gm-phone').value.trim(), people: n, adults: a, kids: k,
-      childName: k ? $('gm-child').value.trim() : '', course: course, note: $('gm-note').value.trim(), total: +$('gm-amt').value || 0,
+      childName: k ? $('gm-child').value.trim() : '', course: course, items: items, note: $('gm-note').value.trim(), total: +$('gm-amt').value || 0,
       slot2: picked.length > 1 ? picked[1] : null };
     if (!x.name || !(n >= 1)) return alert('請填姓名和人數');
     if (!picked.length) return alert('請選時段');
@@ -345,7 +330,8 @@ window.gtCk = async function(id){
   var who = null, state = '', no = 0, on = date, amt0 = +b.total || 0, dep = b.dep && b.dep.status === 'paid' ? +b.dep.amount || 0 : 0;
   var way = /堂/.test(b.deposit || '') ? 'sessions' : 'points', touched = way === 'sessions';
   sheet('<h3>核銷</h3><div class="bk-sh2">' + esc(on) + '　' + SLOTS[b.slot] + '　' + esc(b.name) + '　' + pplText(b) + '</div>' +
-    '<div class="bk-info">' + esc(b.course || '（沒寫課程）') + '</div>' +
+    '<div class="bk-f"><label>課程項目</label><div id="gk-items"><div class="bk-info">' + esc(b.course || '（沒寫課程）') + '</div></div>' +
+      '<button type="button" class="bk-mini" id="gk-add">＋ 再加一門課</button><div class="bk-left" id="gk-sum"></div></div>' +
     '<div class="bk-f"><label>付款方式</label><div class="bk-ways" id="gk-ways"></div></div>' +
     '<div class="bk-f"><label id="gk-phl"></label><input id="gk-ph" inputmode="tel" value="' + esc(b.phone || '') + '"><div class="bk-left" id="gk-who"></div></div>' +
     '<div class="bk-f" id="gk-amtw"><label>課程金額（1 點＝1 元）</label><input id="gk-amt" inputmode="numeric" value="' + (amt0 || '') + '"></div>' +
@@ -387,11 +373,18 @@ window.gtCk = async function(id){
     $('gk-who').innerHTML = bad ? '讀不到會員資料，請再試一次' : m ? '<b>' + esc(m.name || '（未填姓名）') + '</b>　目前 ' + m.points.toLocaleString() + ' 點・' + m.sessions + ' 堂' : mem ? '找不到這位會員，沒有點數可以扣' : '不是會員，不送紅利';
     calc();
   }
+  /* 客人當場換尺寸、加大、加購：跟旗艦同一套，改了金額跟著算 */
+  var it = null, box0 = $('gk-items');
+  window.bkGt.items({ store: 'guotu', tmpl: b.items ? { items: b.items } : null, text: b.course || '', keepAmt: !!amt0, total: amt0, fit: true, repeat: !amt0,
+    box: 'gk-items', sum: 'gk-sum', add: 'gk-add', people: function(){ return +b.people || 1 }, phone: function(){ return b.phone || '' }, date: function(){ return on },
+    onSum: function(t){ if (!it || !$('gk-amt')) return; if (it.dirty() || !amtOf()) { $('gk-amt').value = t || ''; calc() } }
+  }).then(function(x){ if (!document.body.contains(box0)) return; it = x; x.draw() }).catch(function(){});
   $('gk-ph').oninput = function(){ touched = true; find() }; $('gk-amt').oninput = calc; $('gk-ses').oninput = calc;
   $('gk-ok').onclick = async function(){
     if (busy) return;
     var body = { op: 'checkout', id: id, way: way, amt: way === 'sessions' ? amt0 : amtOf(), dep: way === 'sessions' ? 0 : dep, payer: who ? who.phone : $('gk-ph').value };
     if (way === 'sessions') body.sessions = sesOf();
+    if (it && it.dirty()) { body.course = it.text(); body.items = it.out() }
     if (on > ymd(new Date()) && !confirm('這堂課是 ' + on + '，還沒到。確定現在就核銷嗎？')) return;
     busy = true; this.disabled = true; this.textContent = '核銷中…';
     var ok = false;
@@ -423,7 +416,6 @@ function show(){
   $('gtRoot').style.display = store === 'guotu' ? '' : 'none';
   if (store === 'guotu') {
     load();
-    if (typeof catLoad === 'function' && (typeof catRows === 'undefined' || !catRows)) catLoad().catch(function(){});
   }
 }
 /* 登入完成前 staffApi 會失敗，等拿到 ME 再讀 */
