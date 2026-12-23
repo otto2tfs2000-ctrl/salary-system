@@ -409,8 +409,17 @@ function catListHtml(){
     if (catIsLegacy(r)) return false;      /* 舊的價格別列只是為了對應用料，不在清單上顯示 */
     return true;
   });
+  /* 同一門課裡同價的尺寸排在一起（跟編輯視窗、客人看到的一樣），價錢只寫一次。只換畫面順序，存的排序不動 */
+  var runs = [], span = {};
+  list.forEach(function(r){ var u = runs[runs.length - 1]; if (u && u[0].name === r.name && (u[0].cat || '') === (r.cat || '')) u.push(r); else runs.push([r]) });
+  list = [].concat.apply([], runs.map(function(u){
+    if (u.length < 2 || u.some(catIsTier)) return u;
+    return [].concat.apply([], sizeGroups(u).map(function(g){
+      var l = g.rows.filter(function(r){ return r.on !== false }).concat(g.rows.filter(function(r){ return r.on === false }));   /* 下架的排後面，價錢那格才不會跟著變淡 */
+      l.forEach(function(r, i){ span[r.id] = i ? 0 : l.length }); return l }));
+  }));
   var canDrag = !catFilter && !catCatFilter && !catOnFilter && !catStoreFilter;
-  h += '<style>#cat-tblbox th{position:sticky;top:0;z-index:3}#cat-tblbox tr.cat-ins-before td{box-shadow:inset 0 3px 0 var(--gold)}#cat-tblbox tr.cat-ins-after td{box-shadow:inset 0 -3px 0 var(--gold)}' +
+  h += '<style>#cat-tblbox th{position:sticky;top:0;z-index:3}#cat-tblbox .cat-same{border-left:3px solid #E8C874;border-right:0}#cat-tblbox .cat-same~.cat-same{border-left:0}#cat-tblbox tr.cat-ins-before td{box-shadow:inset 0 3px 0 var(--gold)}#cat-tblbox tr.cat-ins-after td{box-shadow:inset 0 -3px 0 var(--gold)}' +
     '#cat-tblbox .cat-h{cursor:grab;color:var(--text3);font-size:17px;user-select:none;padding:0 4px}#cat-tblbox .cat-h:hover{color:var(--gold2)}</style>';
   h += '<div class="muted" style="font-size:var(--fs-xs);margin-bottom:6px">' + (canDrag ? '按住左邊 ⠿ 拖移換順序　✎ 改分類名稱　點「上架／下架」「簡易版」立刻生效（簡易版＝廣告用的預約頁）' : '要拖移排序，請先清掉搜尋和篩選') + '</div>';
   h += '<div id="cat-tblbox" style="overflow:auto;max-height:calc(100vh - 150px)"><table><thead><tr><th style="width:30px"></th><th style="min-width:150px">課程</th><th style="width:80px">原價</th><th style="width:96px">會員價<br><span style="font-weight:400;font-size:var(--fs-xs)">（優惠價）</span></th><th style="width:84px">初次體驗價</th>' +
@@ -431,7 +440,7 @@ function catListHtml(){
     if (closed) return;
     var n = catIsBase(r) ? catRows.filter(function(x){ return x.name === r.name && catIsTier(x) }).reduce(function(m, x){ return m + catRecipeCount(x) }, 0) : catRecipeCount(r), off = r.on === false;
     var firstOfCourse = r.cat !== lastCat2 || r.name !== lastName2; lastCat2 = r.cat; lastName2 = r.name;
-    var ec = encodeURIComponent(r.cat || ''), en = encodeURIComponent(r.name || '');
+    var ec = encodeURIComponent(r.cat || ''), en = encodeURIComponent(r.name || ''), rs = span[r.id] > 1 ? ' rowspan="' + span[r.id] + '" class="cat-same"' : '';
     h += '<tr data-k="course" data-cat="' + ec + '" data-course="' + en + '"' + (off ? ' style="opacity:.55"' : '') + '><td style="text-align:center">' +
       (canDrag && firstOfCourse ? '<span class="cat-h" draggable="true" title="按住拖移，換這門課的順序" ondragstart="catDragStart(event,\'course\',\'' + en + '\',\'' + ec + '\')" ondragend="catDragEnd()">⠿</span>' : '') + '</td><td>' + catEsc(r.name) + (catIsBase(r) ? '<span class="muted" style="font-size:var(--fs-sm)">（體驗／會員／原價三種價格）</span>' : (r.spec ? '<span class="muted" style="font-size:var(--fs-sm)">（' + catEsc(r.spec) + '）</span>' : '')) +
       (r.src === 'new' ? ' <span style="font-size:var(--fs-xs);color:var(--gold2)">新增</span>' : '') +
@@ -440,11 +449,12 @@ function catListHtml(){
       '<div style="white-space:nowrap;margin-top:4px">' + CAT_STORES.map(function(s){ var y = catHasStore(r, s[0]);
         return '<button type="button" class="btn-sm" aria-pressed="' + y + '" style="margin-right:4px;' + (y ? 'background:var(--green-soft);color:var(--green2);border-color:var(--green-line)' : 'background:var(--bg3);color:var(--text3);border-color:var(--border)') + '" onclick="catToggleStore(\'' + r.id + '\',\'' + s[0] + '\')">' + (y ? '✓' : '') + s[1] + '</button>' }).join('') + '</div></td>' +
       (catIsLegacy(r) ? '<td colspan="4" class="muted" style="font-size:var(--fs-xs)">舊的價格別列（試算表 ' + (r.price ? r.price.toLocaleString() : '—') + '）・價格請看「單次原價」那一列</td>' :
-      '<td style="text-align:right">' + (r.pOrig ? r.pOrig.toLocaleString() :
+      span[r.id] === 0 ? '' :
+      '<td' + rs + ' style="text-align:right">' + (r.pOrig ? r.pOrig.toLocaleString() :
         (r.price ? '<span class="muted" style="font-size:var(--fs-xs)" title="試算表原本的價格，預約頁現在還是收這個">試算表 ' + r.price.toLocaleString() + '</span>' : '<span class="muted">—</span>')) + '</td>' +
-      '<td style="text-align:right">' + (r.pMember ? r.pMember.toLocaleString() : '<span class="muted">—</span>') + '</td>' +
-      '<td style="text-align:right">' + (r.pFirst ? r.pFirst.toLocaleString() : '<span class="muted">—</span>') + '</td>' +
-      '<td style="text-align:right;font-size:var(--fs-sm)">' + catEarlyState(r) + '</td>') +
+      '<td' + rs + ' style="text-align:right">' + (r.pMember ? r.pMember.toLocaleString() : '<span class="muted">—</span>') + '</td>' +
+      '<td' + rs + ' style="text-align:right">' + (r.pFirst ? r.pFirst.toLocaleString() : '<span class="muted">—</span>') + '</td>' +
+      '<td' + rs + ' style="text-align:right;font-size:var(--fs-sm)">' + catEarlyState(r) + '</td>') +
       '<td style="text-align:center"><button type="button" class="btn-sm" style="white-space:nowrap;' + (off ? 'background:var(--bg3);color:var(--text3);border-color:var(--border)' : 'background:var(--green-soft);color:var(--green2);border-color:var(--green-line)') + '" title="點一下切換上架／下架" onclick="catToggleOn(\'' + r.id + '\')">' + (off ? '下架中' : '上架中') + '</button></td>' +
       '<td style="text-align:center">' + (!firstOfCourse ? '' : !catRows.some(function(x){ return x.name === r.name && catHasStore(x, 'flagship') }) ? '<span class="muted" title="簡易版只有旗艦店">—</span>' :
         (function(){ var y = catRows.some(function(x){ return x.name === r.name && catInAd(x) });
