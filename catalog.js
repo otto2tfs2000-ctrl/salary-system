@@ -646,8 +646,11 @@ function catDrawModal(){
   catPreview();
   e.featP = catFeatRaw(r); catFeatDraw();
   catAddonEdit = null; catUpEdit = null; catUpDraw(); catAddonDraw();
-  document.getElementById('cat-modal').style.display = 'block';
+  /* 換到另一個尺寸／課程時捲回最上面，不然停在原位、畫面又很像，會以為按了沒反應；同一筆重畫就留在原地 */
+  var md = document.getElementById('cat-modal'); md.style.display = 'block';
+  if (catDrawnId !== e.id) { catDrawnId = e.id; md.scrollTop = 0 }
 }
+var catDrawnId = '';
 function catBgUrl(u){ return "url('" + String(u).replace(/'/g, '%27') + "')" }
 function catImgPv(){
   var pv = document.getElementById('cf-imgpv'), v = document.getElementById('cf-img'); if (!pv || !v) return;
