@@ -3,7 +3,7 @@
    國圖只有一個場域，不排座位；名額＝老師人數×5，老師可手動改某個時段。
    2026-12-11 老闆嫌太簡陋：畫面改成跟旗艦一模一樣（同一套樣式，直接沿用旗艦的 CSS），手動登記改成跟旗艦同一種表單，
    顏色換粉紅色系，一眼看得出是國圖。座位表、訂金這些旗艦功能國圖沒有，所以不放。
-   2026-12-23 加「核銷扣點」：只扣會員儲值點數（伺服器 gtCheckout），不進旗艦營收、老師人次，不扣庫存、不送紅利。 */
+   2026-12-23 加「核銷扣點」：只扣會員儲值點數（伺服器 gtCheckout），不進旗艦營收、老師人次，不扣庫存。紅利比照旗艦每 500 元送 1 點。 */
 (function(){
 var SLOTS = ['10:00–12:00', '13:30–15:30', '16:00–18:00'];
 var homeAsked = false, store = 'flagship', day = null, date = ymd(new Date()), err = '', busy = false, seq = 0, q = '', shut = {};
@@ -94,7 +94,7 @@ function card(b){
     (b.note ? '<div class="bk-note">備註：' + esc(b.note) + '</div>' : '') +
     (+b.total || b.deposit ? '<div class="bk-note">' + (+b.total ? '金額 $' + (+b.total).toLocaleString() : '') + (b.deposit ? (+b.total ? '　' : '') + '訂金：' + esc(b.deposit) : '') + '</div>' : '') +
     (ck ? '<div class="bk-done"><div class="bk-dhead">已核銷<span class="bk-cap">' + esc(ck.by) + ' 核銷</span></div><div class="bk-dline tot"><span>扣點' +
-      (ck.payerPhone !== String(b.phone || '').replace(/\D/g, '').replace(/^886/, '0') ? '（' + esc(ck.payerName || ck.payerPhone) + ' 代扣）' : '') + '</span><b>' + (+ck.usePoints).toLocaleString() + ' 點</b></div></div>' : '') +
+      (ck.payerPhone !== String(b.phone || '').replace(/\D/g, '').replace(/^886/, '0') ? '（' + esc(ck.payerName || ck.payerPhone) + ' 代扣）' : '') + '</span><b>' + (+ck.usePoints).toLocaleString() + ' 點</b></div>' + (+ck.bonus ? '<div class="bk-dline"><span>送紅利</span><b>＋' + ck.bonus + ' 點</b></div>' : '') + '</div>' : '') +
     '<div class="bk-btns">' +
       (!ck && may('checkout') ? '<button class="bk-b ck" onclick="gtCk(\'' + esc(b.id) + '\')">核銷扣點</button>' : '') +
       (ck && may('void') ? '<button class="bk-b vd" onclick="gtVoid(\'' + esc(b.id) + '\')">作廢</button>' : '') +
@@ -284,6 +284,7 @@ window.gtCk = async function(id){
   function calc(){
     var n = amtOf(), short = who && n > who.points;
     $('gk-calc').innerHTML = !who ? '' : !n ? '請填要扣幾點' : '目前 ' + who.points.toLocaleString() + ' 點 − ' + n.toLocaleString() + ' 點 ＝ <b>剩 ' + (who.points - n).toLocaleString() + ' 點</b>' +
+      (!short && n >= 500 ? '<br>送紅利 <b>＋' + Math.floor(n / 500) + ' 點</b>' : '') +
       (short ? '<div class="bk-err">點數不夠，不能扣。請先儲值，或換一支電話代扣。</div>' : '');
     $('gk-ok').disabled = busy || !who || !n || short;
   }
@@ -314,7 +315,7 @@ window.gtCk = async function(id){
 };
 window.gtVoid = async function(id){
   var b = day && day.list && day.list[id], c = b && b.checkout; if (!c || busy) return;
-  if (!confirm('作廢 ' + b.name + ' 的核銷？\n\n會退回 ' + (+c.usePoints).toLocaleString() + ' 點給 ' + (c.payerName || c.payerPhone) + '。預約會留著，可以重新核銷。')) return;
+  if (!confirm('作廢 ' + b.name + ' 的核銷？\n\n會退回 ' + (+c.usePoints).toLocaleString() + ' 點給 ' + (c.payerName || c.payerPhone) + (+c.bonus ? '，收回紅利 ' + c.bonus + ' 點' : '') + '。預約會留著，可以重新核銷。')) return;
   busy = true; try { await call({ op: 'void', id: id }) } finally { busy = false }
 };
 window.gtBal = function(id){ var b = day && day.list && day.list[id]; if (b && window.bkHomeBalance) window.bkHomeBalance(b.phone, b.name) };
