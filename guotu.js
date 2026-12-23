@@ -2,8 +2,9 @@
    資料走後端 /staff/guotu（guotuBoard/{日期}），跟旗艦的預約、名額、營收完全分開。
    國圖只有一個場域，不排座位；名額＝老師人數×5，老師可手動改某個時段。
    2026-12-11 老闆嫌太簡陋：畫面改成跟旗艦一模一樣（同一套樣式，直接沿用旗艦的 CSS），手動登記改成跟旗艦同一種表單，
-   顏色換粉紅色系，一眼看得出是國圖。座位表、訂金這些旗艦功能國圖沒有，所以不放。
-   2026-12-23 加「核銷扣點」：只扣會員儲值點數（伺服器 gtCheckout），不進旗艦營收、老師人次，不扣庫存。紅利比照旗艦每 500 元送 1 點。 */
+   顏色換粉紅色系，一眼看得出是國圖。座位表國圖沒有，所以不放。
+   2026-12-23 卡片改成直接用旗艦那一張（booking.js bkCard），按鈕全部都有。收訂金、核銷只記在國圖這邊（伺服器 gtPatch／gtCheckout），
+   不進旗艦營收、老師人次，不扣庫存。紅利比照旗艦每 500 元送 1 點。 */
 (function(){
 var SLOTS = ['10:00–12:00', '13:30–15:30', '16:00–18:00'];
 var homeAsked = false, store = 'flagship', day = null, date = ymd(new Date()), err = '', busy = false, seq = 0, q = '', shut = {};
@@ -21,7 +22,7 @@ async function call(body, d){
     if (mine !== seq || d !== date) return true;
     day = j.day; err = ''; draw();
     /* 旗艦會員標記要等會員名單（booking.js 那份）讀好，讀好再畫一次 */
-    if (window.bkHomeLoad && !homeAsked) { homeAsked = true; window.bkHomeLoad().then(draw) }
+    if (window.bkGt && !homeAsked) { homeAsked = true; window.bkGt.load().then(draw) }
     return true;
   } catch (e) {
     if (mine !== seq) return false;
@@ -79,28 +80,37 @@ function pplText(b){
 }
 
 function may(k){ return typeof can === 'function' ? can(k) : true }
-function card(b){
-  var ck = b.checkout;
-  var online = b.by === '線上預約', two = b.slot2 != null;
-  return '<div class="bk-card' + (b.deposit && !/不用|免/.test(b.deposit) ? ' dep' : '') + '">' +
-    '<div class="bk-who"><b class="bk-nm" onclick="gtBal(\'' + esc(b.id) + '\')" title="點一下看目前餘額">' + esc(b.name || '—') + '</b>' +
-      (b.childName ? '<span class="bk-childname">・小朋友 ' + esc(b.childName) + '</span>' : '') + ' ' + pplText(b) +
-      (window.bkHomeTag && b.phone ? window.bkHomeTag(b.phone, 'guotu') : '') +
-      (online ? '<span class="bk-tag ai">線上預約</span>' : '<span class="bk-tag s">現場登記</span>') +
+function wayName(k){ return window.bkGt ? window.bkGt.way(k) : k }
+/* 轉成旗艦預約的格式，卡片直接用旗艦那一套畫（booking.js bkCard），兩店一模一樣（2026-12-23 大熊） */
+function toBk(b){
+  var ck = b.checkout, online = b.by === '線上預約', two = b.slot2 != null, txt = String(b.deposit || ''), dep = null;
+  if (b.dep && b.dep.status === 'paid') dep = b.dep;
+  else if (txt && !/不用|免|現場/.test(txt)) dep = /堂|儲值|扣點/.test(txt) ? { method: 'points', name: txt } : { method: txt, name: txt, status: 'wait', amount: window.bkGt ? window.bkGt.amt : 0 };
+  var c = String(b.course || '');
+  return { id: b.id, gt: 1, date: date.replace(/-/g, '/'), slot: SLOTS[b.slot].replace('–', '-'), people: +b.people || 1,
+    adults: b.adults || b.kids ? +b.adults || 0 : null, kids: b.adults || b.kids ? +b.kids || 0 : null,
+    customer: { name: b.name || '', phone: b.phone || '', childName: b.childName || '', note: b.note || '' },
+    items: c.split('、').map(function(t){ var n = t.replace(/[（(×＋].*$/, '').trim(); return n ? { name: n, spec: (t.match(/[（(]([^）)]*)[）)]/) || [])[1] || '' } : null }).filter(Boolean),
+    itemsText: c && !/×\s*\d/.test(c) ? c + ' ×' + (+b.people || 1) : c,
+    source: online ? 'web' : 'manual', createdBy: online ? '' : b.by || '', attend: b.attend || null, mark: b.mark || null,
+    line: b.userId ? { userId: b.userId } : null, deposit: dep, checkout: ck || null,
+    gtTags: (online ? '<span class="bk-tag ai">線上預約</span>' : '') +
       (two ? '<span class="bk-tag t">連堂 ' + SLOTS[b.slot].slice(0, 5) + '–' + SLOTS[b.slot2].slice(-5) + '</span>' : '') +
-      (+b.seats > +b.people ? '<span class="bk-tag">佔 ' + b.seats + ' 位</span>' : '') + '</div>' +
-    '<div class="bk-sub">' + esc([b.phone, b.course].filter(Boolean).join('　')) +
-      (!online && b.by ? '　<span class="bk-cap">' + esc(b.by) + ' 登記</span>' : '') + '</div>' +
-    (b.note ? '<div class="bk-note">備註：' + esc(b.note) + '</div>' : '') +
-    (+b.total || b.deposit ? '<div class="bk-note">' + (+b.total ? '金額 $' + (+b.total).toLocaleString() : '') + (b.deposit ? (+b.total ? '　' : '') + '訂金：' + esc(b.deposit) : '') + '</div>' : '') +
-    (ck ? '<div class="bk-done"><div class="bk-dhead">已核銷<span class="bk-cap">' + esc(ck.by) + ' 核銷</span></div><div class="bk-dline tot"><span>扣點' +
-      (ck.payerPhone !== String(b.phone || '').replace(/\D/g, '').replace(/^886/, '0') ? '（' + esc(ck.payerName || ck.payerPhone) + ' 代扣）' : '') + '</span><b>' + (+ck.usePoints).toLocaleString() + ' 點</b></div>' + (+ck.bonus ? '<div class="bk-dline"><span>送紅利</span><b>＋' + ck.bonus + ' 點</b></div>' : '') + '</div>' : '') +
-    '<div class="bk-btns">' +
-      (!ck && may('checkout') ? '<button class="bk-b ck" onclick="gtCk(\'' + esc(b.id) + '\')">核銷扣點</button>' : '') +
-      (ck && may('void') ? '<button class="bk-b vd" onclick="gtVoid(\'' + esc(b.id) + '\')">作廢</button>' : '') +
-      '<button class="bk-b ed" onclick="gtEdit(\'' + esc(b.id) + '\')">修改</button>' +
-      (ck ? '' : '<button class="bk-b cx" onclick="gtCancel(\'' + esc(b.id) + '\')">取消</button>') + '</div></div>';
+      (+b.seats > +b.people ? '<span class="bk-tag">佔 ' + (+b.seats) + ' 位</span>' : ''),
+    doneHtml: ck ? doneHtml(b, ck) : '' };
 }
+function doneHtml(b, ck){
+  var row = function(t, v, cls){ return '<div class="bk-dline' + (cls || '') + '"><span>' + t + '</span><b>' + v + '</b></div>' }, n = function(v){ return (+v || 0).toLocaleString() };
+  var other = ck.payerPhone && ck.payerPhone !== String(b.phone || '').replace(/\D/g, '').replace(/^886/, '0') ? '（' + esc(ck.payerName || ck.payerPhone) + ' 代扣）' : '';
+  var h = '<div class="bk-done"><div class="bk-dhead">已核銷<span class="bk-cap">' + esc(ck.by) + ' 核銷</span></div>';
+  if (+ck.amt) h += row('課程', '$' + n(ck.amt));
+  if (+ck.depositAmt) h += row('已收訂金・' + esc(wayName(ck.depositWay)), '−$' + n(ck.depositAmt));
+  if (+ck.useSessions) h += row('扣堂' + other, n(ck.useSessions) + ' 堂', ' tot');
+  else if (+ck.usePoints) h += row('扣點' + other, n(ck.usePoints) + ' 點', ' tot');
+  else h += row('當日應收' + (+ck.due ? '・' + esc(wayName(ck.way)) : ''), '$' + n(ck.due), ' tot');
+  return h + (+ck.bonus ? row('送紅利', '＋' + ck.bonus + ' 點') : '') + '</div>';
+}
+function card(b){ return window.bkGt ? window.bkGt.card(b) : '' }
 
 function draw(){
   var el = $('gtRoot'); if (!el || store !== 'guotu') return;
@@ -121,10 +131,12 @@ function draw(){
   else if (!day) h += '<div class="bk-empty">載入中…</div>';
   else {
     if (wd === 0 || wd === 1) h += '<div class="bk-over">國圖店週二到週六上課，這天原則上公休。</div>';
-    var all = list(), set = function(x){ return day.teachers && day.teachers[x] != null };
+    var all = list(), bks = {}, set = function(x){ return day.teachers && day.teachers[x] != null };
     var tcard = function(x, nm){ return '<div class="bk-tcard"><b><button class="bk-tbtn" onclick="gtTeachers(\'' + x + '\',-1)" aria-label="' + nm + '減一位">−</button>' +
       '<span class="bk-tnum">' + teachers(x) + '</span><button class="bk-tbtn" onclick="gtTeachers(\'' + x + '\',1)" aria-label="' + nm + '加一位">＋</button></b>' +
       '<span>' + nm + '・' + (set(x) ? '已指定' : '預設') + '</span></div>' };
+    all.forEach(function(b){ bks[b.id] = toBk(b) });
+    if (window.bkGt) window.bkGt.set(all.map(function(b){ return bks[b.id] }));
     var kids = all.reduce(function(a, b){ return a + (+b.kids || 0) }, 0);
     h += '<div class="bk-stat">' + tcard('am', '上午老師') + tcard('pm', '下午老師') +
       '<div><b>' + all.length + '</b><span>預約組數</span></div>' +
@@ -140,13 +152,33 @@ function draw(){
         '<span style="display:inline-block;width:16px">' + (open ? '▼' : '▶') + '</span><b class="bk-slt">' + t.replace('–', '-') + '</b>' +
         '<span' + (n > cap ? ' class="bk-shfull"' : '') + '>' + n + ' / ' + cap + ' 位' + (manual ? '🔒' : '') + (a || k ? '（大人 ' + a + (k ? '・小孩 ' + k : '') + '）' : '') + (n > cap ? '・超載' : '') + '</span>' +
         '<span class="bk-sbtns"><span class="bk-capbtn" onclick="gtCap(' + i + ')">' + (manual ? '改上限' : '設上限') + '</span></span></div>' +
-        (open ? (rows.length ? rows.map(card).join('') : '<div class="bk-cap" style="padding:4px 2px">' + (q ? '這個時段沒有符合的客人' : '還沒有人約・名額' + (manual ? '已手動設定' : '自動：老師 ' + teachers(HALF[i]) + ' 位 × 5')) + '</div>') : '') + '</div>';
+        (open ? (rows.length ? rows.map(function(b){ return card(bks[b.id]) }).join('') : '<div class="bk-cap" style="padding:4px 2px">' + (q ? '這個時段沒有符合的客人' : '還沒有人約・名額' + (manual ? '已手動設定' : '自動：老師 ' + teachers(HALF[i]) + ' 位 × 5')) + '</div>') : '') + '</div>';
     });
   }
   var keep = document.activeElement && document.activeElement.id === 'gtQ';
   el.innerHTML = h;
+  bind(el);
   if (keep) { var qi = $('gtQ'); qi.focus(); qi.setSelectionRange(q.length, q.length) }
 }
+
+/* 作品、標記、寄送、賣方案、看點數用旗艦的；下面這些寫國圖自己的資料 */
+function bind(el){
+  if (window.bkGt) window.bkGt.bind(el);
+  var on = function(k, fn){ el.querySelectorAll('[data-' + k + ']').forEach(function(x){ x.onclick = function(){ fn(x.dataset[k], x) } }) };
+  on('at', function(id, x){ var b = day.list[id]; call({ op: 'attend', id: id, v: b && b.attend === x.dataset.v ? null : x.dataset.v }) });
+  on('ed', function(id){ gtManual(id) });
+  on('rp', function(id){ gtManual(null, id) });
+  on('dp', deposit);
+  on('ck', function(id){ if (day.list[id] && day.list[id].checkout) redo(id); else gtCk(id) });
+  on('vd', gtVoid);
+  on('cx', gtCancel);
+}
+window.gtRedraw = function(){ if (store === 'guotu' && day) draw() };
+window.gtMark = async function(id, m){
+  var j = await staffApi('/staff/guotu', { op: 'mark', date: date, id: id, k: m ? m.k : '', why: m ? m.why : '' });
+  if (!j || !j.ok) throw new Error((j && j.error) || '伺服器沒有回應');
+  day = j.day;
+};
 
 /* 沒填過就當 1 位 */
 function teachers(half){ var v = day && day.teachers ? day.teachers[half] : null; return v == null ? 1 : +v }
@@ -175,7 +207,7 @@ window.gtCap = function(i){
   if (v !== '' && !/^\d+$/.test(v)) return alert('請填數字');
   call({ op: 'cap', slot: i, cap: v === '' ? null : Number(v) });
 };
-window.gtCancel = function(id){ var b = day && day.list && day.list[id]; if (b && confirm('取消 ' + b.name + ' 的預約嗎？')) call({ op: 'cancel', id: id }) };
+window.gtCancel = function(id){ var b = day && day.list && day.list[id]; if (b && confirm('確定取消 ' + b.name + ' 的預約？\n名額會立刻釋出。' + (b.dep ? '\n\n這筆已收訂金 $' + (+b.dep.amount).toLocaleString() + '，要不要退請另外處理。' : ''))) call({ op: 'cancel', id: id }) };
 
 /* ══ 手動登記／修改（版面跟旗艦的「手動登記預約」一樣，欄位只留國圖用得到的）══ */
 function sheet(html){
@@ -190,27 +222,29 @@ function sheet(html){
   $('gtSheet').innerHTML = html; m.classList.add('on');
 }
 function close(){ var m = $('gtMask'); if (m) m.classList.remove('on') }
-window.gtEdit = function(id){ gtManual(id) };
-window.gtManual = function(id){
+window.gtManual = function(id, repeatId){
   var eb = id && day && day.list && day.list[id] ? Object.assign({ id: id }, day.list[id]) : null;
+  /* 約下次：帶同一位客人的資料開新的一筆，日期先抓下週同一天 */
+  var rp = !eb && repeatId && day && day.list && day.list[repeatId], src = eb || rp, day0 = date;
+  if (rp) { var nx = new Date(date + 'T12:00:00'); nx.setDate(nx.getDate() + 7); day0 = ymd(nx) }
   if (typeof catLoad === 'function' && (typeof catRows === 'undefined' || !catRows)) catLoad().then(function(){ if ($('gtSheet') && $('gm-course')) fillCourses() }).catch(function(){});
-  var picked = eb ? [eb.slot].concat(eb.slot2 != null ? [eb.slot2] : []) : [];
-  var adults = eb ? (eb.adults != null || eb.kids != null ? +eb.adults || 0 : +eb.people || 1) : 1, kids = eb ? +eb.kids || 0 : 0;
-  sheet('<h3>' + (eb ? '修改預約' : '手動登記預約') + '</h3><div class="bk-sh2">' + (eb ? '改完會直接覆蓋・國圖店' : '代客人預約、現場加開・國圖店') + '</div>' +
-    '<div class="bk-f2"><div class="bk-f"><label>姓名 *</label><input id="gm-name" autocomplete="off" value="' + esc(eb ? eb.name : '') + '"></div>' +
-      '<div class="bk-f"><label>電話</label><input id="gm-phone" inputmode="tel" value="' + esc(eb ? eb.phone : '') + '"></div></div>' +
+  var picked = src ? [src.slot].concat(src.slot2 != null ? [src.slot2] : []) : [];
+  var adults = src ? (src.adults != null || src.kids != null ? +src.adults || 0 : +src.people || 1) : 1, kids = src ? +src.kids || 0 : 0;
+  sheet('<h3>' + (eb ? '修改預約' : rp ? '約下次' : '手動登記預約') + '</h3><div class="bk-sh2">' + (eb ? '改完會直接覆蓋・國圖店' : '代客人預約、現場加開・國圖店') + '</div>' +
+    '<div class="bk-f2"><div class="bk-f"><label>姓名 *</label><input id="gm-name" autocomplete="off" value="' + esc(src ? src.name : '') + '"></div>' +
+      '<div class="bk-f"><label>電話</label><input id="gm-phone" inputmode="tel" value="' + esc(src ? src.phone : '') + '"></div></div>' +
     '<div class="bk-f2"><div class="bk-f"><label>大人 *</label><input id="gm-adult" inputmode="numeric" value="' + adults + '"></div>' +
       '<div class="bk-f"><label>小孩</label><input id="gm-kid" inputmode="numeric" value="' + kids + '"></div></div>' +
-    '<div class="bk-f" id="gm-childBox" style="display:' + (kids ? '' : 'none') + '"><label>小朋友姓名（選填）</label><input id="gm-child" placeholder="方便老師點名、稱呼小朋友" value="' + esc(eb ? eb.childName : '') + '"></div>' +
-    '<div class="bk-f2"><div class="bk-f"><label>日期</label><input type="date" id="gm-date" value="' + date + '"></div>' +
+    '<div class="bk-f" id="gm-childBox" style="display:' + (kids ? '' : 'none') + '"><label>小朋友姓名（選填）</label><input id="gm-child" placeholder="方便老師點名、稱呼小朋友" value="' + esc(src ? src.childName : '') + '"></div>' +
+    '<div class="bk-f2"><div class="bk-f"><label>日期</label><input type="date" id="gm-date" value="' + day0 + '"></div>' +
       '<div class="bk-f"><label>時段（可複選，連堂就選兩個相鄰的）</label><div class="bk-ways" id="gm-slots"></div><div class="bk-left" id="gm-left"></div></div></div>' +
     '<div class="bk-f"><label>課程</label><select id="gm-course"></select>' +
       '<input id="gm-course2" placeholder="其他課程（自己打）" style="margin-top:8px;display:none" value=""></div>' +
-    '<div class="bk-f"><label>金額</label><input id="gm-amt" inputmode="numeric" value="' + (eb && +eb.total ? +eb.total : '') + '"><div class="bk-left">選課程後自動帶入（單價 × 人數），不選也能直接手打</div></div>' +
+    '<div class="bk-f"><label>金額</label><input id="gm-amt" inputmode="numeric" value="' + (src && +src.total ? +src.total : '') + '"><div class="bk-left">選課程後自動帶入（單價 × 人數），不選也能直接手打</div></div>' +
     '<div class="bk-f"><label>備註</label><textarea id="gm-note" rows="2" placeholder="例：想畫自己的貓">' + esc(eb ? eb.note : '') + '</textarea></div>' +
     '<div class="bk-act"><button class="bk-cancel" onclick="gtClose()">取消</button><button class="bk-save" id="gm-ok">' + (eb ? '儲存修改' : '登記') + '</button></div>');
 
-  var amtTouched = !!(eb && +eb.total);
+  var amtTouched = !!(src && +src.total);
   function people(){ return (+$('gm-adult').value || 0) + (+$('gm-kid').value || 0) }
   function drawSlots(){
     $('gm-slots').innerHTML = SLOTS.map(function(t, i){ return '<div class="bk-way' + (picked.indexOf(i) >= 0 ? ' on' : '') + '" data-i="' + i + '">' + t + '</div>' }).join('');
@@ -225,7 +259,7 @@ window.gtManual = function(id){
     $('gm-left').textContent = picked.length && sameDay ? picked.map(function(i){ var l = capOf(i) - used(i, eb && eb.id); return SLOTS[i].slice(0, 5) + (l < 0 ? ' 已超過 ' + -l : ' 剩 ' + l) + ' 位' }).join('　') : '';
   }
   function fillCourses(){
-    var rows = courseRows(), cur = eb ? eb.course || '' : '', hit = false, cats = [];
+    var rows = courseRows(), cur = src ? src.course || '' : '', hit = false, cats = [];
     rows.forEach(function(r){ if (cats.indexOf(r.cat) < 0) cats.push(r.cat) });
     var opts = '<option value="">— 選課程 —</option>' + cats.map(function(c){
       return '<optgroup label="' + esc(c) + '">' + rows.filter(function(r){ return r.cat === c }).map(function(r){
@@ -270,55 +304,111 @@ window.gtManual = function(id){
   };
 };
 window.gtClose = close;
-/* ══ 核銷扣點 ══ */
+/* ══ 收訂金（跟旗艦同一個畫面；只記在這筆預約上，不進旗艦的帳）══ */
+function deposit(id){
+  var b = day && day.list && day.list[id]; if (!b || b.checkout) return;
+  var on = date, st = window.bkGt.dep(toBk(Object.assign({ id: id }, b))), paid = st.s === 'paid', way = st.way && st.way !== 'points' ? st.way : 'linepay';
+  sheet('<h3>' + (paid ? '訂金紀錄' : '登記訂金') + '</h3><div class="bk-sh2">' + esc(on) + '　' + SLOTS[b.slot] + '　' + esc(b.name) + '</div>' +
+    (paid ? '<div class="bk-warn">這筆已經登記過了。改完會覆蓋原本的紀錄。</div>'
+      : '<div class="bk-info">' + (st.s === 'wait' ? '客人在預約時選的是 <b>' + esc(b.deposit) + '</b>，' : '') + '請先確認錢真的收到了再按確認。核銷時會自動扣抵。</div>') +
+    '<div class="bk-f"><label>訂金金額</label><input id="gd-amt" inputmode="numeric" value="' + (st.amt || window.bkGt.amt) + '"></div>' +
+    '<div class="bk-f"><label>實際收款方式</label><div class="bk-ways" id="gd-ways"></div></div>' +
+    '<div class="bk-f" id="gd-l5w"><label>末五碼</label><input id="gd-l5" inputmode="numeric" maxlength="5" placeholder="例如 12345" value="' + esc(st.last5 || '') + '"><div class="bk-left">方便之後對帳用，沒有的話可以先空著。</div></div>' +
+    '<div class="bk-f"><label>收款日期</label><input id="gd-day" type="date" value="' + (st.date ? st.date.replace(/\//g, '-') : ymd(new Date())) + '"><div class="bk-left">客人哪天付的就填哪天。</div></div>' +
+    '<div class="bk-act">' + (paid ? '<button class="bk-cancel" id="gd-off">取消收款</button>' : '') + '<button class="bk-cancel" onclick="gtClose()">關閉</button><button class="bk-save" id="gd-ok">' + (paid ? '確認修改' : '確認已收') + '</button></div>');
+  function ways(){
+    drawWays('gd-ways', window.bkGt.ways.filter(function(p){ return !p.member }), way, function(k){ way = k; ways() });
+    $('gd-l5w').style.display = way === 'linepay' || way === 'transfer' ? '' : 'none';
+  }
+  ways();
+  async function save(btn, body){
+    if (busy) return; busy = true; btn.disabled = true; var t = btn.textContent; btn.textContent = '處理中…';
+    var ok = false; try { ok = await call(Object.assign({ op: 'deposit', id: id }, body), on) } finally { busy = false }
+    if (ok) close(); else { btn.disabled = false; btn.textContent = t }
+  }
+  if (paid) $('gd-off').onclick = function(){ if (confirm('要把這筆訂金改回「待收」嗎？')) save(this, { off: true }) };
+  $('gd-ok').onclick = function(){
+    var a = Math.round(+$('gd-amt').value || 0), d = $('gd-day').value;
+    if (!(a > 0)) return alert('訂金金額要大於 0');
+    if (!d) return alert('請填收款日期');
+    if (d > ymd(new Date()) && !confirm('收款日期比今天還晚，確定嗎？')) return;
+    save(this, { amt: a, way: way, day: d.replace(/-/g, '/'), last5: way === 'linepay' || way === 'transfer' ? $('gd-l5').value.trim() : '' });
+  };
+}
+function drawWays(el, list, cur, pick){
+  $(el).innerHTML = list.map(function(p){ return '<div class="bk-way' + (cur === p.k ? ' on' : '') + '" data-w="' + p.k + '">' + p.n + '</div>' }).join('');
+  $(el).querySelectorAll('[data-w]').forEach(function(x){ x.onclick = function(){ pick(x.dataset.w) } });
+}
+/* ══ 核銷（扣點、扣堂，或當面收錢；已收訂金自動扣抵）══ */
 window.gtCk = async function(id){
   var b = day && day.list && day.list[id]; if (!b || b.checkout) return;
-  var who = null, no = 0, on = date, amt0 = +b.total || 0;
-  sheet('<h3>核銷扣點</h3><div class="bk-sh2">' + esc(on) + '　' + SLOTS[b.slot] + '　' + esc(b.name) + '　' + pplText(b) + '</div>' +
+  var who = null, state = '', no = 0, on = date, amt0 = +b.total || 0, dep = b.dep && b.dep.status === 'paid' ? +b.dep.amount || 0 : 0;
+  var way = /堂/.test(b.deposit || '') ? 'sessions' : 'points', touched = way === 'sessions';
+  sheet('<h3>核銷</h3><div class="bk-sh2">' + esc(on) + '　' + SLOTS[b.slot] + '　' + esc(b.name) + '　' + pplText(b) + '</div>' +
     '<div class="bk-info">' + esc(b.course || '（沒寫課程）') + '</div>' +
-    '<div class="bk-f"><label>扣誰的點數（電話）</label><input id="gk-ph" inputmode="tel" value="' + esc(b.phone || '') + '"><div class="bk-left" id="gk-who"></div></div>' +
-    '<div class="bk-f"><label>扣幾點（1 點＝1 元）</label><input id="gk-amt" inputmode="numeric" value="' + (amt0 || '') + '"></div>' +
+    '<div class="bk-f"><label>付款方式</label><div class="bk-ways" id="gk-ways"></div></div>' +
+    '<div class="bk-f"><label id="gk-phl"></label><input id="gk-ph" inputmode="tel" value="' + esc(b.phone || '') + '"><div class="bk-left" id="gk-who"></div></div>' +
+    '<div class="bk-f" id="gk-amtw"><label>課程金額（1 點＝1 元）</label><input id="gk-amt" inputmode="numeric" value="' + (amt0 || '') + '"></div>' +
+    '<div class="bk-f" id="gk-sesw"><label>扣幾堂</label><input id="gk-ses" inputmode="decimal" value="' + (+b.people || 1) * (b.slot2 != null ? 2 : 1) + '"></div>' +
     '<div class="bk-calc" id="gk-calc"></div>' +
-    '<div class="bk-act"><button class="bk-cancel" onclick="gtClose()">取消</button><button class="bk-save" id="gk-ok" disabled>確認扣點</button></div>');
+    '<div class="bk-act"><button class="bk-cancel" onclick="gtClose()">取消</button><button class="bk-save" id="gk-ok" disabled>確認核銷</button></div>');
   var amtOf = function(){ var v = $('gk-amt').value.trim(); return /^\d+$/.test(v) ? +v : 0 };
+  var sesOf = function(){ var v = +$('gk-ses').value; return v > 0 && v <= 50 && Number.isInteger(v * 2) ? v : 0 };
   function calc(){
-    var n = amtOf(), short = who && n > who.points;
-    $('gk-calc').innerHTML = !who ? '' : !n ? '請填要扣幾點' : '目前 ' + who.points.toLocaleString() + ' 點 − ' + n.toLocaleString() + ' 點 ＝ <b>剩 ' + (who.points - n).toLocaleString() + ' 點</b>' +
-      (!short && n >= 500 ? '<br>送紅利 <b>＋' + Math.floor(n / 500) + ' 點</b>' : '') +
-      (short ? '<div class="bk-err">點數不夠，不能扣。請先儲值，或換一支電話代扣。</div>' : '');
-    $('gk-ok').disabled = busy || !who || !n || short;
+    var n = amtOf(), ses = way === 'sessions', mem = ses || way === 'points', use = Math.min(dep, n), due = n - use, s = sesOf(), h = '', bad = '';
+    $('gk-amtw').style.display = ses ? 'none' : ''; $('gk-sesw').style.display = ses ? '' : 'none';
+    $('gk-phl').textContent = mem ? '扣誰的' + (ses ? '堂數' : '點數') + '（電話）' : '會員電話（送紅利用，不是會員可以留空）';
+    if (ses) {
+      if (who && s) h = '目前 ' + who.sessions + ' 堂 − ' + s + ' 堂 ＝ <b>剩 ' + (who.sessions - s) + ' 堂</b>';
+      if (who && !s) bad = '請填要扣幾堂'; else if (who && s > who.sessions) bad = '堂數不夠，不能扣。';
+      if (dep) h += '<br>這筆已收訂金 $' + dep.toLocaleString() + '，扣堂數不會用到，請記得退還或另外處理。';
+    } else if (!n) h = who || !mem ? '請填課程金額' : '';
+    else {
+      if (dep) h = '課程 $' + n.toLocaleString() + ' − 已收訂金 $' + use.toLocaleString() + ' ＝ $' + due.toLocaleString() + (dep > n ? '（訂金多 $' + (dep - n).toLocaleString() + '，請記得退）' : '') + '<br>';
+      if (way === 'points') { h = who ? h + '目前 ' + who.points.toLocaleString() + ' 點 − ' + due.toLocaleString() + ' 點 ＝ <b>剩 ' + (who.points - due).toLocaleString() + ' 點</b>' : '';
+        if (who && due > who.points && due) bad = '點數不夠，不能扣。請先儲值，換一支電話代扣，或改別的付款方式。' }
+      else h += '這次要收 <b>$' + due.toLocaleString() + '</b>（' + esc(wayName(way)) + '）';
+      if (who && !bad && n >= 500) h += '<br>送紅利 <b>＋' + Math.floor(n / 500) + ' 點</b>';
+    }
+    $('gk-calc').innerHTML = h + (bad ? '<div class="bk-err">' + bad + '</div>' : '');
+    $('gk-ok').disabled = busy || !!bad || state === 'wait' || (mem && !who) || (ses ? !s : !n);
   }
+  function ways(){ drawWays('gk-ways', window.bkGt.ways, way, function(k){ way = k; touched = true; ways(); find() }); }
   async function find(){
-    var mine = ++no, ph = $('gk-ph').value.replace(/\D/g, ''); who = null; calc();
-    if (ph.length < 9) { $('gk-who').textContent = ph ? '' : '請填會員電話'; return }
-    $('gk-who').textContent = '查詢中…';
+    var mine = ++no, ph = $('gk-ph').value.replace(/\D/g, ''), mem = way === 'points' || way === 'sessions'; who = null; state = '';
+    if (ph.length < 9) { $('gk-who').textContent = mem && !ph ? '請填會員電話' : ''; return calc() }
+    state = 'wait'; calc(); $('gk-who').textContent = '查詢中…';
     var m = null, bad = false;
     try { m = await window.bkHomeMember(ph) } catch (e) { bad = true }
     if (mine !== no || !$('gk-who')) return;
-    who = m;
-    $('gk-who').innerHTML = bad ? '讀不到會員資料，請再試一次' : m ? '<b>' + esc(m.name || '（未填姓名）') + '</b>　目前 ' + m.points.toLocaleString() + ' 點' : '找不到這位會員，沒有點數可以扣';
+    who = m; state = '';
+    /* 一打開就幫忙選好：有點數扣點數，只有堂數扣堂數，不是會員改收現金 */
+    if (!touched && !bad) { touched = true; if (!m) way = 'cash'; else if (m.points <= 0) way = m.sessions > 0 ? 'sessions' : 'cash'; ways(); mem = way === 'points' || way === 'sessions' }
+    $('gk-who').innerHTML = bad ? '讀不到會員資料，請再試一次' : m ? '<b>' + esc(m.name || '（未填姓名）') + '</b>　目前 ' + m.points.toLocaleString() + ' 點・' + m.sessions + ' 堂' : mem ? '找不到這位會員，沒有點數可以扣' : '不是會員，不送紅利';
     calc();
   }
-  $('gk-ph').oninput = find; $('gk-amt').oninput = calc;
+  $('gk-ph').oninput = function(){ touched = true; find() }; $('gk-amt').oninput = calc; $('gk-ses').oninput = calc;
   $('gk-ok').onclick = async function(){
-    if (busy || !who) return;
-    var n = amtOf(), w = who;
-    if (on > ymd(new Date()) && !confirm('這堂課是 ' + on + '，還沒到。確定現在就扣點嗎？')) return;
-    busy = true; this.disabled = true; this.textContent = '扣點中…';
+    if (busy) return;
+    var body = { op: 'checkout', id: id, way: way, amt: way === 'sessions' ? amt0 : amtOf(), dep: way === 'sessions' ? 0 : dep, payer: who ? who.phone : $('gk-ph').value };
+    if (way === 'sessions') body.sessions = sesOf();
+    if (on > ymd(new Date()) && !confirm('這堂課是 ' + on + '，還沒到。確定現在就核銷嗎？')) return;
+    busy = true; this.disabled = true; this.textContent = '核銷中…';
     var ok = false;
-    try { ok = await call({ op: 'checkout', id: id, amt: n, payer: w.phone }, on) } finally { busy = false }
+    try { ok = await call(body, on) } finally { busy = false }
     if (ok) return close();
-    var k = $('gk-ok'); if (k) { k.textContent = '確認扣點'; find() }
+    var k = $('gk-ok'); if (k) { k.textContent = '確認核銷'; find() }
     call({ op: 'get' });
   };
-  find();
+  ways(); find(); calc();
 };
+/* 修正核銷：先作廢（點數、紅利退回）再重新核銷 */
+async function redo(id){ if (!may('void')) return alert('修正核銷要先作廢原本那筆，你的帳號沒有作廢的權限。'); await gtVoid(id); if (day && day.list && day.list[id] && !day.list[id].checkout) gtCk(id) }
 window.gtVoid = async function(id){
   var b = day && day.list && day.list[id], c = b && b.checkout; if (!c || busy) return;
-  if (!confirm('作廢 ' + b.name + ' 的核銷？\n\n會退回 ' + (+c.usePoints).toLocaleString() + ' 點給 ' + (c.payerName || c.payerPhone) + (+c.bonus ? '，收回紅利 ' + c.bonus + ' 點' : '') + '。預約會留著，可以重新核銷。')) return;
+  if (!confirm('作廢 ' + b.name + ' 的核銷？\n\n' + (+c.useSessions ? '會退回 ' + c.useSessions + ' 堂給 ' + (c.payerName || c.payerPhone) + '。' : +c.usePoints ? '會退回 ' + (+c.usePoints).toLocaleString() + ' 點給 ' + (c.payerName || c.payerPhone) + '。' : +c.due ? '當天收的 $' + (+c.due).toLocaleString() + ' 要不要退請另外處理。' : '') + (+c.bonus ? '會收回紅利 ' + c.bonus + ' 點。' : '') + '預約會留著，可以重新核銷。')) return;
   busy = true; try { await call({ op: 'void', id: id }) } finally { busy = false }
 };
-window.gtBal = function(id){ var b = day && day.list && day.list[id]; if (b && window.bkHomeBalance) window.bkHomeBalance(b.phone, b.name) };
 
 window.gtStore = function(v){
   store = v;

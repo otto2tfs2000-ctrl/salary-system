@@ -1289,7 +1289,7 @@ function bkShipBannerHtml(){
     .sort(function(a,c){ return String(a.expectDate||"9").localeCompare(String(c.expectDate||"9")) });
   var sent=live.filter(function(s){ return s.status==="shipped" })
     .sort(function(a,c){ return String(c.shippedDate||"").localeCompare(String(a.shippedDate||"")) });
-  function who(s){ return '<b>'+esc(s.recipient||s.customer||"客人")+'</b>' }
+  function who(s){ return (s.store==="guotu"?'【國圖】':'')+'<b>'+esc(s.recipient||s.customer||"客人")+'</b>' }
   var h='<div class="bk-shbar"><span class="bk-shhist" data-shhist="1">寄送紀錄 ›</span>';
   if(pend.length){
     h+='<div class="bk-shbh">📦 待寄送：'+pend.length+' 件</div>'+pend.map(function(s){
@@ -1379,8 +1379,25 @@ function bkMarkTag(b){
   return '<button type="button" class="bk-tag bk-mark'+(x?" mk-"+x.k:"")+'" data-mark="'+esc(b.id)+'">'+
     (x?x.ic+" "+esc(m.why||x.n):"＋標記")+'</button>';
 }
+/* 國圖的預約（2026-12-23 大熊：國圖卡片要跟旗艦一模一樣）：guotu.js 把國圖預約轉成跟旗艦一樣的格式放這裡（gt:1），
+   卡片、作品紀錄、標記、寄送直接共用旗艦這一套；收訂金、核銷、報到、修改、取消由 guotu.js 自己處理（資料在 guotuBoard）。 */
+var bkGtList=[];
+function bkAnyBk(id){ return bkList.concat(bkGtList).filter(function(x){ return x.id===id })[0] }
+window.bkGt={
+  card:function(b){ return bkCard(b) },
+  set:function(list){ bkGtList=list },
+  load:function(){ return Promise.all([bkLoadIndex().catch(function(){}),bkLoadMemos(),bkLoadShips()]) },
+  bind:function(root){
+    bkMemoBind(root); bkShipBind(root);
+    root.querySelectorAll("[data-sp]").forEach(function(el){ el.onclick=function(){
+      var b=bkAnyBk(el.dataset.sp); if(b)bkSellPlanFor(bkResolvedPhone(b),b.customer.name,"guotu") } });
+    root.querySelectorAll(".bk-nm").forEach(function(el){ el.onclick=function(){
+      var b=bkAnyBk(el.dataset.bid); if(b)bkShowBalance(bkResolvedPhone(b),b.customer.name,b) } });
+  },
+  dep:bkDepState, way:bkWayName, ways:PAYWAYS, amt:DEPOSIT_AMT
+};
 function bkMarkSheet(id){
-  var b=bkList.filter(function(x){ return x.id===id })[0]; if(!b)return;
+  var b=bkAnyBk(id); if(!b)return;
   var p=bkNorm(bkResolvedPhone(b)), m=bkMarkOf(b), kind=m?m.k:"";
   bkSheet('<h3>客戶標記</h3><div class="bk-sh2">'+esc(b.customer&&b.customer.name||"")+'　'+
       (p?"標一次，以後這支電話的預約都會出現，客人看不到":"這筆沒有電話，標記只會留在這一次預約")+
@@ -1410,8 +1427,11 @@ function bkMarkSheet(id){
       /* 沒電話時標的、後來補了電話：那筆預約上的舊標記要清掉，不然拿不掉 */
       if(!p||b.mark){
         var nm=k&&!p?{k:k,why:w,by:(typeof ME!=="undefined"&&ME&&ME.displayName)||"",at:new Date().toISOString()}:null;
-        var r=await bkPatch("/bookings/"+id+".json",{mark:nm});
-        if(!r.ok)throw new Error("HTTP "+r.status);
+        if(b.gt)await window.gtMark(id,nm);
+        else{
+          var r=await bkPatch("/bookings/"+id+".json",{mark:nm});
+          if(!r.ok)throw new Error("HTTP "+r.status);
+        }
         b.mark=nm;
       }
       bkClose(); bkRender(true);
@@ -1758,10 +1778,11 @@ function bkMemoHist(phone){
 
 /* 課後登記作品：選狀態＋拍照＋一句話 */
 function bkMemoSheet(bid){
-  var b=bkList.filter(function(x){ return x.id===bid })[0]; if(!b)return;
+  var b=bkAnyBk(bid); if(!b)return;
   var ph=bkMemoSaveKey(b), noPh=/^b_/.test(ph);
   var who=(b.customer&&(b.customer.childName||b.customer.name))||"";
   var course=(b.items||[]).filter(Boolean).map(function(i){ return i.name||"" }).filter(Boolean).join("、");
+  if(b.gt)course="【國圖】"+course;   /* 作品履歷、待取作品兩店共用，要看得出東西放在哪一店 */
   var day=b.date||ds(new Date());
   var rd=(function(){ var p=String(day).split("/"); var d=new Date(+p[0],+p[1]-1,+p[2]); d.setDate(d.getDate()+MEMO_KEEP_DAYS); return ds(d) })();
   var pics=[], kind="";
@@ -1918,8 +1939,9 @@ async function bkShipSheet(shipId,bookingId,memoRef){
   var s=shipId?bkShips.filter(function(x){ return x.id===shipId })[0]:null;
   if(shipId&&!s)return;
   var bid=s?s.bookingId:(bookingId||"");
-  var b=bid?bkList.filter(function(x){ return x.id===bid })[0]:null;
+  var b=bid?bkAnyBk(bid):null;
   var cust=(b&&b.customer)||{};
+  var gt=s?s.store==="guotu":!!(b&&b.gt);   /* 國圖的寄送：運費不記進旗艦的現金流 */
   var way=(s&&s.way)||"home", fee=(s&&s.feeStatus)||"unpaid", feeWay=(s&&s.feeWay)||"cash";
   var photos=[]; /* {key,kind,data,isNew,del}；data 是壓縮過的照片，或寄放作品的照片網址 */
   var works=(s&&Array.isArray(s.works))?s.works.slice():[]; /* 帶入的寄放作品 [{phone,id}] */
@@ -1951,7 +1973,7 @@ async function bkShipSheet(shipId,bookingId,memoRef){
      '<input id="shFee" inputmode="numeric" placeholder="金額" value="'+(s&&+s.fee?+s.fee:"")+'">'+
      '<div class="bk-ways" id="shFees"></div></div>'+
      '<div id="shFeeWayBox" style="display:none;margin-top:8px"><div class="bk-ways" id="shFeeWays"></div>'+
-     '<div class="bk-shmsg">收了會自動記進現金流（財務的手動補登），不用另外記</div></div></div>'+
+     '<div class="bk-shmsg">'+(gt?"國圖的運費只記在這筆寄送上，不會進旗艦的現金流":"收了會自動記進現金流（財務的手動補登），不用另外記")+'</div></div></div>'+
    (sent?'<div class="bk-f2"><div class="bk-f"><label>物流</label><input id="shCarrier" value="'+esc(s.carrier||"")+'"></div>'+
      '<div class="bk-f"><label>單號</label><input id="shTrk" value="'+esc(s.trackingNo||"")+'"></div></div>':'')+
    '<div class="bk-f"><label>照片（對照用，不會寄給客人）</label>'+
@@ -2154,6 +2176,7 @@ async function bkShipSheet(shipId,bookingId,memoRef){
       rec.lineUserId=await shipFindUid(null,b)||"";
       if(!rec.lineUserId){ var m=await bkMember(mbPhone(rec.phone)); if(m&&m.lineUserId)rec.lineUserId=m.lineUserId }
       if(works.length)rec.works=works;
+      if(gt)rec.store="guotu";
       rec.status="pending"; rec.voided=false;
       rec.createdBy=shipWho(); rec.createdAt=new Date().toISOString();
       var r2=await fetch(salf("/shipments.json"),shipJSON("POST",rec));
@@ -2165,7 +2188,7 @@ async function bkShipSheet(shipId,bookingId,memoRef){
     var warn=[];
     try{ await shipSavePhotos(id,photos) }catch(e){ warn.push("照片沒存成功（"+e.message+"），請打開這筆重新加照片") }
     try{
-      var mid=await shipSyncFee(id,rec,s);
+      var mid=gt?"":await shipSyncFee(id,rec,s);
       if(mid!==((s&&s.feeManualId)||""))await fetch(salf("/shipments/"+id+".json"),shipJSON("PATCH",{feeManualId:mid}));
     }catch(e){ warn.push("運費沒記進現金流（"+e.message+"），請到財務手動補登") }
     if(warn.length)alert("寄送資料已經存好了，但是：\n・"+warn.join("\n・"));
@@ -2191,7 +2214,7 @@ async function bkShipSheet(shipId,bookingId,memoRef){
 /* 按「已寄出」：填單號（可以拍託運單讓 AI 抓）、傳 LINE 通知客人 */
 async function bkShipSend(id){
   var s=bkShips.filter(function(x){ return x.id===id })[0]; if(!s)return;
-  var b=s.bookingId?bkList.filter(function(x){ return x.id===s.bookingId })[0]:null;
+  var b=s.bookingId?bkAnyBk(s.bookingId):null;
   var w=shipWay(s.way), label=null;
   bkSheet(
    '<h3>已寄出：'+esc(s.recipient||"")+'</h3>'+
@@ -2698,17 +2721,11 @@ function bkHomeTag(phone,here){
   return '<span class="bk-tag" style="background:'+(x.store==="guotu"?"#FCE4EC;color:#AD1457;border:1.5px solid #E91E63":"#E3F2FD;color:#1565C0;border:1.5px solid #1E88E5")+';font-weight:700" title="這位是'+(x.store==="guotu"?"國圖":"旗艦")+'店的會員">'+BK_HOME[x.store]+'</span>';
 }
 window.bkHomeTag=function(phone,here){ return bkIndexReady?bkHomeTag(phone,here):"" };
-/* 國圖卡片點姓名看點數（2026-12-23）：會員資料兩店共用，直接開旗艦那個視窗；電話先對回會員的主鍵電話 */
-window.bkHomeBalance=async function(phone,name){
-  var p=""; try{ p=await bkFindPhone(phone) }catch(e){ alert("現在讀不到會員資料，請等一下再試。"); return }
-  return bkShowBalance(p||phone,name);
-};
 /* 國圖核銷視窗用：查這支電話的會員和即時點數，查不到回 null */
 window.bkHomeMember=async function(phone){
   var p=await bkFindPhone(phone); if(!p)return null;
-  var m=await staffMember(p); return m?{phone:p,name:m.name||"",points:+(m.cache&&m.cache.points)||0}:null;
+  var m=await staffMember(p); return m?{phone:p,name:m.name||"",points:+(m.cache&&m.cache.points)||0,sessions:+(m.cache&&m.cache.sessions)||0}:null;
 };
-window.bkHomeLoad=function(){ return bkLoadIndex().catch(function(){}) };
 async function bkLoadIndex(){
   if(bkIndexReady&&Date.now()-bkIndexAt<BK_INDEX_TTL)return;
   bkBuildIndex(await staffMembers(false)||{});
@@ -2816,18 +2833,19 @@ window.bkDepositMoved=function(list,info){
    新客（預約卡片上有 NEW 標籤）通常還沒建過會員檔，按這顆鈕會像沒反應一樣，
    容易被誤會成系統壞掉。這裡改成找不到會員就先用預約單上的姓名電話幫他建一筆，
    跟手動走「新增會員」再賣方案的結果完全一樣，只是省掉多開一個表單重打一次電話姓名。 */
-async function bkSellPlanFor(phone,name){
+async function bkSellPlanFor(phone,name,store){
   if(!phone){ alert("這筆沒有留可對應的電話，沒辦法賣方案，請先在「修改」裡幫客人補電話。"); return }
   if(typeof mbLoad==="function")await mbLoad();
   if(typeof mbSell!=="function"){ alert("會員模組還沒載入，請重新整理頁面再試一次。"); return }
   var p=mbNorm(phone);
   if(!mbList.some(function(m){return m.phone===p})){
     var rec={phone:p,name:name||"",note:"",createdAt:mbNow(),cache:{points:0,sessions:0,bonus:0}};
+    if(store)rec.store=store;
     try{
       await fetch(mbf("/members/"+p+".json"),{method:"PUT",
         headers:{"Content-Type":"application/json"},body:JSON.stringify(rec)});
     }catch(e){ alert("這位客人還沒有會員資料，系統想幫他自動建立但失敗了，沒辦法賣方案：\n"+e.message); return }
-    mbList.push({phone:p,name:name||"",note:"",points:0,sessions:0,bonus:0,ledger:{},createdAt:rec.createdAt});
+    mbList.push({phone:p,name:name||"",note:"",store:store||"",points:0,sessions:0,bonus:0,ledger:{},createdAt:rec.createdAt});
   }
   bkClose();
   mbSell(p);
@@ -3164,6 +3182,7 @@ function bkShowLoadError(root,err){
 }
 async function bkRender(noReload){
   var root=document.getElementById("bkRoot"); if(!root)return;
+  if(window.gtRedraw)gtRedraw();   /* 正在看國圖：作品、標記、寄送存好後，國圖卡片也要跟著更新 */
   /* 第一次載入還沒結束：等它畫就好，先畫會是一塊空的排課板 */
   if(bkBusy&&!bkDrawnDate)return;
   if(!bkBusy&&!(noReload===true&&bkDrawnDate)){ bkBusy=true;
@@ -3181,6 +3200,7 @@ async function bkRender(noReload){
     ]); }
     catch(e){ loadErr=e||new Error("讀取失敗") }
     finally{ clearTimeout(loadTm); bkBusy=false; root.style.opacity=""; }
+    if(window.gtRedraw)gtRedraw();
     if(loadErr){ bkShowLoadError(root,loadErr); return } }
   bkDrawnDate=ds(bkDate);
   var d=bkDate, today=ds(new Date())===ds(d);
@@ -3829,6 +3849,7 @@ function bkCard(b){
   var items=(b.items||[]).map(function(i){
     var ad=(i.addons||[]).map(function(a){return a.name+(+a.qty>1?"×"+a.qty:"")}).join("、");
     return esc(i.name)+(i.spec?"("+esc(i.spec)+")":"")+" ×"+(i.qty||1)+(ad?"　加購："+(/急件|當天帶/.test(ad)?'<b style="color:var(--red)">⚡'+esc(ad)+"</b>":esc(ad)):"") }).join("、");
+  if(b.itemsText!=null)items=esc(b.itemsText);   /* 國圖的課程是一行文字，照原文顯示 */
   /* 待收就把方式一起寫出來，行政才知道要去 LINE Pay 還是銀行對帳，不用點進去看 */
   var depTag="";
   if(dp.s==="wait")
@@ -3838,11 +3859,12 @@ function bkCard(b){
       (dp.last5?'・末'+esc(dp.last5):'')+
       (dp.date?'　'+esc(dp.date.slice(5)):'')+'</span>';
   else if(dp.s==="points")
-    depTag='<span class="bk-tag s">訂金・儲值金預扣</span>';
+    depTag='<span class="bk-tag s">'+(b.gt&&/堂/.test(b.deposit.name)?"堂數扣抵":"訂金・儲值金預扣")+'</span>';
   else if(dp.s==="plan")
     depTag='<span class="bk-tag d">訂金 $'+dp.amt.toLocaleString()+' 已抵方案'+(dp.plan?'・'+esc(dp.plan):'')+'</span>';
   var doneHtml="";
-  if(c){
+  if(b.gt)doneHtml=b.doneHtml||"";
+  else if(c){
     var lines='<div class="bk-dline"><span>課程'+(+c.courseAmt2?"・"+esc(bkWayName(c.coursePay)):"")+
       '</span><b>$'+(+c.courseAmt||0).toLocaleString()+'</b></div>';
     if(+c.courseAmt2)
@@ -3873,7 +3895,7 @@ function bkCard(b){
       ' '+bkPplText(b)+
       /* 卡片上不再標 NEW（2026-09-23 老闆要求），分頁旁的紅點提醒照舊 */
       (!bkIndexReady?'':bkIsMember(b)?'<span class="bk-tag m">會員</span>':'<span class="bk-tag nc">新客</span>')+
-      (bkIndexReady?bkHomeTag(bkResolvedPhone(b),"flagship"):"")+
+      (bkIndexReady?bkHomeTag(bkResolvedPhone(b),b.gt?"guotu":"flagship"):"")+
       /* 從哪裡來的（2026-12-20）：廣告簡易版帶的代號 adLink，或預約頁記下的 App（via）。看廣告實際帶來幾筆預約用 */
       (function(){
         var t=b.adLink?"📣 廣告 "+b.adLink:b.via==="fb"?"📣 臉書進來":b.via==="ig"?"📣 IG 進來":"";
@@ -3918,6 +3940,7 @@ function bkCard(b){
         ?(SLOT_BASE[bkOddSlot(b)]
           ?'<span class="bk-tag t">'+esc(b.slot)+'</span>'
           :'<span class="bk-tag sp">⏰ 特殊時間 '+esc(b.slot)+'</span>'):'')+
+      (b.gtTags||"")+
       (b.source==="manual"?'<span class="bk-tag s">現場登記</span>':'')+
       (b.source==="ai-chat"?'<span class="bk-tag ai">AI待確認</span>':'')+
       bkMarkTag(b)+bkMemoChips(b)+'</div>'+
