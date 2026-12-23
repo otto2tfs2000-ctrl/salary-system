@@ -401,7 +401,7 @@ async function bkLoadAddons(){
     if(cat){
       var o2={};
       (cat.addons||[]).forEach(function(a){
-        (o2[a.course]=o2[a.course]||[]).push({name:a.name,price:a.price,sort:a.sort||99,spec:a.spec||"",unit:a.unit||"fixed",maxQty:a.maxQty||1,kind:a.kind||"extra",desc:a.desc||""});
+        (o2[a.course]=o2[a.course]||[]).push({name:a.name,price:a.price,sort:a.sort||99,spec:a.spec||"",unit:a.unit||"fixed",maxQty:a.kind==="rush"?Math.max(99,a.maxQty||1):(a.maxQty||1)/* 急件一律照件算 */,kind:a.kind||"extra",desc:a.desc||""});
       });
       Object.keys(o2).forEach(function(k){ o2[k].sort(function(a,b){return a.sort-b.sort}) });
       bkAddons=o2; return;
@@ -5901,7 +5901,7 @@ async function bkManual(editId,repeatId,holdId){
       if(k[0]==="size"&&fam)h+=fam.ups.map(function(u){
         var d=mPriceAs(r,u)-mPriceAs(r,fam.base);
         return '<button type="button" class="bk-way'+(+r.ci===u?' on':'')+'" data-up-i="'+i+'" data-up-ci="'+u+'" '+btn+'>加大到 '+
-          esc(bkCourses[u].spec)+'　'+(d>0?'+$'+d.toLocaleString()+'／位':'$'+mPriceAs(r,u).toLocaleString())+'</button>' }).join("");
+          esc(bkCourses[u].spec)+'　'+(d>0?'+$'+d.toLocaleString()+'／件':'$'+mPriceAs(r,u).toLocaleString())+'</button>' }).join("");
       h+=ads.map(function(a,ai){
         if((a.kind||"extra")!==k[0])return "";
         var cur=(r.addons||[]).filter(function(x){return x.name===a.name})[0], on=!!cur, mx=a.maxQty||1;
@@ -5911,7 +5911,7 @@ async function bkManual(editId,repeatId,holdId){
             ? '<span style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px">數量'+
               '<button type="button" class="bk-way" data-aq-i="'+i+'" data-aq-ai="'+ai+'" data-d="-1" style="padding:3px 9px">−</button><b'+(cur.auto?' data-aqn="'+i+'"':'')+'>'+(+cur.qty||1)+'</b>'+
               '<button type="button" class="bk-way" data-aq-i="'+i+'" data-aq-ai="'+ai+'" data-d="1" style="padding:3px 9px">＋</button>'+
-              '<span class="bk-cap">最多 '+mx+'</span></span>'
+              (k[0]==="rush"?'件':'<span class="bk-cap">最多 '+mx+'</span>')+'</span>'
             : '');
       }).join("");
       return h?'<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:7px"><span style="flex:0 0 76px;font-size:12.5px">'+k[1]+'</span>'+h+'</div>':"";

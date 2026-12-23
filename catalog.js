@@ -1238,6 +1238,7 @@ function catAddonsFor(r){
 function catAddonQty(a){ return Math.max(1, Math.min(99, parseInt(a.maxQty, 10) || 1)) }
 function catAddonPriceTxt(a){
   var q = catAddonQty(a);
+  if (catAddonKind(a) === 'rush') return '+NT$' + (+a.price || 0).toLocaleString() + '／件';   /* 急件一律照件算 */
   return (a.unit === 'hour' ? '每小時 ' : '+') + 'NT$' + (+a.price || 0).toLocaleString() + (q > 1 ? '／個（可選 1～' + q + ' 個）' : '');
 }
 async function catReadAddons(){
@@ -1318,7 +1319,7 @@ function catAddonDraw(){
   ups.forEach(function(x){
     var b = catUpBase(x), d = b ? (+x.pOrig || 0) - (+b.pOrig || 0) : 0;
     h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:6px">' +
-      '<div style="flex:1 1 200px;min-width:0"><span class="muted" style="font-size:var(--fs-xs)">⬆ 加大尺寸</span><br><b>加大到 ' + catEsc(x.spec) + '</b>　' + (d > 0 ? '+NT$' + d.toLocaleString() + '／位' : 'NT$' + (+x.pOrig || 0).toLocaleString()) + (x.on === false ? '　<span style="color:var(--red)">下架中</span>' : '') +
+      '<div style="flex:1 1 200px;min-width:0"><span class="muted" style="font-size:var(--fs-xs)">⬆ 加大尺寸</span><br><b>加大到 ' + catEsc(x.spec) + '</b>　' + (d > 0 ? '+NT$' + d.toLocaleString() + '／件' : 'NT$' + (+x.pOrig || 0).toLocaleString()) + (x.on === false ? '　<span style="color:var(--red)">下架中</span>' : '') +
       '<div class="muted" style="font-size:var(--fs-xs)">差價照兩個尺寸的價格自動算，要改就改那個尺寸的價格</div></div>' +
       (x.id === catEdit.id ? '<span class="muted" style="font-size:var(--fs-xs)">就是這一個</span>' : '<button type="button" class="btn btn-outline btn-sm" onclick="catOpen(\'' + x.id + '\')">編輯</button>') + '</div>';
   });
@@ -1345,7 +1346,7 @@ function catAddonDraw(){
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><select id="ad-scope" style="' + sty + '"><option value="all"' + (E.spec ? '' : ' selected') + '>這門課所有規格都有</option>' +
       (r.spec ? '<option value="spec"' + (E.spec ? ' selected' : '') + '>只有「' + catEsc(r.spec) + '」這個規格</option>' : '') + '</select>' +
       '</div>' +
-      '<div class="muted" style="font-size:var(--fs-xs);margin-bottom:8px">固定金額：加購一次收這個價。每小時：客人選幾小時就乘幾倍（例如地毯這種計時的課）。可以選數量：客人想加購幾個就乘幾倍（例如加購 8 個杯墊，每個 300 ＝ 2,400）。</div>' +
+      '<div class="muted" style="font-size:var(--fs-xs);margin-bottom:8px">固定金額：加購一次收這個價。每小時：客人選幾小時就乘幾倍（例如地毯這種計時的課）。可以選數量：客人想加購幾個就乘幾倍（例如加購 8 個杯墊，每個 300 ＝ 2,400）。急件一律照件數算，不用設數量。</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-gold btn-sm" onclick="catAddonSave()">儲存這個加購</button>' +
       '<button type="button" class="btn btn-outline btn-sm" onclick="catAddonEdit=null;catAddonDraw()">取消</button>' +
       (E._new ? '' : '<button type="button" class="btn btn-del btn-sm" style="margin-left:auto" onclick="catAddonDelete()">刪除</button>') + '</div>' +
