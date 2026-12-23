@@ -21,6 +21,15 @@ function rcData(){
   if (!S.recipes) S.recipes = {};
   return S.recipes;
 }
+/* 換掉一份用料清單。拿掉的要留墓碑，不然存檔補缺會從雲端把舊的補回來（2026-12-23：換材料變成新舊兩項都在）；
+   還在的把以前的墓碑取消（寫 false，不能刪 key，刪了又會從雲端補回來） */
+function rcSetItems(key, items){
+  var r = rcData()[key] || (rcData()[key] = { items: [], note: '' }), path = 'recipes.' + key + '.items';
+  (r.items || []).forEach(function(x){ if (x && !items.some(function(y){ return String(y.id) === String(x.id) })) tombstoneMark(path, x) });
+  var t = S.__deletedKeys && S.__deletedKeys[fbSafeTombKey(path)];
+  if (t) items.forEach(function(x){ var k = fbSafeTombKey(arrayItemKey(x)); if (t[k]) t[k] = false });
+  r.items = items; save();
+}
 /* 把名稱切成「文字段」和「數字段」，數字當數字比。
    純字串比對會把 2F 排到 25P 後面——因為它比的是第一個字元，
    「2」小於「2」再看第二個，「F」大於「5」。看起來就像亂排。
@@ -339,8 +348,8 @@ function rcDrawModal(c, r){
     var r2 = rcData()[rcOpen];
     if (r2.items.some(function(x){ return String(x.id) === String(this.value) }, this)) { alert('已經加過這項材料了'); this.value = ''; return; }
     var mm = rcMat(this.value);
-    r2.items.push({ id: this.value, qty: 1, scale: !!(mm && RC_SCALE_CATS.indexOf(mm.cat) >= 0) });
-    save(); rcDrawModal(c, r2);
+    rcSetItems(rcOpen, r2.items.concat([{ id: this.value, qty: 1, scale: !!(mm && RC_SCALE_CATS.indexOf(mm.cat) >= 0) }]));
+    rcDrawModal(c, r2);
   };
   var cp = document.getElementById('rc-copy');
   cp.onchange = function(){
@@ -349,8 +358,8 @@ function rcDrawModal(c, r){
     if (!src) return;
     if (!confirm('要用這個課程的材料覆蓋目前的清單嗎？')) { this.value = ''; return; }
     var r2 = rcData()[rcOpen];
-    r2.items = JSON.parse(JSON.stringify(src.items));
-    save(); rcDrawModal(c, r2);
+    rcSetItems(rcOpen, JSON.parse(JSON.stringify(src.items)));
+    rcDrawModal(c, r2);
   };
   var nt = document.getElementById('rc-note');
   nt.onchange = function(){ rcData()[rcOpen].note = this.value; save(); };
@@ -385,9 +394,7 @@ function rcSetQty(i, v){
 }
 function rcDel(i){
   var r = rcData()[rcOpen]; if (!r) return;
-  var removed = r.items[i];
-  if (removed) tombstoneMark('recipes.' + rcOpen + '.items', removed);
-  r.items.splice(i, 1); save();
+  rcSetItems(rcOpen, r.items.filter(function(x, n){ return n !== i }));
   var c = rcCourses.find(function(x){ return rcKey(x) === rcOpen });
   if (c) rcDrawModal(c, r);
 }

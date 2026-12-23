@@ -723,7 +723,7 @@ function catDrawModal(){
   ['cf-po', 'cf-pm', 'cf-pf', 'cf-early', 'cf-until', 'cf-pair'].forEach(function(id){ var x = document.getElementById(id); if (x) { x.oninput = catPreview; x.onchange = catPreview } });
   catPreview();
   e.featP = catFeatRaw(r); catFeatDraw();
-  catAddonEdit = null; catMatOpen = ''; catSzDraw(); catStoreDraw(); catAddonDraw();
+  catAddonEdit = null; catSzDraw(); catStoreDraw(); catAddonDraw();
   /* 換到另一個尺寸／課程時捲回最上面，不然停在原位、畫面又很像，會以為按了沒反應；同一筆重畫就留在原地 */
   var md = document.getElementById('cat-modal'); md.style.display = 'block';
   if (catDrawnId !== e.id) { catDrawnId = e.id; md.scrollTop = 0 }
@@ -1598,15 +1598,43 @@ async function catSzWrite(todo, base){
   }
 }
 /* 用料：設好的顯示幾項，要換再打開；沒設的直接在這裡選 */
-var catMatOpen = '';
-function catMatRedraw(id){ catSzRead(); catMatOpen = id; catSzDraw() }
+function catMatRedraw(){ catSzRead(); catSzDraw() }
+/* 用料直接列出來：是什麼、用幾個、可以刪、可以再加（2026-12-23 大熊：只寫「2 項」不知道是哪兩項） */
 function catMatHtml(x){
-  var n = catRecipeCount(x);
-  if (n && catMatOpen !== x.id) return '<div class="muted" style="font-size:var(--fs-xs);margin-top:6px">✓ 用料已設 ' + n + ' 項，核銷會自動扣　<a href="#" onclick="catMatRedraw(\'' + x.id + '\');return false" style="color:var(--gold3)">換材料</a></div>';
-  return catAltMat(x);
+  if (!catRecipeCount(x)) return catAltMat(x);
+  var its = S.recipes[catKey(x)].items, st = 'padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);background:#fff;box-sizing:border-box';
+  return '<div class="cmat" style="margin-top:8px;font-size:var(--fs-sm)"><b>核銷會扣的材料</b> <span class="muted" style="font-size:var(--fs-xs)">改了馬上生效</span>' + its.map(function(i, n){
+    var m = rcMat(i.id), g = catStr(i.grp), many = g && its.filter(function(y){ return catStr(y.grp) === g }).length > 1;
+    return '<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--border)"><span style="flex:1;min-width:0">' + (m ? catEsc(m.name) : '<span style="color:var(--red)">材料已刪除</span>') +
+      (many ? ' <span class="muted" style="font-size:var(--fs-xs)">只扣其中一種，核銷時選</span>' : '') + (m && m.noStock ? ' <span class="muted" style="font-size:var(--fs-xs)">只算成本，不扣庫存</span>' : '') + '</span>' +
+      '<input type="number" min="0" step="any" onwheel="this.blur()" aria-label="用量" value="' + (+i.qty || 0) + '" onchange="catMatQty(\'' + x.id + '\',' + n + ',this)" style="width:64px;text-align:right;' + st + '"><span class="muted" style="min-width:1.5em">' + catEsc(m && m.unit || '') + '</span>' +
+      '<button type="button" class="btn btn-outline btn-sm" style="color:var(--red)" onclick="catMatDel(\'' + x.id + '\',' + n + ')">拿掉</button></div>' }).join('') + catMatAddSel(x) + '</div>';
+}
+function catMatAddSel(x){ return '<select onchange="catMatAdd(\'' + x.id + '\',this.value)" style="width:100%;margin-top:4px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);background:#fff">' + rcAddOpts(rcMaterials(), '').replace('＋ 加入材料', '＋ 再加一種材料') + '</select>' }
+function catMatPut(id, fn, msg){
+  var x = catRows.find(function(r){ return r.id === id }); if (!x) return;
+  var k = catKey(x); if (!S.recipes) S.recipes = {};
+  var l = fn(((S.recipes[k] || {}).items || []).slice()); if (!l) return;
+  rcSetItems(k, l); catMatRedraw(); renderCatalog(); catToast((x.spec || x.name) + '：' + msg);
+}
+function catMatNm(id){ var m = rcMat(id); return m ? m.name : '材料' }
+function catMatAdd(id, to){
+  if (!to) return;
+  catMatPut(id, function(l){
+    if (l.some(function(i){ return String(i.id) === String(to) })) { alert('「' + catMatNm(to) + '」已經在上面了。要用兩個的話，改數量就好。'); return catMatRedraw() }
+    var m = rcMat(to); return l.concat([{ id: m ? m.id : to, qty: 1, scale: !!(m && RC_SCALE_CATS.indexOf(m.cat) >= 0) }]);
+  }, '已加上 ' + catMatNm(to) + ' ✓');
+}
+function catMatDel(id, n){
+  var x = catRows.find(function(r){ return r.id === id }), i = x && S.recipes[catKey(x)].items[n]; if (!i) return;
+  catMatPut(id, function(l){ return l.filter(function(y, k){ return k !== n }) }, '已拿掉 ' + catMatNm(i.id) + ' ✓');
+}
+function catMatQty(id, n, el){
+  var v = parseFloat(el.value); if (!(v > 0)) { alert('數量要大於 0。不用這個材料的話，請按「拿掉」。'); return catMatRedraw() }
+  catMatPut(id, function(l){ l[n] = Object.assign({}, l[n], { qty: v }); return l }, '數量改好了 ✓');
 }
 /* 還沒設用料的尺寸，照同一門課已經設好的那個尺寸複製 */
-function catMatSrc(x){ return catRecipeCount(x) ? x : catSizeRows(x.name).find(function(r){ return catRecipeCount(r) > 0 }) || x }
+function catMatSrc(x){ return catSizeRows(x.name).find(function(r){ return catRecipeCount(r) > 0 }) || x }
 function catMatBase(i){ var m = rcMat(i.id); return i.grp === '基底材' || !!m && (m.cat === '畫布' || /畫布|框|木板|鏡/.test(m.name || '')) }
 /* 尺寸名稱對得上、而且只有一種的，先幫忙選好 */
 function catMatGuess(spec, mats){
@@ -1616,19 +1644,18 @@ function catMatGuess(spec, mats){
   return l.length === 1 ? l[0].id : '';
 }
 function catAltMat(x){
-  var has = catRecipeCount(x) > 0, src = catMatSrc(x), warn = has ? '<div class="muted" style="font-size:var(--fs-xs);margin-top:6px">' : '<div style="font-size:var(--fs-xs);color:var(--red);margin-top:6px">還沒設 ' + catEsc(x.spec) + ' 的用料，核銷時扣不到庫存。', go = '<button type="button" class="btn btn-outline btn-sm" onclick="catMatGo(\'' + x.id + '\')">去「課程用料」設定（會離開這頁）</button>';
+  var src = catMatSrc(x), warn = '<div style="font-size:var(--fs-xs);color:var(--red);margin-top:6px">還沒設 ' + catEsc(x.spec || '這門課') + ' 的用料，核銷時扣不到庫存。';
   var r = typeof S !== 'undefined' && S.recipes && S.recipes[catKey(src)], its = r && r.items || [];
-  if (!its.length || typeof rcMaterials !== 'function') return warn + ' 先設好一個尺寸，其他尺寸就能在這裡直接套。' + go + '</div>';
+  if (!its.length || typeof rcMaterials !== 'function') return warn + (typeof rcMaterials === 'function' ? '直接選它會用到的材料：</div>' + catMatAddSel(x) : '</div>');
   var def = its.findIndex(catMatBase); if (def < 0) def = 0;
-  var gs = has ? '' : catMatGuess(x.spec, rcMaterials()), opt = rcAddOpts(rcMaterials(), '').replace('＋ 加入材料', '請選擇…');
+  var gs = catMatGuess(x.spec, rcMaterials()), opt = rcAddOpts(rcMaterials(), '').replace('＋ 加入材料', '請選擇…');
   if (gs) opt = opt.replace('<option value="' + gs + '"', '<option value="' + gs + '" selected');
   var st = 'max-width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);background:#fff';
-  return warn + (has ? '換掉其中一種材料，其他不動：' : gs ? '已經先幫你對好，沒錯就按「套用」：' : '選好這個尺寸用哪一種，其他材料照 ' + catEsc(src.spec) + '：') + '</div><div class="cask" style="margin-top:6px"><span>把</span><select id="alt-from-' + x.id + '" style="' + st + '">' +
+  return warn + (gs ? '已經先幫你對好，沒錯就按「套用」：' : '選好這個尺寸用哪一種，其他材料照 ' + catEsc(src.spec) + '：') + '</div><div class="cask" style="margin-top:6px"><span>把</span><select id="alt-from-' + x.id + '" style="' + st + '">' +
     its.map(function(i, n){ var m = rcMat(i.id); return '<option value="' + n + '"' + (n === def ? ' selected' : '') + '>' + catEsc(m ? m.name : '（已刪除的材料）') + '</option>' }).join('') +
     '</select><span>換成</span><select id="alt-to-' + x.id + '" style="' + st + '">' + opt + '</select>' +
-    '<button type="button" class="btn btn-gold btn-sm" onclick="catAltMatSave(\'' + x.id + '\')">套用</button>' + (has ? '<button type="button" class="btn btn-outline btn-sm" onclick="catMatRedraw(\'\')">取消</button>' : '') + '</div>';
+    '<button type="button" class="btn btn-gold btn-sm" onclick="catAltMatSave(\'' + x.id + '\')">套用</button></div>';
 }
-function catMatGo(id){ if (catEdit && catEdit.sz) { catSzRead(); if (JSON.stringify(catEdit.sz) !== catEdit.sz0 && !confirm('大小、價格有改過還沒儲存，離開就不見了，確定嗎？')) return } catCloseModal(); catGoRecipe(id, true) }
 function catAltMatSave(id){
   var x = catRows.find(function(r){ return r.id === id }); if (!x) return;
   var to = document.getElementById('alt-to-' + id).value, r = S.recipes && S.recipes[catKey(catMatSrc(x))], old = r && r.items[+document.getElementById('alt-from-' + id).value];
@@ -1638,8 +1665,8 @@ function catAltMatSave(id){
   var one = Object.assign({}, c.items[at], { id: (rcMat(to) || { id: to }).id }); delete one.grp;
   /* 原本是「二選一」群組的：整組換成這一個，核銷就不會再問 */
   c.items = c.items.filter(function(i, n){ return n === at || !(g && catStr(i.grp) === g) }).map(function(i){ return String(i.id) === String(old.id) && catStr(i.grp) === g ? one : i });
-  S.recipes[catKey(x)] = c; save();
-  catMatRedraw(''); renderCatalog(); catToast('已設好 ' + (x.spec || x.name) + ' 的用料 ✓');
+  var k = catKey(x), its = c.items; S.recipes[k] = Object.assign(c, { items: S.recipes[k] && S.recipes[k].items || [] }); rcSetItems(k, its);
+  catMatRedraw(); renderCatalog(); catToast('已設好 ' + (x.spec || x.name) + ' 的用料 ✓');
 }
 /* 直接點尺寸，開／關這個加購 */
 async function catAdSize(id, enc){
