@@ -4041,15 +4041,18 @@ async function bkSchedRender(){
    先一次把整個月排好，之後點單日微調。只改有選的日子、有選數字的時段，
    協助人員、手動上限、關閉預約、座位數都照舊保留。
    過去的日子不能選；目前是「休」的日子預設不勾，免得把公休、請假一起打開。 */
-function bkSchedMonth(y,m){
+function bkSchedMonth(y,m,keep){
   var days=new Date(y,m,0).getDate(), lead=(new Date(y,m-1,1).getDay()+6)%7, today=ds(new Date());
-  var all=[], picked={}, val={am:null,pm:null,ev:null}, i, n;
+  var all=[], picked={}, val=keep||{am:null,pm:null,ev:null}, i, n;
   for(i=1;i<=days;i++){ var k0=y+"/"+bk2(m)+"/"+bk2(i); if(k0>=today)all.push(k0) }
   if(!all.length){ alert(y+" 年 "+m+" 月已經過完了，請先按 › 換到要排的月份。"); return }
   function isOff(k){ return !bkTeachersOn(k)&&!bkTeachersOnPM(k)&&!bkEveOn(k) }
   all.forEach(function(k){ picked[k]=!isOff(k) });
 
-  var h='<h3>'+y+' 年 '+m+' 月・整個月一起排</h3>'+
+  var tn=new Date(), isNow=y===tn.getFullYear()&&m===tn.getMonth()+1;
+  var h='<h3>整個月一起排</h3><div class="bk-mnav">'+
+    '<button type="button" id="bkMPrev"'+(isNow?" disabled":"")+'>‹ 上個月</button>'+
+    '<b>'+y+' 年 '+m+' 月</b><button type="button" id="bkMNext">下個月 ›</button></div>'+
     '<div class="bk-mh">① 要改哪幾天</div>'+
     '<div class="bk-mnote">點日期可以勾或取消，點上面的「一、二、三」整排一起。目前是「休」的日子先不勾。</div>'+
     '<div class="bk-mgrid">';
@@ -4094,6 +4097,14 @@ function bkSchedMonth(y,m){
   q("[data-mq]",function(el){ el.onclick=function(){
     var t=el.dataset.mq; all.forEach(function(k){ picked[k]=t==="all"||(t==="open"&&!isOff(k)) }); paint() } });
   q("[data-mk]",function(el){ el.onclick=function(){ val[el.dataset.mk]=el.dataset.mv===""?null:+el.dataset.mv; paint() } });
+  /* 換月：後面的月曆一起換，選好的老師數留著，日子照新的月份重新勾 */
+  function move(n){
+    if(busy)return;
+    var d=new Date(y,m-1+n,1); bkCalY=d.getFullYear(); bkCalM=d.getMonth()+1;
+    bkTellMonth(bkCalY,bkCalM); bkSchedRender(); bkSchedMonth(bkCalY,bkCalM,val);
+  }
+  document.getElementById("bkMPrev").onclick=function(){ move(-1) };
+  document.getElementById("bkMNext").onclick=function(){ move(1) };
   go.onclick=async function(){
     if(busy)return;
     busy=true; paint();
@@ -6850,6 +6861,10 @@ css.textContent=
 /* 班表設定月曆 */
 ".bk-mbtn{display:block;width:100%;margin:0 0 16px;padding:13px;border:1px solid #c9a84c;border-radius:11px;background:#f7f0de;"+
   "color:#6b5216;font-size:16px;font-weight:700;font-family:inherit;cursor:pointer}"+
+".bk-mnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}"+
+".bk-mnav b{font-size:17px;color:#2b2926;white-space:nowrap}"+
+".bk-mnav button{min-height:44px;padding:0 12px;border:1px solid #c9a84c;border-radius:9px;background:#f7f0de;color:#6b5216;font-size:15px;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap}"+
+".bk-mnav button:disabled{opacity:.35;cursor:default}"+
 ".bk-mh{font-size:16px;font-weight:700;color:#2b2926;margin:16px 0 4px}"+
 ".bk-mnote{font-size:13.5px;color:#7a746a;line-height:1.6}"+
 ".bk-mgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-top:8px}"+
