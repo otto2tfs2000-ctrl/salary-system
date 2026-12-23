@@ -865,6 +865,7 @@ async function catSave(){
       if ((cur || '') !== (e.orig.updatedAt || '')) { alert('這一筆剛剛被別人改過了，沒有儲存。請按「↻ 重新讀取」後再改。'); return }
     }
     var row = Object.assign({}, e.orig || {}, v, { id: e.id, updatedAt: new Date().toISOString(), updatedBy: catBy() });
+    if (e.sz && e.ordTo) row.ord = e.ordTo;
     var oldName = e.orig ? e.orig.name : v.name, oldSpec = e.orig ? (e.orig.spec || '') : (v.spec || '');
     var nameChanged = !e._new && v.name !== oldName, specChanged = !e._new && (v.spec || '') !== oldSpec;
     var sibs = nameChanged ? catRows.filter(function(r){ return r.id !== e.id && r.name === oldName }) : [];
@@ -1516,11 +1517,11 @@ function catSzDraw(){
       '<div class="cg2">' + pin('pOrig', '原價', '') + pin('pMember', '會員・新客價', '') + '</div>' +
       '<details' + (g.p.pFirst || g.p.pair || g.p.early || g.p.earlyUntil ? ' open' : '') + ' style="margin:0 0 12px"><summary style="cursor:pointer;font-size:var(--fs-sm);color:var(--gold3)">初次體驗價、兩人價、早鳥價（選填）</summary><div class="cg2" style="margin-top:10px">' +
         pin('pFirst', '初次體驗價', '留空＝同會員價') + pin('pair', '兩人價', '兩人同行的總價') + pin('early', '早鳥價', '截止前所有人都是這個價') + catCell('早鳥截止', catIn('sz-' + a + '-until', g.p.earlyUntil, 'date', '100%'), '最後一天（含當天）') + '</div></details>' +
-      '<div style="font-size:var(--fs-sm);font-weight:600;margin-bottom:6px">這個價錢可以選的尺寸</div>';
+      '<div style="font-size:var(--fs-sm);font-weight:600;margin-bottom:6px">這個價錢可以選的尺寸' + (g.items.length > 1 ? ' <span class="muted" style="font-weight:400;font-size:var(--fs-xs)">按 ↑ ↓ 換先後，客人看到的也照這個排</span>' : '') + '</div>';
     g.items.forEach(function(it, b){
       var id = 'sz-' + a + '-' + b, row = it.id && catRows.find(function(x){ return x.id === it.id });
       h += '<div class="citem" data-sz="' + (it.id || '') + '"><div class="szr">' + (!it.id && !it.spec && !it.typing ? catSpecSel(id, a, b) : catIn(id + '-spec', it.spec, 'text', '100%', false, many || !it.id ? '例：4F 畫布' : '只有一種可以留空').replace('<input ', '<input autocomplete="off" ')) + catDurSel(id + '-dur', it.dur) + '</div>' +
-        '<div class="cih" style="margin-top:8px;font-size:var(--fs-sm)"><label style="cursor:pointer"><input type="checkbox" id="' + id + '-on" style="width:17px;height:17px;vertical-align:-3px"' + (it.on ? ' checked' : '') + '> 上架</label><span style="flex:1"></span>' + (row ? '' : '<span class="muted">新的</span>') +
+        '<div class="cih" style="margin-top:8px;font-size:var(--fs-sm)"><label style="cursor:pointer"><input type="checkbox" id="' + id + '-on" style="width:17px;height:17px;vertical-align:-3px"' + (it.on ? ' checked' : '') + '> 上架</label>' + (g.items.length > 1 ? catSzUpDown(a, b, g.items.length) : '') + '<span style="flex:1"></span>' + (row ? '' : '<span class="muted">新的</span>') +
         (hid.filter(function(x){ return !x }).length > 1 ? '<select onchange="catSzMove(' + a + ',' + b + ',this.value)" style="padding:5px 6px;border:1px solid var(--border);border-radius:6px;font-size:var(--fs-sm);width:86px"><option value="">換張卡</option>' + Z.map(function(z, i){ return i === a || hid[i] ? '' : '<option value="' + i + '">' + (z.p.pOrig ? '原價 ' + z.p.pOrig.toLocaleString() : '第 ' + (i + 1) + ' 張') + ' 那張</option>' }).join('') + '</select>' : '') +
         (many ? '<button type="button" class="btn btn-del btn-sm" onclick="catSzDel(' + a + ',' + b + ')">刪除</button>' : '') + '</div>' +
         (row && catDelAsk === row.id ? catSzDelHtml(row) : '') + (row ? catMatHtml(row) : '<div id="' + id + '-mat"></div>') + '</div>';
@@ -1618,6 +1619,26 @@ function catSpecPick(a, b, v){
   catSzDraw();
   if (v === '__own__') document.getElementById('sz-' + a + '-' + b + '-spec').focus();
 }
+/* 同一個價錢裡，尺寸誰先誰後（2026-12-23 大熊） */
+function catSzUpDown(a, b, n){
+  return [[-1, '↑', '往前移', b === 0], [1, '↓', '往後移', b === n - 1]].map(function(x){ return '<button type="button" class="btn btn-outline btn-sm" aria-label="' + x[2] + '" title="' + x[2] + '" data-ud="' + a + '-' + b + '-' + x[0] + '" style="min-width:38px;padding-left:0;padding-right:0;justify-content:center' + (x[3] ? ';opacity:.3" disabled' : '"') + ' onclick="catSzSwap(' + a + ',' + b + ',' + x[0] + ')">' + x[1] + '</button>' }).join('');
+}
+function catSzSwap(a, b, d){
+  catSzRead(); var l = catEdit.sz[a].items, it = l[b], box = document.getElementById('cat-modal'), at = function(n){ var x = document.getElementById('sz-' + a + '-' + n + '-spec'); return x ? x.getBoundingClientRect().top : 0 }, y = at(b);
+  if (!it || !l[b + d]) return;
+  l[b] = l[b + d]; l[b + d] = it; catSzDraw();
+  if (box) box.scrollTop += at(b + d) - y;   /* 移動的那格留在手指原本的位置，可以連按 */
+}
+/* 要存的先後：只有真的換過順序的那張卡才重排，用它們原本的號碼互換，不影響別門課 */
+function catSzOrds(){
+  var o = {}, mx = catRows.reduce(function(m, r){ return Math.max(m, +r.ord || 0) }, 0);
+  catEdit.sz.forEach(function(g, a){
+    var n = g.items.map(function(it){ var r = it.id && catRows.find(function(x){ return x.id === it.id }); return r ? +r.ord || 0 : (mx += 10) });
+    if (n.every(function(v, i){ return !i || n[i - 1] <= v })) return;
+    n.sort(function(x, y){ return x - y }).forEach(function(v, i){ if (i && n[i] <= n[i - 1]) n[i] = n[i - 1] + 1; o[a + '-' + i] = n[i] });
+  });
+  return o;
+}
 function catSzMove(a, b, to){ if (to === '') return; catSzRead(); var Z = catEdit.sz, it = Z[a].items.splice(b, 1)[0]; Z[+to].items.push(it); catEdit.sz = Z.filter(function(g){ return g.items.length }); catSzDraw() }
 /* 刪除在卡片上直接確認，不跳視窗：瀏覽器連續跳幾次之後會把視窗擋掉，按了就像沒反應（2026-12-23 大熊：不能個別刪除？） */
 var catDelAsk = '';
@@ -1664,10 +1685,11 @@ async function catSzPlan(){
     if (!x.id && !x.pOrig) { alert('「' + x.spec + '」那張卡還沒填原價。'); return null }
   }
   for (i = 0; i < catEdit.sz.length; i++) if (!catPriceOk(catEdit.sz[i].p, catEdit.sz.length > 1 ? catEdit.sz[i].items[0].spec : '')) return null;
-  var todo = [];
+  var todo = [], od = catSzOrds(), sq = {}; catEdit.ordTo = 0;
   f.forEach(function(x){
-    if (x.id === catEdit.id) return;
-    var d = { spec: x.spec, dur: x.dur, on: x.on, earlyUntil: x.earlyUntil }; CAT_UP_P.forEach(function(k){ d[k[0]] = x[k[0]] });
+    sq[x._g] = (sq[x._g] || 0) + 1; var no = od[x._g + '-' + (sq[x._g] - 1)];
+    if (x.id === catEdit.id) { catEdit.ordTo = no || 0; return }
+    var d = { spec: x.spec, dur: x.dur, on: x.on, earlyUntil: x.earlyUntil }; CAT_UP_P.forEach(function(k){ d[k[0]] = x[k[0]] }); if (no) d.ord = no;
     var old = x.id && catRows.find(function(r){ return r.id === x.id });
     if (old && Object.keys(d).every(function(k){ return k === 'on' ? d.on === (old.on !== false) : (d[k] || '') === ((typeof d[k] === 'number' ? +old[k] : old[k]) || '') })) return;
     if (!x.id) d.store = x.store || catEdit.orig.store || 'flagship';
@@ -1682,7 +1704,7 @@ async function catSzPlan(){
 async function catSzWrite(todo, base){
   for (var i = 0; i < todo.length; i++) {
     var t = todo[i], old = t.id ? catRows.find(function(r){ return r.id === t.id }) : null, row = Object.assign(JSON.parse(JSON.stringify(old || base)), t.d, { up: false });
-    if (!old) Object.assign(row, { id: 'n' + Date.now().toString(36) + i + Math.floor(Math.random() * 1296).toString(36), src: 'new', price: 0, addon: '', ord: catRows.reduce(function(m, r){ return Math.max(m, +r.ord || 0) }, 0) + 10 });
+    if (!old) Object.assign(row, { id: 'n' + Date.now().toString(36) + i + Math.floor(Math.random() * 1296).toString(36), src: 'new', price: 0, addon: '', ord: t.d.ord || catRows.reduce(function(m, r){ return Math.max(m, +r.ord || 0) }, 0) + 10 });
     row.updatedAt = new Date().toISOString(); row.updatedBy = catBy();
     await catFb('PUT', '/courseCatalog/rows/' + row.id, row);
     await catLog(old ? 'edit' : 'add', row, old, row);
