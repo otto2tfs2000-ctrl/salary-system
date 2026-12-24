@@ -14,7 +14,7 @@ var CNY_DEFAULT = {
     { id:'new', ic:'🎟️', nm:'帶新朋友來，新朋友折 $100', type:'ticket', w:3, per:1, qty:30 },
     { id:'up', ic:'🖼️', nm:'畫布升級券（限選圖繪畫）', type:'ticket', w:1, per:1, qty:10 } ] },
   lamps:[150,400,700,1050,1500], lampPts:[0,0,0,0,3], lampDay:10,
-  sky:{ days:3, rolls:3, balls:3, per:1 }, gameDay:1, bossDay:1, gacha:{ day:1, book:1 }, riddle:{ from:'2027-02-14', q:'', a:'', pts:0 },
+  sky:{ days:3, rolls:3, balls:3, per:1 }, bag:{ on:false, from:'2027-02-05', to:'2027-02-10', base:8, prizes:[{ id:'bag1', v:18, w:10, qty:10 },{ id:'bag2', v:88, w:3, qty:3 }] }, gameDay:1, bossDay:1, gacha:{ day:1, book:1 }, riddle:{ from:'2027-02-14', q:'', a:'', pts:0 },
   name:'過年小鎮', jumpPts:1,
   garden:{ gacha:20, game:10, grow:1, day:1, until:'2027-03-31', expiry:'2027-04-30', prizes:[] },
   free:{ on:true, winners:1, date:'2027-02-20', perClass:1, perPlan:3, courses:'', weekday:true, join:true }
@@ -183,6 +183,15 @@ async function cnyDrawGo(b, test){
   b.disabled = false;
 }
 
+/* ── 過年紅包：會員每人一次（2026-12-24） ── */
+function cnyBagHtml(){
+  var b = cnyDraft.bag, N = cnyPeople, extra = b.prizes.reduce(function(a, x){ return a + Math.max(0, x.v - b.base) * Math.min(+x.qty || 0, N * (+x.w || 0) / 100) }, 0), tot = Math.round(N * b.base + extra);
+  return cnyCard('過年紅包', '<div class="cny-tip">會員每人領一次，按鈕會出現在「遊戲島」右上角。非會員看不到。員工現在就看得到，可以先試，不會入帳。</div>' +
+      cnyRow('開放', cnyChk('bag.on', '讓客人領紅包')) + cnyRow('日期', cnyIn('bag.from', b.from, 'date', '170px', '紅包開始日期') + ' 到 ' + cnyIn('bag.to', b.to, 'date', '170px', '紅包結束日期'))) +
+    cnyCard('紅包裡放多少', cnyRow('人人有', cnyNum('bag.base', '人人有幾點', 'max="200"') + ' 點') +
+      b.prizes.map(function(x, i){ var k = 'bag.prizes.' + i + '.'; return cnyRow('限量 ' + (i + 1), cnyNum(k + 'v', '限量幾點', 'max="200"') + ' 點，機率 ' + cnyNum(k + 'w', '限量機率', 'max="100"') + ' %，共 ' + cnyNum(k + 'qty', '限量幾個') + ' 個', '已送出 ' + (cnyStock[x.id] || 0) + ' 個。送完就給人人有的點數。') }).join('') +
+      '<div class="cny-note" style="margin-top:12px" data-live>以 ' + N + ' 位會員都來領估算，大約送出 <b>' + tot.toLocaleString() + ' 點</b>，照選品館儲值點換算約 ' + Math.round(tot * 7.1).toLocaleString() + '～' + Math.round(tot * 9.1).toLocaleString() + ' 元。紅包不佔會員每月 15 點。</div>');
+}
 /* ── 活動設定 ── */
 function cnySetHtml(){
   var c = cnyDraft, days = cnyDays(c.start, c.end);
@@ -195,7 +204,7 @@ function cnySetHtml(){
     cnyCard('員工測試', '<div class="cny-note" style="margin-bottom:12px">員工玩過年遊戲全部算測試：次數、上限照這裡的設定算，但不會進會員帳，也不會用掉正式的張數。點燈籠測試時一次點 150 盞、不限次數，扭蛋和天宮也不限次數，很快就能看完全部。次數用完想再試，按下面清空。</div><button class="btn btn-outline" onclick="cnyResetTest(this)">清空測試紀錄</button>');
 }
 
-var CNY_TABS = { sum:['試算（只看）', cnySumHtml], god:['財神爺', cnyGodHtml], town:['燈籠・天宮', cnyTownHtml], garden:['花園', cnyGardenHtml], free:['元宵抽課', cnyFreeHtml], set:['活動設定', cnySetHtml] };
+var CNY_TABS = { sum:['試算（只看）', cnySumHtml], god:['財神爺', cnyGodHtml], town:['燈籠・天宮', cnyTownHtml], garden:['花園', cnyGardenHtml], bag:['過年紅包', cnyBagHtml], free:['元宵抽課', cnyFreeHtml], set:['活動設定', cnySetHtml] };
 function cnyGo(t){ cnyTab = t; renderCny() }
 function cnyMsg(s, bad){ var m = document.getElementById('cny-msg'); if (m) { m.textContent = s; m.style.color = bad ? 'var(--red)' : '' } }
 function cnyTouch(){ cnyDirty = true }
@@ -209,6 +218,7 @@ function cnyUse(cfg){
   var d = JSON.parse(JSON.stringify(CNY_DEFAULT));
   cnyMeta = cfg; cnyDraft = cfg ? Object.assign(d, JSON.parse(JSON.stringify(cfg))) : d;
   cnyDraft.garden.prizes = cnyDraft.garden.prizes || [];
+  cnyDraft.bag.prizes = cnyDraft.bag.prizes || [];
   if (cfg) cnyDraft.god.prizes = cnyDraft.god.prizes || [];   /* 獎品全刪掉時，資料庫不會留空清單 */
   cnyDirty = false;
 }
