@@ -120,8 +120,10 @@ async function renderGames(keep){
   if (mgEdit) mgCapture();   /* 重畫前先把表單打到一半的字收起來 */
   var d = mgData, all = d.games || [], mine = all.filter(function(g){ return g.kind !== 'mini' }), minis = all.filter(function(g){ return g.kind === 'mini' });
   var h = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap"><div class="muted" style="font-size:var(--fs-sm);flex:1;min-width:220px">新設計的遊戲都在這裡：照「進行中 → 已結束 → 未開放」排，每款按「⚙ 設定」可以改名稱、日期、狀態、玩法、獎品。員工／老闆帳號是示範模式，不會算進來。</div>' +
+    '<button class="btn btn-outline btn-sm" style="flex:none" onclick="pfToggle()">📱 改會員電話</button>' +
     '<button class="btn btn-gold btn-sm" style="flex:none" onclick="mgStartEdit(\'new\')">＋ 新增遊戲</button>' +
     '<button class="btn btn-outline btn-sm" style="flex:none" onclick="renderGames()">↻ 重新讀取</button></div>';
+  h += '<div id="pf-box"></div>';
   if (mgEdit === 'new') h += mgEditor(null);
   var first = true;
   MG_GROUPS.forEach(function(G){
@@ -134,6 +136,7 @@ async function renderGames(keep){
     '<span class="muted" style="font-size:var(--fs-xs);margin-left:8px">雪地跳跳、雪橇、點南瓜這類不放在上面；要放回來就在它的「⚙ 設定」把「放在哪」改成新設計遊戲。</span></div>';
   if (mgShowMini) minis.forEach(function(g){ h += mgCard(g, false) });
   el.innerHTML = h;
+  pfDraw();
 }
 function mgCard(g, isFirst){
     var h = '';
@@ -234,4 +237,105 @@ async function mgXtSave(k, reset){
     if (!j || !j.ok) throw new Error((j && j.error) || '存不進去');
     mgXtEd = null; await renderGames();
   } catch(e) { alert('存不進去：' + e.message); if (b) { b.disabled = false; b.textContent = '存' } }
+}
+
+/* ── 📱 改會員電話（2026-12-24 大熊）──
+   客人玩遊戲時電話打錯，紅利、票券、進度全記到錯的號碼。員工在這裡找到人、填對的號碼，
+   先看會搬什麼，再按確認。客人自己不能改。真正搬的動作在伺服器 otto2-notify/phonefix.js（/staff/phonefix/find、/move）。 */
+var pfOn = false, pf = pfBlank();
+function pfBlank(){ return { q:'', busy:'', err:'', list:null, total:0, recent:[], pick:null, to:'', pre:null, done:null } }
+function pfToggle(){ pfOn = !pfOn; pf = pfBlank(); pfDraw(); if (pfOn) { var e = document.getElementById('pf-q'); if (e) e.focus() } }
+function pfPhone(p){ p = String(p || ''); return p.length === 10 ? p.slice(0, 4) + '-' + p.slice(4, 7) + '-' + p.slice(7) : p }
+function pfClean(p){ return String(p || '').replace(/\D/g, '').replace(/^886/, '0') }
+function pfKeep(){ var a = document.getElementById('pf-q'), b = document.getElementById('pf-to'); if (a) pf.q = a.value; if (b) pf.to = b.value }
+async function pfFind(){
+  pfKeep(); if (pf.busy) return;
+  pf = Object.assign(pfBlank(), { q: pf.q, busy: 'find' }); pfDraw();
+  try { var j = await staffApi('/staff/phonefix/find', { q: pf.q }); pf.list = j.list || []; pf.total = j.total || 0; pf.recent = j.recent || [] }
+  catch(e) { pf.err = e.message }
+  pf.busy = ''; pfDraw();
+}
+function pfPick(i){ pf.pick = pf.list[i]; pf.to = ''; pf.pre = null; pf.err = ''; pfDraw(); var e = document.getElementById('pf-to'); if (e) e.focus() }
+function pfBack(){ pf.pick = null; pf.pre = null; pf.err = ''; pfDraw() }
+function pfUse(p){ pf.to = p; pf.pre = null; pf.err = ''; pfDraw() }
+async function pfMove(go){
+  pfKeep(); if (pf.busy) return;
+  var to = go ? pf.pre.info.to.phone : pfClean(pf.to);
+  pf.err = '';
+  if (!/^09\d{8}$/.test(to)) { pf.err = '手機號碼要 09 開頭、共 10 碼'; pfDraw(); return }
+  if (to === pf.pick.phone) { pf.err = '新號碼跟原本一樣'; pfDraw(); return }
+  pf.busy = go ? 'go' : 'pre'; if (!go) pf.pre = null; pfDraw();
+  try {
+    var j = await staffApi('/staff/phonefix/move', { from: pf.pick.phone, to: to, go: !!go });
+    if (go) { pf = Object.assign(pfBlank(), { done: j }) } else pf.pre = j;
+  } catch(e) { pf.err = e.message }
+  pf.busy = '';
+  if (go && pf.done) await renderGames(); else pfDraw();
+}
+function pfTag(ok, t){ return '<span style="display:inline-block;font-size:var(--fs-xs);font-weight:600;padding:2px 8px;border-radius:99px;background:' + (ok ? '#e6f4ea;color:#1f7a42' : '#fdf0dc;color:#9a5b00') + '">' + t + '</span>' }
+function pfWho(m){
+  var n = mgEsc(m.name || '（沒有名字）');
+  return m.real ? pfTag(true, '正式會員') + ' ' + n + '　點數 ' + m.points + '・堂數 ' + m.sessions + '・紅利 ' + m.bonus
+    : m.exists ? pfTag(false, '只玩過遊戲') + ' ' + n + '　紅利 ' + m.bonus : pfTag(false, '系統裡沒有這支電話');
+}
+function pfDraw(){
+  var el = document.getElementById('pf-box'); if (!el) return;
+  if (!pfOn) { el.innerHTML = ''; return }
+  var IN = 'style="flex:1;min-width:0;box-sizing:border-box;padding:10px;border:1px solid var(--border2,#ccc);border-radius:8px;font:inherit;font-size:16px;background:#fff"';
+  var B = 'display:block;width:100%;box-sizing:border-box;text-align:left;border:1px solid var(--border2,#ddd);border-radius:10px;background:#fff;padding:10px 12px;margin-top:8px;font:inherit;font-size:var(--fs-sm);line-height:1.7;color:inherit;cursor:pointer';
+  var dis = pf.busy ? ' disabled' : '';
+  var h = '<div class="card" style="margin:0 0 14px;border:2px solid var(--gold,#c9a54a)">' +
+    '<div style="display:flex;align-items:center;gap:8px"><b style="flex:1;font-size:16px">📱 改會員電話</b><button class="btn btn-outline btn-sm" onclick="pfToggle()">關閉</button></div>' +
+    '<div class="muted" style="font-size:var(--fs-xs);margin:4px 0 10px">客人玩遊戲時電話打錯，在這裡改成對的。紅利、票券、遊戲進度會一起搬過去，客人自己不能改。</div>';
+  if (pf.done) {
+    var d = pf.done.info;
+    h += '<div style="background:#e6f4ea;border-radius:10px;padding:12px;line-height:1.8"><b>✅ 改好了</b><br>' + mgEsc(d.from.player || d.from.name || '這位客人') + '：' + pfPhone(d.from.phone) + ' → <b>' + pfPhone(d.to.phone) + '</b><br>現在紅利共 ' + d.bonusAfter + ' 點。請客人把遊戲關掉重開。</div>' + pfBookings(pf.done) +
+      '<button class="btn btn-outline btn-sm" style="margin-top:10px" onclick="pf=pfBlank();pfDraw()">再改一位</button></div>';
+    el.innerHTML = h; return;
+  }
+  if (!pf.pick) {
+    h += '<form style="display:flex;gap:8px" onsubmit="pfFind();return false"><input id="pf-q" ' + IN + ' placeholder="客人的名字、LINE 名稱或打錯的電話" value="' + mgEsc(pf.q) + '"><button class="btn btn-gold" style="flex:none"' + dis + '>' + (pf.busy ? '找…' : '找人') + '</button></form>';
+    if (pf.err) h += pfErr();
+    if (pf.list) {
+      h += pf.list.length ? '<div class="muted" style="font-size:var(--fs-xs);margin-top:10px">找到 ' + pf.total + ' 位' + (pf.total > pf.list.length ? '，先列 ' + pf.list.length + ' 位，名字打完整一點會更準' : '') + '。點要改的那位：</div>' : '<div class="muted" style="margin-top:10px;font-size:var(--fs-sm)">找不到。換名字、LINE 名稱或電話後三碼再試試。</div>';
+      pf.list.forEach(function(p, i){
+        h += '<button type="button" style="' + B + '" onclick="pfPick(' + i + ')"><b>' + mgEsc(p.name || '（沒有名字）') + '</b>' + (p.line && p.line !== p.name ? ' <span class="muted">LINE：' + mgEsc(p.line) + '</span>' : '') + '<br>' + pfPhone(p.phone) + '　' +
+          (p.member ? pfTag(true, '正式會員' + (p.memberName && p.memberName !== p.name ? '：' + mgEsc(p.memberName) : '')) : pfTag(false, '對不到正式會員')) + '　紅利 ' + p.bonus +
+          (p.same.length ? '<br><span style="color:#9a5b00">會員裡有同名的：' + p.same.map(function(x){ return mgEsc(x.name) + ' ' + pfPhone(x.phone) }).join('、') + '</span>' : '') + '</button>';
+      });
+      if (pf.recent.length) h += '<div class="muted" style="font-size:var(--fs-xs);margin-top:12px;line-height:1.8">最近改過：<br>' + pf.recent.map(function(r){ return mgTime(r.at) + '　' + mgEsc(r.name || '（沒有名字）') + '　' + pfPhone(r.from) + ' → ' + pfPhone(r.to) + '（' + mgEsc(r.by) + '）' }).join('<br>') + '</div>';
+    }
+    el.innerHTML = h + '</div>'; return;
+  }
+  var k = pf.pick;
+  h += '<div style="font-size:var(--fs-sm);margin-bottom:8px"><b>' + mgEsc(k.name || '（沒有名字）') + '</b>　現在是 ' + pfPhone(k.phone) + '</div>' +
+    '<form style="display:flex;gap:8px" onsubmit="pfMove(false);return false"><input id="pf-to" ' + IN + ' inputmode="numeric" autocomplete="off" placeholder="對的手機號碼" value="' + mgEsc(pf.to) + '" oninput="pfTyping()"><button class="btn btn-gold" style="flex:none"' + dis + '>' + (pf.busy === 'pre' ? '查…' : '下一步') + '</button></form>';
+  if (k.same.length && !pf.pre) h += '<div style="margin-top:8px;font-size:var(--fs-sm)">會員裡有同名的，是這位就直接點：' + k.same.map(function(x){ return ' <button type="button" class="btn btn-outline btn-sm" onclick="pfUse(\'' + mgEsc(x.phone) + '\')">' + mgEsc(x.name) + ' ' + pfPhone(x.phone) + '</button>' }).join('') + '</div>';
+  if (pf.err) h += pfErr();
+  if (pf.pre) h += '<div id="pf-pre">' + pfPreview(pf.pre) + '</div>';
+  el.innerHTML = h + '<button class="btn btn-outline btn-sm" style="margin-top:10px"' + dis + ' onclick="pfBack()">← 換一位</button></div>';
+}
+/* 號碼又改了：剛剛看的結果作廢，要重新按下一步 */
+function pfTyping(){ if (!pf.pre) return; pf.pre = null; var e = document.getElementById('pf-pre'); if (e) e.remove() }
+function pfErr(){ return '<div style="color:var(--red,#c0392b);font-size:var(--fs-sm);margin-top:10px">' + mgEsc(pf.err) + '</div>' }
+function pfBookings(j){ return (j.bookings || []).length ? '<div style="margin-top:8px;font-size:var(--fs-sm);color:#9a5b00">⚠ 還有預約單寫著舊電話（' + j.bookings.map(mgEsc).join('、') + '），預約不會跟著改，請到今日排課改。</div>' : '' }
+function pfPreview(j){
+  var d = j.info, li = [];
+  if (d.bonus) li.push('紅利 <b>' + d.bonus + '</b> 點（搬過去後共 ' + d.bonusAfter + ' 點）');
+  if (d.tickets.length) li.push('票券 ' + d.tickets.length + ' 張：' + d.tickets.map(mgEsc).join('、'));
+  if (d.gold) li.push('黃金扭蛋金幣 ' + d.gold + ' 枚');
+  if (d.silver) li.push('銀色扭蛋 ' + d.silver + ' 枚');
+  if (d.gifts) li.push('走格子禮物 ' + d.gifts + ' 個');
+  if (d.games.length) li.push('遊戲進度：' + d.games.map(mgEsc).join('、'));
+  if (d.lines) li.push('LINE 綁定（' + d.lines + ' 個帳號）');
+  var w = d.warn.map(mgEsc);
+  if (d.from.real) w.unshift('舊號碼 ' + pfPhone(d.from.phone) + ' 是正式會員「' + mgEsc(d.from.name || '沒有名字') + '」。這裡只搬遊戲送的東西，點數、堂數、上課紀錄都不動。如果是他本人換號碼，請先到「會員」分頁換號，再回來改這裡。');
+  if (!d.to.real) w.push('新號碼也對不到正式會員，請再跟客人核對一次。');
+  if (d.family.length) w.push('用舊號碼一起玩的家人也會跟著換：' + d.family.map(mgEsc).join('、'));
+  return '<div style="border:1px solid var(--border2,#ddd);border-radius:10px;padding:12px;margin-top:12px;font-size:var(--fs-sm);line-height:1.9">' +
+    '<div class="muted">舊　' + pfPhone(d.from.phone) + '</div><div>' + pfWho(d.from) + '</div>' +
+    '<div class="muted" style="margin-top:6px">新　' + pfPhone(d.to.phone) + '</div><div>' + pfWho(d.to) + '</div>' +
+    '<div style="margin-top:8px"><b>會搬過去的</b><ul style="margin:2px 0;padding-left:20px">' + li.map(function(x){ return '<li>' + x + '</li>' }).join('') + '</ul></div>' +
+    w.map(function(x){ return '<div style="background:#fdf0dc;border-radius:8px;padding:8px 10px;margin-top:6px;line-height:1.7">⚠ ' + x + '</div>' }).join('') + pfBookings(j) +
+    '<button class="btn btn-gold" style="width:100%;margin-top:12px"' + (pf.busy ? ' disabled' : '') + ' onclick="pfMove(true)">' + (pf.busy === 'go' ? '搬家中…' : '確認改成 ' + pfPhone(d.to.phone)) + '</button></div>';
 }
