@@ -15,7 +15,7 @@ var CNY_DEFAULT = {
     { id:'up', ic:'🖼️', nm:'畫布升級券（限選圖繪畫）', type:'ticket', w:1, per:1, qty:10 } ] },
   lamps:[150,400,700,1050,1500], lampPts:[0,0,0,0,3], lampDay:10,
   sky:{ days:3, rolls:3, balls:3, per:1 }, bag:{ on:false, from:'2027-02-05', to:'2027-02-10', base:8, prizes:[{ id:'bag1', v:18, w:10, qty:10 },{ id:'bag2', v:88, w:3, qty:3 }] }, gameDay:1, bossDay:1, gacha:{ day:1, book:1 }, riddle:{ from:'2027-02-14', q:'', a:'', pts:0 },
-  name:'過年小鎮', jumpPts:1,
+  name:'過年小鎮', jumpPts:1, theme:{ jump:{ from:'2026-12-28', to:'2027-02-04' }, brick:{ from:'2027-02-05', to:'2027-02-20' } },
   garden:{ gacha:20, game:10, grow:1, day:1, until:'2027-03-31', expiry:'2027-04-30', prizes:[] },
   free:{ on:true, winners:1, date:'2027-02-20', perClass:1, perPlan:3, courses:'', weekday:true, join:true }
 };
@@ -143,7 +143,10 @@ function cnyTownHtml(){
     cnyCard('元宵猜燈謎', cnyRow('哪天開始', cnyIn('riddle.from', cnyDraft.riddle.from, 'date', '170px', '燈謎開始日期'), '每天自動換 3 題，跟畫畫有關，不用出題。員工隨時都能先玩。') +
       cnyRow('店裡的題目', cnyIn('riddle.q', cnyDraft.riddle.q, 'text', '100%', '店裡的題目', 'placeholder="例如：吧台上那隻貔貅是什麼顏色？" maxlength="80"') + cnyIn('riddle.a', cnyDraft.riddle.a, 'text', '100%', '答案', 'placeholder="答案。兩種寫法都算對就用 / 隔開，例如：藍色/藍" maxlength="60"'), '答案要來店裡才找得到，客人在手機看不到答案。題目空著就不會出現。') +
       cnyRow('答對送', '紅利 ' + cnyNum('riddle.pts', '店裡題答對送幾點', 'max="20"') + ' 點', '每人整個活動送一次，也算在每人紅利上限裡。填 0 就送小島裝飾。')) +
-    cnyCard('小遊戲和老闆', cnyRow('小遊戲', '每款每天送 ' + cnyNum('gameDay', '每款遊戲每天送幾樣') + ' 樣小島裝飾', '填 0 就不送。') + cnyRow('貔貅跳跳', '路上撿到的紅利最多給 ' + cnyNum('jumpPts', '貔貅跳跳最多幾點', 'max="20"') + ' 點', '一天只算第一次，也算在每人紅利上限裡。') + cnyRow('四位老闆', '每位每天送 ' + cnyNum('bossDay', '每位老闆每天送幾樣') + ' 樣小島裝飾'));
+    cnyCard('主題遊戲（限時拿紅利）', cnyRow('貔貅跳跳', cnyIn('theme.jump.from', c.theme.jump.from, 'date', '170px', '貔貅跳跳開始日期') + ' 到 ' + cnyIn('theme.jump.to', c.theme.jump.to, 'date', '170px', '貔貅跳跳結束日期'), '日期內過關才有紅利，日期外照樣能玩，只送小島裝飾。') +
+      cnyRow('打磚頭', cnyIn('theme.brick.from', c.theme.brick.from, 'date', '170px', '打磚頭開始日期') + ' 到 ' + cnyIn('theme.brick.to', c.theme.brick.to, 'date', '170px', '打磚頭結束日期'), '開始日之前是灰的，不能玩。員工隨時能先玩。') +
+      cnyRow('紅利', '每款一天最多 ' + cnyNum('jumpPts', '主題遊戲一天最多幾點', 'max="20"') + ' 點', '一天只算第一次，也算在每人紅利上限裡。')) +
+    cnyCard('小遊戲和老闆', cnyRow('小遊戲', '每款每天送 ' + cnyNum('gameDay', '每款遊戲每天送幾樣') + ' 樣小島裝飾', '填 0 就不送。') + cnyRow('四位老闆', '每位每天送 ' + cnyNum('bossDay', '每位老闆每天送幾樣') + ' 樣小島裝飾'));
 }
 
 /* ── 元宵抽免費課 ── */
