@@ -227,6 +227,7 @@ function shCfgHtml(){
     shRow('副標', shInp('shc-sub', c.sub, 'text', 320), '商品頁標題下面那行小字。') +
     shRow('店員說', shInp('shc-gr', c.greeting, 'text', 220), '客人點店面，店員對話框的大字。') +
     shRow('店員補一句', shInp('shc-gs', c.greetingSub, 'text', 320), '對話框的小字，可以換成活動訊息（例：十月限定，全館優惠中）。') +
+    shRow('最優惠只有一次', '第二次起，點數變 ' + shInp('shc-first', c.firstMul || 1, 'number', 80) + ' 倍', '每位會員整間店有一次用商品填的點數兌換，用掉之後就照這個倍數（進位到 5）。填 1＝關掉，大家都照商品填的點數。限時優惠的商品不受影響。') +
     shRow('兌換券期限', shInp('shc-exp', c.expiryDays, 'number', 80) + ' 天', '客人兌換後，這張券幾天內要來店領取。') +
     shRow('開幕時間', shInp('shc-openat', c.openAt || '', 'datetime-local', 220) + ' <button class="btn btn-outline btn-sm" type="button" onclick="document.getElementById(\'shc-openat\').value=\'\'">清除（馬上開）</button>',
       '設定後，<b>到這個時間之前</b>客人點店面，會看到另一位店員說「還沒開店」，進不了商品頁；時間一到自動開門，不用再回來改。留空＝不限（照下面「營業中」）。') +
@@ -256,7 +257,7 @@ function shCfgCollect(){
   if (!g('shc-name')) return;
   c.name = g('shc-name').value; c.sub = g('shc-sub').value; c.greeting = g('shc-gr').value; c.greetingSub = g('shc-gs').value;
   c.expiryDays = g('shc-exp').value; c.open = g('shc-open').checked;
-  c.yuanPerPt = g('shc-yen').value; c.ptStep = g('shc-step').value;
+  c.firstMul = g('shc-first').value; c.yuanPerPt = g('shc-yen').value; c.ptStep = g('shc-step').value;
   c.openAt = g('shc-openat').value; c.closedLine = g('shc-cl').value; c.closedSub = g('shc-cs').value;
   (c.cats || []).forEach(function(x, i){ var e = g('shc-cat-' + i); if (e) x.nm = e.value });
 }
