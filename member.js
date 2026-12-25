@@ -322,6 +322,12 @@ function mbStateChips(m){
   if (e.date && e.date < mbTktToday()) h += ' <span style="font-size:var(--fs-xs);background:#C9453B;color:#fff;padding:1px 7px;border-radius:99px;white-space:nowrap">已過期 ' + e.date + '</span>';
   return st + h;
 }
+/* 2026-12-25 大熊：會員期限到期＝帳戶凍結，紅利保留一年（後端 gbFrozen 同一套：2026-11-17 以後到期的才算、暫停中不算）。
+   凍結中就回保留到哪一天，沒凍結回空字串 */
+function mbFrozenTo(m){
+  var e = mbExpEff(m).date;
+  return e && e >= '2026-11-17' && e < mbTktToday() && !mbPauseOn(m) ? mbAddMonths(e, 12) : '';
+}
 /* 明細上方那一行期限說明 */
 function mbExpLine(m){
   var e = mbExpEff(m), h = '會員期限：';
@@ -332,6 +338,8 @@ function mbExpLine(m){
          (left < 0 ? '　<span style="color:var(--red);font-weight:700">已過期 ' + (-left) + ' 天</span>' : '　剩 ' + left + ' 天') +
          '<span class="muted">（' + (e.src === 'manual' ? '手動設定' : '依方案效期') + '）</span>';
   }
+  var fz = mbFrozenTo(m);
+  if (fz) h += '<br><span style="color:#3D5A80;font-weight:700">🧊 ' + (fz < mbTktToday() ? '凍結已滿一年（' + fz + '），紅利結束' : '帳戶凍結中：紅利保留到 ' + fz + '，續約就能繼續用') + '</span>';
   var p = m.pause;
   if (mbPauseOn(m)) h += '<br><span style="color:#3D5A80;font-weight:700">⏸ 暫停中：' + p.from + ' ～ ' + p.until + '</span>' +
     '<span class="muted">（' + (p.extended ? '期限已順延 ' + p.months + ' 個月' : '期限不順延') + (p.reason ? '・' + mbEsc(p.reason) : '') + '）</span>';
@@ -517,7 +525,7 @@ function mbMembersHtml(){
         s.sleepAmt ? '帳上共 ' + money(s.sleepAmt) + '，錢已經收了，最好打' : '錢已經收了，最好打',
         s.sleeping.length, 'sleeping', s.sleeping.length ? 'var(--gold2)' : 'var(--text3)');
   h += mbTodoRow('點數 30 天內到期',
-        '到期就歸零，先通知比較好收尾', s.expiring.length, 'expiring',
+        '到期後帳戶凍結、紅利保留一年，先通知比較好談續約', s.expiring.length, 'expiring',
         s.expiring.length ? 'var(--red2)' : 'var(--text3)');
   h += mbTodoRow('餘額剩不到一堂課',
         '下次來上課就是續購的時機', s.nearlyEmpty.length, 'nearly',
@@ -573,7 +581,7 @@ function mbShowList(kind){
     note = '依到期日排序。到期日＝會員期限（手動填的，或賣方案時寫入的效期）。';
   } else if (kind === 'noexp'){
     rows = s.noExp; title = '有紅利但沒填會員期限';
-    note = '依紅利多到少排序。會員期限到期時紅利一併結束；沒填期限就永遠不會到期。點「明細」→「編輯資料」補填會員期限。';
+    note = '依紅利多到少排序。會員期限到期後帳戶凍結，紅利保留一年，續約就能繼續用；沒填期限就永遠不會到期。點「明細」→「編輯資料」補填會員期限。';
   } else {
     rows = s.nearlyEmpty; title = '餘額剩不到一堂課';
     note = '依最近來過排序。這些人下次進門就是開口續購的時機。';
@@ -2909,6 +2917,8 @@ async function mbAdjSave(phone){
     var tk = Array.isArray(m.tickets) ? m.tickets : [];
     var isMem = (+s0.points > 0) || (+s0.sessions > 0) || tk.some(function(t){ return t && t.src !== 'gacha' && +t.qty > 0 && !(t.expiry && String(t.expiry).replace(/\//g, '-') < td) });
     if (!isMem && !confirm('這位目前是非會員：紅利限會員兌換使用。\n\n（如果是紅利到期收回、或修正錯誤，可以按確定繼續）\n\n確定要扣他的紅利嗎？')) return;
+    var fz = isMem ? mbFrozenTo(m) : '';
+    if (fz && !confirm('這位的會員期限到了，帳戶凍結中，紅利要續約才能用（保留到 ' + fz + '）。\n\n（如果是修正錯誤，可以按確定繼續）\n\n確定要扣他的紅利嗎？')) return;
   }
   /* 金額大的多問一次，避免手滑多打一個零 */
   var big = (c.type === 'points' || c.type === 'voucher') ? 3000 : 10;
