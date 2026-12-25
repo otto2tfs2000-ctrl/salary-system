@@ -59,7 +59,7 @@ function mbPlans(){
 function mbActivePlans(){
   return mbPlans().filter(function(p){ return p.active !== false && !p.deleted });
 }
-/* 方案沒有穩定 id 的話，存檔前的雲端補缺合併（fillMissingFromCloud，app.js）
+/* 方案沒有穩定 id 的話，存檔前的雲端補缺合併（mergeFromCloud，app.js）
    會把「內容整包比對」當成判斷依據——只要編輯/停用/刪除改到內容，新舊兩份
    長得不一樣，就會被當成兩筆不同的東西，舊的那筆從雲端被補回來，越改越多筆
    重複方案（跟耗材記帳當初的坑一模一樣，app.js 的 arrayItemKey 註解有解釋）。
@@ -1920,7 +1920,7 @@ function mbPlanToggle(idx){
 }
 
 /* 刪除方案，用「軟刪除」（打 p.deleted=true 標記），不是真的把陣列元素挖掉。
-   原因：存檔前 doSave()（app.js）會先讀一次雲端現況、用 fillMissingFromCloud
+   原因：存檔前 doSave()（app.js）會先讀一次雲端現況、用 mergeFromCloud
    補本機缺的東西，這個合併是「只增不減」——如果真的用 splice 刪掉，
    雲端那份還在的舊資料下次存檔就會被原封不動補回來，變成刪了跟沒刪一樣，
    甚至因為 plans 陣列原本沒有穩定 id、editable 過的內容前後對不起來，

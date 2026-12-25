@@ -14,7 +14,7 @@ async function salaryGet() {
   /* null 一律當「沒有」，跟以前 Firebase SDK 給的一樣（陣列中間缺的也是空洞，forEach 會跳過） */
   var data = JSON.parse(j.body, function(k, v){ return v === null ? undefined : v });
   if (!data || typeof data !== 'object') throw new Error('雲端資料讀回來是空的');
-  return { etag: j.etag, data: data };
+  return { etag: j.etag, data: data, body: j.body };
 }
 
 // ── 自動偵測新版本、逾時自動重新整理 ──────────────────────
@@ -228,7 +228,8 @@ async function loadData() {
   let pending = localStorage.getItem('otto2_v7_pending') === '1';
   try {
     setSync('saving','連線中...');
-    const data = (await salaryGet()).data;
+    const cloud = await salaryGet(), data = cloud.data;
+    SYNCED = null;
     if (pending) {
       // 雲端被管理員還原過：這台沒存上去的是還原前的舊資料，不能再存回去，另外收著
       const old = localStorage.getItem('otto2_v7');
@@ -249,6 +250,7 @@ async function loadData() {
     } else {
       if (data && typeof data === 'object') {
         S = Object.assign({ teachers:[], daily:{}, salaryBase:{}, cmBalance:{} }, data);
+        SYNCED = cloud.body;
       }
       localStorage.setItem('otto2_v7', JSON.stringify(S));
       setSync('ok','已同步');
@@ -276,7 +278,7 @@ async function loadData() {
 // ── 2026-10-25 顏料照片拿掉 ────────────────────────────────
 // 36 個顏料品項的小照片（base64）佔了整包 salaryData 1.6MB 裡的 1.28MB，開頁、每次存檔都要整包上下傳，
 // 大熊說顏料照片沒人在看，直接清掉。刪前備份：Desktop/Otto2/backups/2026-10-25_庫存品項含顏料照片_刪照片前.json
-// 用 '' 不用 delete：存檔前的 fillMissingFromCloud 會把「本機沒有的 key」從雲端補回來。
+// 用 '' 不用 delete：存檔前的 mergeFromCloud 會把「本機沒有的 key」從雲端補回來。
 function stripPaintPhotos() {
   var n = 0, inv = S && S.inventory;
   if (!inv || typeof inv !== 'object') return 0;
@@ -338,7 +340,7 @@ function migrateFlagshipConsumablesToFloor4() {
 }
 
 // ── 一次性清掉「未撥款改成已撥款」舊 bug 留下的重複耗材記帳筆數 ──
-// fillMissingFromCloud 之前用整筆內容比對是否為同一筆，導致本機把某筆 paid 改掉之後、
+// mergeFromCloud 之前用整筆內容比對是否為同一筆，導致本機把某筆 paid 改掉之後、
 // 存檔前去補雲端缺項時，把改之前的舊版本當成新項目塞回來，變成同一個 id 出現兩次
 // （一筆已撥款、一筆未撥款）。這裡把同一個 id 只留第一筆出現的（就是本機原本編輯過、
 // 位置沒變的那筆；重複的那筆是後來被 push 到陣列尾端的舊版本副本）。
@@ -587,7 +589,7 @@ function arrayItemKey(item) {
    最後都會變成 S.__deletedKeys/__deletedPaths 底下的物件 key，一路存進 Firebase——
    但 Firebase key 不准包含 "." "#" "$" "/" "[" "]"，路徑本身用 "." 串接、加上
    JSON.stringify 常常帶小數點或斜線，两邊都會踩到。這裡統一跳脫，寫入
-   （tombstoneMark/tombstonePath）跟讀取比對（fillMissingFromCloud）都要走同一支，
+   （tombstoneMark/tombstonePath）跟讀取比對（mergeFromCloud）都要走同一支，
    不然兩邊算出來的 key 對不起來，墓碑等於失效。2026-09-03 事件：庫存核銷刪除
    一筆紀錄後，'inventory.flagship.autoUsed.2026-08-31' 這種路徑直接當 key 寫入，
    被 Firebase SDK 擋下來，這台裝置從此存檔一律失敗（紅字「儲存失敗（本機備份）」），
@@ -597,14 +599,14 @@ function fbSafeTombKey(s) {
 }
 
 /* 軟刪除墓碑：S.__deletedKeys[陣列路徑] = { arrayItemKey(項目): true, ... }。
-   下面 fillMissingFromCloud 的陣列合併是「只增不減」——本機刪掉一筆之後，
+   下面 mergeFromCloud 的陣列合併是「只增不減」——本機刪掉一筆之後，
    只要雲端那份還沒同步到這次刪除（另一台裝置、或分頁開太久沒重整都會這樣），
    下次存檔前補缺就會把雲端那筆舊資料原封不動補回來，等於刪了跟沒刪一樣，
    刪越多次甚至補出越多筆重複——這是被回報過好幾次的方案設定重複 bug 的
    真正根因，同一個合併邏輯套用在耗材記帳、核銷、庫存品項/進貨、每日登記、
    課程用料等所有陣列型資料上都會出這個問題，不是單一頁面的個案。
    任何「真的把陣列元素刪掉」的地方，刪之前都要呼叫這支先留一個墓碑，
-   path 要跟 fillMissingFromCloud 遞迴組出來的路徑對得上（例如 'plans'、
+   path 要跟 mergeFromCloud 遞迴組出來的路徑對得上（例如 'plans'、
    'consumables.2026-08_flagship'、'daily.flagship_2026-08_15.entries'）。
    墓碑本身存在 S 底下的一般物件，會跟著同一套合併機制在裝置間互相同步，
    不會因為某台裝置沒看過這次刪除就漏記。 */
@@ -617,46 +619,85 @@ function tombstoneMark(path, item) {
 
 /* 跟 tombstoneMark 同一個目的，但用在「整把一個物件的 key 刪掉」而不是「陣列裡的
    一個元素」——例如清除某週盤點數字（delete st.weeks[weekKey]）、清空零用金結餘
-   （delete S.cmBalance[k]）。這種刪除下面 fillMissingFromCloud 完全看不到墓碑：
+   （delete S.cmBalance[k]）。這種刪除下面 mergeFromCloud 完全看不到墓碑：
    本機這個 key 直接變成 undefined，會直接命中「lVal===undefined → 從雲端整包補回來」
    那個分支，跟陣列被清空後拿掉整個 key 是同一種問題，只是連陣列的墓碑機制都繞過去了。
    呼叫前先把完整路徑（例如 'inventory.flagship.weeks.2026-W35'）記進來，
-   fillMissingFromCloud 判斷「本機沒有這個 key」時才知道是刻意刪的，不是漏掉的。 */
+   mergeFromCloud 判斷「本機沒有這個 key」時才知道是刻意刪的，不是漏掉的。 */
 function tombstonePath(path) {
   if (!S.__deletedPaths) S.__deletedPaths = {};
   S.__deletedPaths[fbSafeTombKey(path)] = true;
 }
 
-function fillMissingFromCloud(local, cloud, path) {
-  if (!cloud || typeof cloud !== 'object' || Array.isArray(cloud)) return;
-  Object.keys(cloud).forEach(function(key){
-    const cVal = cloud[key];
-    const lVal = local[key];
-    const childPath = path ? path + '.' + key : key;
-    if (lVal === undefined) {
-      if (S.__deletedPaths && S.__deletedPaths[fbSafeTombKey(childPath)]) return;
-      local[key] = cVal;
-    } else if (Array.isArray(cVal) && Array.isArray(lVal)) {
-      // 陣列（例如某天的核銷用料清單、某月的耗材記帳）取聯集：本機原本就有的維持原樣，
-      // 把 cloud 有、本機沒有的項目加進去——不然本機這邊只要是空陣列或少幾筆，
-      // 就會把 cloud 裡別的裝置剛新增的整批東西吃掉，這是之前修過一次還沒修乾淨的漏洞。
-      // 但墓碑（見上面 tombstoneMark 的說明）記過的項目不補——那是本機刻意刪掉的，
-      // 不是漏掉的。
-      var tomb = (S.__deletedKeys && S.__deletedKeys[fbSafeTombKey(childPath)]) || {};
-      var seen = {}; lVal.forEach(function(it){ seen[arrayItemKey(it)] = true; });
-      cVal.forEach(function(it){
-        var k = arrayItemKey(it);
-        // 舊墓碑是改用正規化 key 之前寫的（直接 JSON.stringify），兩種格式都要認
-        var legacyK; try { legacyK = JSON.stringify(it); } catch(e) { legacyK = k; }
-        if (!seen[k] && !tomb[fbSafeTombKey(k)] && !tomb[fbSafeTombKey(legacyK)]) { seen[k] = true; lVal.push(it); }
-      });
-    } else if (cVal && typeof cVal === 'object' && !Array.isArray(cVal)
-               && lVal && typeof lVal === 'object' && !Array.isArray(lVal)) {
-      fillMissingFromCloud(lVal, cVal, childPath);
+/* 三方合併（2026-12-25）。以前只比「本機 vs 雲端」，開著舊畫面的分頁一存檔，
+   別台刪掉的會復活、別台改過的會被改回去。現在多拿 SYNCED（這個分頁上次跟雲端同步時的樣子）來比：
+   ・雲端有、本機沒有：本機刪的（有墓碑，而且上次同步時還在）不補，其他補進來。
+   ・本機有、雲端沒有：別台刪的（雲端有墓碑，而且上次同步時就有）跟著刪，其他是這台新加的，留著。
+   ・兩邊都有但不同：這台沒動過就用雲端的，動過就用這台的。
+   刪除一定要有墓碑才算數，沒墓碑的一律當成漏掉、補回來，寧可多不可少。
+   base 沒有（重整後接著存上次沒存成功的）就退回只看墓碑。 */
+var SYNCED = null;   /* JSON 字串 */
+function mergeFromCloud(local, cloud, base) {
+  var isObj = function(v){ return !!v && typeof v === 'object' && !Array.isArray(v) };
+  var str = function(v){ return JSON.stringify(canonItem(v)) };
+  var hasBase = !!base;
+  var oldTomb = JSON.parse(JSON.stringify(local.__deletedKeys || {}));
+  var cTomb = cloud.__deletedKeys || {}, cPaths = cloud.__deletedPaths || {};
+  /* 舊墓碑是改用正規化 key 之前寫的（直接 JSON.stringify），兩種格式都要認 */
+  var hit = function(t, it, k){
+    if (!t) return false;
+    if (t[fbSafeTombKey(k)]) return true;
+    var lk; try { lk = JSON.stringify(it) } catch(e) { return false }
+    return !!t[fbSafeTombKey(lk)];
+  };
+  function arr(l, c, b, p) {
+    var t = (local.__deletedKeys || {})[p], ct = cTomb[p], ot = oldTomb[p], cMap = {}, bMap = {}, seen = {};
+    c.forEach(function(it){ cMap[arrayItemKey(it)] = it });
+    b.forEach(function(it){ bMap[arrayItemKey(it)] = it });
+    for (var i = l.length - 1; i >= 0; i--) {
+      if (!(i in l)) continue;
+      var k = arrayItemKey(l[i]);
+      if (!(k in cMap)) {
+        if (hit(ct, l[i], k) && (hasBase ? k in bMap : !hit(ot, l[i], k))) { l.splice(i, 1); continue }
+      } else if (k in bMap && k.slice(0, 3) === 'id:' && str(l[i]) === str(bMap[k])) l[i] = cMap[k];
+      seen[k] = true;
     }
-    // 其他情況（型別對不上，或本機已經是非陣列的純值）保留本機的，不覆蓋
-  });
+    c.forEach(function(it){
+      var k = arrayItemKey(it);
+      if (seen[k] || (hit(t, it, k) && (!hasBase || k in bMap))) return;
+      seen[k] = true; l.push(it);
+    });
+  }
+  function obj(l, c, b, path) {
+    if (!isObj(b)) b = {};
+    Object.keys(c).forEach(function(key){
+      var child = path ? path + '.' + key : key, safe = fbSafeTombKey(child), cv = c[key], lv = l[key];
+      if (lv === undefined) {
+        if (local.__deletedPaths && local.__deletedPaths[safe] && (!hasBase || b[key] !== undefined)) return;
+        l[key] = cv;
+      } else if (Array.isArray(cv) && Array.isArray(lv)) arr(lv, cv, Array.isArray(b[key]) ? b[key] : [], safe);
+      else if (isObj(cv) && isObj(lv)) obj(lv, cv, b[key], child);
+      else if (hasBase && b[key] !== undefined && str(lv) === str(b[key])) l[key] = cv;
+    });
+    Object.keys(l).forEach(function(key){
+      if (c[key] !== undefined || (!path && key.slice(0, 9) === '__deleted')) return;
+      var child = path ? path + '.' + key : key, safe = fbSafeTombKey(child), lv = l[key];
+      if (cPaths[safe] && hasBase && b[key] !== undefined && str(lv) === str(b[key])) { delete l[key]; return }
+      if (Array.isArray(lv)) arr(lv, [], Array.isArray(b[key]) ? b[key] : [], safe);
+      else if (isObj(lv)) obj(lv, {}, b[key], child);
+    });
+  }
+  obj(local, cloud, base, '');
 }
+/* 畫面上的按鈕記的是「第幾列」。合併可能把前面的抽掉，所以先記住畫出來的是哪幾筆，按的時候再找它現在在哪。
+   找不到＝剛被別台刪掉了，回 -1 */
+function rowNow(list, shown, idx) {
+  var it = (shown || list)[idx]; if (!it) return -1;
+  var at = list.indexOf(it);
+  if (at < 0) { var k = arrayItemKey(it); at = list.findIndex(function(x){ return arrayItemKey(x) === k }) }
+  return at;
+}
+var ROW_GONE = '這筆剛被另一台裝置刪掉或改過了，畫面已經更新，請再看一次。';
 
 async function doSave() {
   setSync('saving','儲存中...');
@@ -672,10 +713,12 @@ async function doSave() {
         setSync('err','資料剛被還原過，請重新整理頁面再繼續');
         return false;
       }
-      fillMissingFromCloud(S, cloud.data);
+      mergeFromCloud(S, cloud.data, SYNCED && JSON.parse(SYNCED));
+      SYNCED = cloud.body;
       stripPaintPhotos();   // 補缺會把雲端舊的顏料照片補回來，補完再清一次
-      const r = await staffApi('/staff/salary/save', { etag: cloud.etag, body: JSON.stringify(S) });
-      if (!r.conflict) break;
+      const body = JSON.stringify(S);
+      const r = await staffApi('/staff/salary/save', { etag: cloud.etag, body: body });
+      if (!r.conflict) { SYNCED = body; break; }
       if (i >= 4) throw new Error('一直有別台在存檔');
       await new Promise(function(ok){ setTimeout(ok, 300 + Math.random() * 700) });   // 別台剛存過，重新合併再存
     }
@@ -1003,13 +1046,20 @@ function addEntry(store, mKey, day, entry) {
   const k = dayKey(store, mKey, day);
   if (!S.daily[k]) S.daily[k] = { entries:[] };
   if (!S.daily[k].entries) S.daily[k].entries = [];
+  if (!entry.id) entry.id = newEntryId();
   S.daily[k].entries.push(entry);
   save();
 }
 
+/* 有編號，合併時才認得出是同一筆（2026-12-25；以前的沒有編號，編輯時補上） */
+function newEntryId() { return 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }
+
+var dayShown = [];   /* 今日累計紀錄畫出來的是哪幾筆，見 rowNow */
 function delEntry(store, mKey, day, idx) {
   const k = dayKey(store, mKey, day);
   if (S.daily[k]?.entries) {
+    idx = rowNow(S.daily[k].entries, dayShown, idx);
+    if (idx < 0) { alert(ROW_GONE); renderDayForm(); return; }
     var removed = S.daily[k].entries[idx];
     if (removed) tombstoneMark('daily.' + k + '.entries', removed);
     S.daily[k].entries.splice(idx, 1);
@@ -1020,9 +1070,9 @@ function delEntry(store, mKey, day, idx) {
 
 function openEditEntry(store, mKey, day, idx) {
   var entries = getDayEntries(store, mKey, day);
-  var entry = entries[idx];
+  var entry = entries[rowNow(entries, dayShown, idx)];
   var teachers = getTeachers(store);
-  if (!entry) return;
+  if (!entry) { alert(ROW_GONE); renderDayForm(); return; }
 
   // 建立編輯彈窗
   var existing = document.getElementById('edit-entry-modal');
@@ -1067,9 +1117,11 @@ function openEditEntry(store, mKey, day, idx) {
 
 function saveEditEntry(store, mKey, day, idx) {
   var entries = getDayEntries(store, mKey, day);
-  var entry = entries[idx];
+  idx = rowNow(entries, dayShown, idx);
   var teachers = getTeachers(store);
-  if (!entry) return;
+  if (idx < 0) { alert(ROW_GONE); document.getElementById('edit-entry-modal').remove(); renderDayForm(); return; }
+  var entry = JSON.parse(JSON.stringify(entries[idx])), oldTeachers = entry.teachers || {};
+  if (!entry.id) { tombstoneMark('daily.' + dayKey(store, mKey, day) + '.entries', entries[idx]); entry.id = newEntryId(); }   // 沒編號的舊紀錄：改之前那份要留墓碑，不然存檔會變兩筆
 
   var selM_edit = parseInt(document.getElementById('selMonth').value);
   entry.newCust = parseInt(document.getElementById('ee_nc')?.value) || 0;
@@ -1086,8 +1138,8 @@ function saveEditEntry(store, mKey, day, idx) {
     var j = parseInt(document.getElementById('ee_j_' + t.id)?.value) || 0;
     var n = document.getElementById('ee_n_' + t.id)?.value || '';
     var s = getFBSalesByDay(getSalesKey(t.name), selM_edit, day, store);
-    if (c||o||p||m||a||j) {
-      var prev = entry.teachers?.[t.id] || {};
+    var prev = oldTeachers[t.id] || {};   // 研習費、包班人次這個視窗沒有欄位，要留原本的
+    if (c||o||p||m||a||j||prev.trainingFee) {
       var hq = document.getElementById('ee_hq_' + t.id) ? (document.getElementById('ee_hq_' + t.id).checked ? 1 : 0) : (prev.hq || 0);
       entry.teachers[t.id] = {bbCount:Math.min(prev.bbCount||0, c), count:c, outsideCount:o, campCount:p, master:m, assist:a, junior:j, note:n, sales:s, trainingFee:prev.trainingFee||0, hq:hq};
     }
@@ -1397,6 +1449,7 @@ function renderDayForm() {
   if (entries.length === 0) {
     logHtml = '<tr><td colspan="5"><div class="empty" style="padding:20px">今日尚無紀錄</div></td></tr>';
   } else {
+    dayShown = entries.slice();
     entries.forEach(function(entry, idx) {
       var nc = entry.newCust || 0;
       var oc = entry.oldCust || 0;

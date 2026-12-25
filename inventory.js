@@ -292,9 +292,12 @@ function addInvRestock(itemId, qty, dateStr, note) {
   return true;
 }
 
+var invRestockShown = {};   /* 進貨明細畫出來的是哪幾筆，見 app.js rowNow */
 function deleteInvRestock(dateKey, idx) {
   var st = getInvStore();
   if (!st.restocks[dateKey]) return;
+  idx = rowNow(st.restocks[dateKey], invRestockShown[dateKey], idx);
+  if (idx < 0) { alert(ROW_GONE); return; }
   var removed = st.restocks[dateKey][idx];
   if (removed) tombstoneMark('inventory.' + curStore.inventory + '.restocks.' + dateKey, removed);
   st.restocks[dateKey].splice(idx, 1);
@@ -341,7 +344,7 @@ function listInvRestocks(fromDateKey, toDateKey) {
     if (fromDateKey && dateKey < fromDateKey) return;
     if (toDateKey && dateKey > toDateKey) return;
     st.restocks[dateKey].forEach(function(r, idx) {
-      out.push({ dateKey: dateKey, idx: idx, itemId: r.itemId, qty: r.qty, note: r.note, savedAt: r.savedAt });
+      out.push({ dateKey: dateKey, idx: idx, itemId: r.itemId, qty: r.qty, note: r.note, savedAt: r.savedAt, src: r });
     });
   });
   out.sort(function(a,b){ return a.dateKey < b.dateKey ? 1 : (a.dateKey > b.dateKey ? -1 : b.savedAt - a.savedAt); });
@@ -2101,6 +2104,8 @@ function renderInvRestockLog() {
     return;
   }
   var html = '<table><thead><tr><th>日期</th><th>品項</th><th>進貨數量</th><th>備註</th><th></th></tr></thead><tbody>';
+  invRestockShown = {};
+  list.forEach(function(r){ (invRestockShown[r.dateKey] = invRestockShown[r.dateKey] || [])[r.idx] = r.src });
   list.slice(0, 50).forEach(function(r) {
     var it = items.find(function(x){ return String(x.id) === String(r.itemId); });
     html += '<tr>';
