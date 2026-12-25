@@ -3630,17 +3630,19 @@ async function bkSeatSplitClear(id){
   try{ await bkPatch("/bookings/"+id+".json",{seatSplit:null}) }
   catch(e){ alert("座位存檔失敗，重新整理後再試："+e.message) }
 }
-function bkSeatSplitOpen(id,slk2){
+/* from＝從哪一區的卡片點✂️。那一區是「原本的座位」：別區填幾位，它就自動少幾位。 */
+function bkSeatSplitOpen(id,slk2,from){
   var b=bkList.filter(function(x){return x.id===id})[0]; if(!b)return;
   var total=bkSeatPpl(b);
   var cur=b.seatSplit||null;
+  if(!from)from=(cur&&Object.keys(cur)[0])||b.seatArea||SEAT_AREAS[0].k;
   var rowsHtml=SEAT_AREAS.map(function(a){
-    var v=cur?(+cur[a.k]||0):(b.seatArea===a.k?total:0);
-    return '<div class="bk-split-row"><span>'+esc(a.k)+'</span>'+
-      '<input class="bk-split-n" data-area="'+esc(a.k)+'" type="number" min="0" inputmode="numeric" value="'+v+'"></div>';
+    var v=cur?(+cur[a.k]||0):(a.k===from?total:0);
+    return '<div class="bk-split-row"><span>'+esc(a.k)+(a.k===from?'（原本）':'')+'</span>'+
+      '<input class="bk-split-n" data-area="'+esc(a.k)+'" type="number" min="0" inputmode="numeric" placeholder="0" value="'+(v||"")+'"></div>';
   }).join("");
   bkSheet('<h3 style="margin:0 0 10px">拆分座位　'+esc(b.customer&&b.customer.name||"")+'</h3>'+
-    '<div class="muted" style="margin-bottom:6px;font-size:13px">這組共 '+total+' 位，把人數分配到不同區，總和要等於 '+total+'</div>'+
+    '<div class="muted" style="margin-bottom:6px;font-size:13px">這組共 '+total+' 位，填要換到別區的人數，'+esc(from)+'會自動扣掉</div>'+
     rowsHtml+
     '<div id="bkSplitSum" style="margin-top:8px;font-size:13px"></div>'+
     '<div class="bk-act">'+
@@ -3654,7 +3656,17 @@ function bkSeatSplitOpen(id,slk2){
     return s;
   }
   sumNow();
-  document.querySelectorAll(".bk-split-n").forEach(function(el){ el.oninput=sumNow });
+  document.querySelectorAll(".bk-split-n").forEach(function(el){
+    el.oninput=function(){
+      if(el.dataset.area!==from){
+        var others=0, home=null;
+        document.querySelectorAll(".bk-split-n").forEach(function(x){
+          if(x.dataset.area===from)home=x; else others+=(+x.value||0) });
+        if(home)home.value=Math.max(0,total-others)||"";
+      }
+      sumNow();
+    };
+  });
   var xBtn=document.getElementById("bkSplitX"); if(xBtn)xBtn.onclick=bkClose;
   var clearBtn=document.getElementById("bkSplitClear");
   if(clearBtn)clearBtn.onclick=async function(){ bkSeatPin(slk2,id); await bkSeatSplitClear(id); bkClose(); bkSeatRefresh(slk2) };
@@ -3832,7 +3844,7 @@ function bkSeatBind(root){
   root.querySelectorAll(".bk-seat-split").forEach(function(icon){
     icon.onclick=function(e){
       e.stopPropagation();
-      bkSeatSplitOpen(icon.dataset.bid,bkSeatBoardKey(icon));
+      bkSeatSplitOpen(icon.dataset.bid,bkSeatBoardKey(icon),icon.closest(".bk-seat-col").dataset.area);
     };
   });
   root.querySelectorAll(".bk-seat-chip").forEach(function(chip){
