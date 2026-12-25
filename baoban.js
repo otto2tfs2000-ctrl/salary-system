@@ -40,7 +40,7 @@ function bbRenameSlot(r){
   });
 }
 async function bbLoad(){
-  var r = await fetch(BB_URL + '/groupClasses.json');
+  var r = await staffDb(BB_URL + '/groupClasses.json');
   if (!r.ok) throw new Error('HTTP ' + r.status);
   var j = await r.json() || {};
   Object.keys(j).forEach(function(k){ if (j[k]){ j[k].id = k; bbRenameSlot(j[k]) } });
@@ -48,7 +48,7 @@ async function bbLoad(){
 }
 async function bbPut(rec){
   var o = JSON.parse(JSON.stringify(rec)); delete o._new;
-  var r = await fetch(BB_URL + '/groupClasses/' + rec.id + '.json', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(o) });
+  var r = await staffDb(BB_URL + '/groupClasses/' + rec.id + '.json', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(o) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   bbData[rec.id] = o;
 }
@@ -406,8 +406,9 @@ async function bbSave(){
     var now = new Date(Date.now() + 288e5).toISOString().slice(0, 16);
     if (e._new){ e.by = bbBy(); e.createdAt = now } else { e.updatedBy = bbBy(); e.updatedAt = now }
     /* locked 以雲端為準，別的分頁可能剛改過 */
-    try { var fr = await (await fetch(BB_URL + '/groupClasses/' + e.id + '/locked.json')).json(); e.locked = bbArr(fr) } catch (x) {}
-    try { var fc = await (await fetch(BB_URL + '/groupClasses/' + e.id + '/checkout.json')).json(); if (fc) e.checkout = fc; else delete e.checkout } catch (x) {}
+    /* 讀不到就整個不存（會跳「儲存失敗」）：拿舊資料蓋回去，會洗掉別人剛做的核銷 */
+    e.locked = bbArr(await (await staffDb(BB_URL + '/groupClasses/' + e.id + '/locked.json')).json());
+    var fc = await (await staffDb(BB_URL + '/groupClasses/' + e.id + '/checkout.json')).json(); if (fc) e.checkout = fc; else delete e.checkout;
     await bbPut(e);                       // 先存資料，擋名額失敗也不會丟掉填的東西
     var msgs = await bbSyncLock(e);
     await bbPut(e);
@@ -427,7 +428,7 @@ async function bbDelete(){
   try {
     e.status = 'cancel';
     var msgs = await bbSyncLock(e);       // 先把擋掉的時段還原
-    var r = await fetch(BB_URL + '/groupClasses/' + e.id + '.json', { method:'DELETE' });
+    var r = await staffDb(BB_URL + '/groupClasses/' + e.id + '.json', { method:'DELETE' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     delete bbData[e.id]; bbEdit = null; renderBaoban();
     if (window.bkBbApi) window.bkBbApi.render();
@@ -675,7 +676,7 @@ async function bbCkSave(){
     if (!res.ok) throw new Error('HTTP ' + res.status);
     var patch = { status:'done', paid:before + received, deposit:deposit, depositWay:depWay,
       checkout:{ adults:adults, kids:kids, people:people, total:total, deposit:deposit, received:received, way:way, lecs:lecs, by:log.by, at:now } };
-    res = await fetch(BB_URL + '/groupClasses/' + r.id + '.json', { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(patch) });
+    res = await staffDb(BB_URL + '/groupClasses/' + r.id + '.json', { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(patch) });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     Object.assign(r, patch);
     document.getElementById('bbMask').classList.remove('on');

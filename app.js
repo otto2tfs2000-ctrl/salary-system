@@ -1202,7 +1202,7 @@ async function delDeduction(logId, dateStr) {
     var rec = (dedCache[dateStr] || []).filter(function(r){ return r._id === logId })[0];
     await staffDb(DED_URL + '/deductions/' + logId + '.json', { method: 'DELETE' });
     if (rec && rec.source === 'baoban') {   // 包班那邊的「已核銷」一起拿掉；今天收的金額留著
-      await fetch(DED_URL + '/groupClasses/' + rec.bbId + '/checkout.json', { method: 'DELETE' });
+      await staffDb(DED_URL + '/groupClasses/' + rec.bbId + '/checkout.json', { method: 'DELETE' });
       if (window.bbData && bbData[rec.bbId]) delete bbData[rec.bbId].checkout;
       bbDaily(rec.bbId, null); save();   // 每日填寫裡的講師費、人次一起拿掉
     }
