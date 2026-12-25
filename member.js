@@ -1259,11 +1259,15 @@ async function mbDepFind(phone){
     return o && !o.voided && !o.usedPlan && +o.amount > 0 && mbNorm(o.phone) === phone;
   });
   var free = [], spent = [], now = Date.now();
-  await Promise.all(mine.map(async function(o){
+  /* 預約資料庫不開放直接讀，跟伺服器拿一次整包來對。沒讀到就丟錯，不能當成「預約已不在」 */
+  var bks = null;
+  if (mine.some(function(o){ return o.bookingId })) {
+    bks = await window.bkFetchAll();
+    if (!bks) throw new Error('預約資料沒讀到');
+  }
+  mine.forEach(function(o){
     if (!o.bookingId) { free.push(o); return; }
-    var rb = await fetch(mbf('/bookings/' + o.bookingId + '.json'));
-    if (!rb.ok) throw new Error('HTTP ' + rb.status);
-    var b = await rb.json();
+    var b = bks[o.bookingId] || null;
     if (b && b.checkout) {
       /* 已經核銷扣抵過課程。只提醒最近的，老會員的陳年訂金不用每次都跳出來 */
       if (+b.checkout.depositAmt && now - new Date(b.checkout.at).getTime() < 3 * 864e5) spent.push(o);
@@ -1274,7 +1278,7 @@ async function mbDepFind(phone){
     if (b) o.classDate = b.date || o.classDate;
     o.bkGone = !b ? '預約已不在' : (b.status === 'cancelled' ? '預約已取消' : (b.status === 'expired' ? '預約已過期' : ''));
     free.push(o);
-  }));
+  });
   var byDate = function(a, c){ return String(a.date || '').localeCompare(String(c.date || '')) };
   return { free: free.sort(byDate), spent: spent.sort(byDate) };
 }

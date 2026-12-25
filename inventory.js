@@ -2497,7 +2497,6 @@ function renderInvAlerts() {
 // 配方的品項 id 是照旗艦店材料表建的（recipe.js 寫死 RC_STORE='flagship'），
 // 所以這裡固定抓旗艦店庫存，不看目前 UI 選的是哪家店，避免國圖店 id 對不起來。
 var SHORTAGE_FC_DAYS = 7;
-var SHORTAGE_FC_BK_URL = "https://otto2-booking-f9ef7-default-rtdb.asia-southeast1.firebasedatabase.app";
 /* 國圖未來幾天的預約，一天問一次伺服器，記一分鐘 */
 var _gtFc = { at: 0, list: null };
 async function invGtUpcoming(dates) {
@@ -2529,9 +2528,9 @@ async function computeUpcomingShortages(days, inStore) {
     if (gt) all = await invGtUpcoming(dates);
     else if (snap && Date.now() - snap.at < 30000) all = snap.all;
     else {
-      /* 2026-10-25 改跟伺服器拿（省預約資料庫的免費下載量），拿不到才直接下載 */
+      /* 只跟伺服器拿（預約資料庫不開放直接讀）。沒讀到要講，不能算成「沒有預約、材料都夠」 */
       if (typeof window.bkFetchAll === 'function') all = await window.bkFetchAll();
-      else { var res = await fetch(SHORTAGE_FC_BK_URL+"/bookings.json"); all = await res.json(); }
+      if (!all) throw new Error('預約資料沒讀到');
     }
   } catch(e){ return { error: e.message||"讀取預約失敗", dates:dates, shortages:[], bookingCount:0, missCourses:[] }; }
   all = all || {};

@@ -397,9 +397,9 @@ async function bbSave(){
     for (var i = 0; i < e.blockSlots.length; i++){
       var sl = e.blockSlots[i]; if (had.indexOf(bbSlash(e.date) + '|' + sl) >= 0) continue;
       try { var bk = await window.bkBbApi.booked(bbSlash(e.date), sl);
-        if (bk.length) warn.push(sl + '：' + bk.map(function(b){ return b.name + ' ' + b.people + '位' }).join('、')) } catch (x) {}
+        if (bk.length) warn.push(sl + '：' + bk.map(function(b){ return b.name + ' ' + b.people + '位' }).join('、')) } catch (x) { warn.push(sl + '：查不到有沒有客人約，請自己到今日排課看一下') }
     }
-    if (warn.length && !confirm('這些時段已經有客人約了，擋掉之後他們還是會來：\n\n' + warn.join('\n') + '\n\n確定要包班擋這些時段嗎？（記得跟客人改時間）')) return;
+    if (warn.length && !confirm('這些時段請先確認，已經約的客人擋掉之後還是會來：\n\n' + warn.join('\n') + '\n\n確定要包班擋這些時段嗎？（記得跟客人改時間）')) return;
   }
   bbBusy = true; var btn = document.getElementById('bb-save'); btn.disabled = true; btn.textContent = '儲存中…';
   try {

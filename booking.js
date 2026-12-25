@@ -861,7 +861,8 @@ window.bkBbApi={
   },
   /* 這個時段已經約了哪些客人（擋之前先提醒，已約的人不會被取消） */
   booked:async function(dateStr,sl){
-    var all=await bkFetchAll()||{};
+    var all=await bkFetchAll();
+    if(!all)throw new Error("預約資料沒讀到");
     return Object.keys(all).map(function(k){ return all[k] }).filter(function(b){
       return b&&b.date===dateStr&&b.status!=="cancelled"&&b.status!=="expired"&&bkHitsSlot(b,sl) })
       .map(function(b){ return {name:(b.customer&&b.customer.name)||"—",people:+b.people||0} });
@@ -2382,35 +2383,39 @@ window.bkClearNewBadge=bkClearNewBadge;
    這裡改用 Firebase REST 的即時串流（帶 Accept:text/event-stream
    的 GET 請求會變成 SSE），瀏覽器原生 EventSource 就能接，
    不用另外載入完整的 Firebase SDK。斷線瀏覽器會自動重連，不用自己處理。
-   跟公開網址、跟現有的 bkf("/bookings.json") 是同一份資料，
-   不用額外的後端或密鑰。 */
-var bkSSE=null, bkRelayFail=0;
+   （2026-10-25 起改接伺服器轉出來的串流，見下面） */
+var bkSSE=null;
 /* 2026-10-25 預約資料庫這個月快用完免費下載量（9.34GB／10GB）：串流改接伺服器轉出來的
    （/staff/bookings/stream，格式跟 Firebase 一樣），開頁、手機醒來重連都不再從 Firebase 整包下載。
-   伺服器連不上（重新部署中、登入過期）就隔 10 秒再試，連續失敗 3 次才退回直接連 Firebase。 */
+   2026-12-25 預約資料要鎖起來（以前沒登入也讀得到客人姓名電話）：一律走伺服器，不再退回直接連 Firebase。
+   伺服器連不上（重新部署中、登入過期）就一直隔 10 秒再試。 */
 function bkStartLiveWatch(){
   if(bkSSE||typeof EventSource==="undefined")return;
   try{
-    var relay=bkRelayFail<3&&typeof ME!=="undefined"&&ME&&ME.token&&typeof AUTH_API!=="undefined";
-    var es=new EventSource(relay?AUTH_API+"/staff/bookings/stream?token="+encodeURIComponent(ME.token):bkf("/bookings.json"));
+    if(typeof ME==="undefined"||!ME||!ME.token||typeof AUTH_API==="undefined")return;
+    var es=new EventSource(AUTH_API+"/staff/bookings/stream?token="+encodeURIComponent(ME.token));
     bkSSE=es;
-    es.addEventListener("put",function(e){ if(relay)bkRelayFail=0; bkHandleSSE(e) });
+    es.addEventListener("put",bkHandleSSE);
     es.addEventListener("patch",bkHandleSSE);
     es.addEventListener("keep-alive",function(){ bkMir.last=Date.now() });
     es.addEventListener("error",function(){
       bkMir.ok=false;
       /* 伺服器回 401／503 時瀏覽器不會自己重連（CLOSED），要自己重開 */
       if(es.readyState===2&&bkSSE===es){
-        if(relay)bkRelayFail++;
-        bkSSE=null; setTimeout(bkStartLiveWatch,relay&&bkRelayFail<3?10000:1000);
+        bkSSE=null; setTimeout(bkStartLiveWatch,10000);
       }
     });
   }catch(e){ console.warn("即時監聽新預約失敗：",e&&e.message); }
 }
-/* 要「現在這一刻的整包預約」時：先跟伺服器拿（伺服器記憶體裡的副本，不算 Firebase 下載量），拿不到才直接下載 */
+/* 要「現在這一刻的整包預約」時跟伺服器拿（伺服器記憶體裡的副本，不算 Firebase 下載量）。
+   失敗隔一下再試一次，還是不行回 null＝「沒讀到」，呼叫的地方不能當成「沒有預約」。 */
 async function bkFetchAll(){
-  try{ if(typeof staffApi==="function"&&typeof ME!=="undefined"&&ME&&ME.token){ var j=await staffApi("/staff/bookings",{}); if(j&&j.bookings)return j.bookings } }catch(e){}
-  return await jget(bkf("/bookings.json"));
+  for(var i=0;i<2;i++){
+    if(typeof staffApi!=="function"||typeof ME==="undefined"||!ME||!ME.token)return null;
+    try{ var j=await staffApi("/staff/bookings",{}); if(j&&j.bookings)return j.bookings }catch(e){}
+    if(!i)await new Promise(function(r){ setTimeout(r,1500) });
+  }
+  return null;
 }
 window.bkFetchAll=bkFetchAll;
 
