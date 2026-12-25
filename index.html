@@ -15,8 +15,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <link rel="stylesheet" href="styles.css?v=20261223a">
 </head>
 <body>
@@ -520,6 +518,7 @@
 
 <div id="tab-settings" class="page">
   <div id="staff-body"></div>
+  <div class="card" id="salary-backup" style="display:none"></div>
   <div class="card">
     <div class="card-title">目前老師列表</div>
     <div id="teacher-list"></div>
@@ -565,7 +564,7 @@
 </div>
 
 <script src="auth.js?v=20261225c"></script>
-<script src="app.js?v=20261225d"></script>
+<script src="app.js?v=20261225e"></script>
 <script src="consumables.js?v=20261119a"></script>
 <script src="eventfund.js?v=20261126b"></script>
 <script src="inventory.js?v=20261225b"></script>

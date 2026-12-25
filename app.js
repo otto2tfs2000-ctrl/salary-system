@@ -1,29 +1,21 @@
 const SALES_YEAR = 2026;
 
-// ── Firebase SDK 初始化 ──────────────────────────────────
-const FB_CONFIG = {
-  apiKey: 'AIzaSyCQYP21uHGAeSj_i6ANMexMvp3_bciHvTw',
-  databaseURL: 'https://otto2-2026-default-rtdb.asia-southeast1.firebasedatabase.app',
-  projectId: 'otto2-2026',
-  appId: '1:108328085665:web:071a45a7d7c5af6b6468e0'
-};
-let fbApp2 = null;
-let fbDb2 = null;
-function initFB() {
-  try {
-    if (typeof firebase === 'undefined') {
-      setTimeout(initFB, 100);
-      return;
-    }
-    fbApp2 = firebase.initializeApp(FB_CONFIG, 'salaryApp_' + Date.now());
-    fbDb2 = fbApp2.database();
-    // FB 初始化完成後，如果頁面已載入就補抓業績
-    if (document.readyState === 'complete') {
-      loadFirebaseSales();
-    }
-  } catch(e) { console.error('FB init error:', e); }
+// ── 薪資這一整包（salaryData）怎麼讀、怎麼存 ──────────────
+// 2026-12-25 起資料庫鎖住，不再由瀏覽器直接連 Firebase，改走伺服器 /staff/salary/*（要登入）。
+// etag 是版本戳：讀的時候拿到，存的時候帶回去，中間被別台存過伺服器會說 conflict，不會互相蓋掉。
+async function salaryGet() {
+  var j;
+  try { j = await staffApi('/staff/salary/get'); }
+  catch (e) {
+    if (!ME || !ME.token) throw e;
+    await new Promise(function(ok){ setTimeout(ok, 1500) });
+    j = await staffApi('/staff/salary/get');
+  }
+  /* null 一律當「沒有」，跟以前 Firebase SDK 給的一樣（陣列中間缺的也是空洞，forEach 會跳過） */
+  var data = JSON.parse(j.body, function(k, v){ return v === null ? undefined : v });
+  if (!data || typeof data !== 'object') throw new Error('雲端資料讀回來是空的');
+  return { etag: j.etag, data: data };
 }
-initFB();
 
 // ── 自動偵測新版本、逾時自動重新整理 ──────────────────────
 // 分頁開太久沒重整，就是一直在跑舊版存檔邏輯（整包覆蓋雲端）的根源。不能只靠人記得按 F5，
@@ -228,16 +220,25 @@ function setSync(status, text) {
 }
 
 async function loadData() {
-  if (!fbDb2) {
-    // fbDb2 還沒好，等一下再試
+  if (!window.ME || !ME.token) {
+    // 還沒登入（或登入資訊還沒讀好），等一下再試
     setTimeout(loadData, 200);
     return;
   }
-  const pending = localStorage.getItem('otto2_v7_pending') === '1';
+  let pending = localStorage.getItem('otto2_v7_pending') === '1';
   try {
     setSync('saving','連線中...');
-    const snap = await fbDb2.ref('salaryData').once('value');
-    const data = snap.val();
+    const data = (await salaryGet()).data;
+    if (pending) {
+      // 雲端被管理員還原過：這台沒存上去的是還原前的舊資料，不能再存回去，另外收著
+      const old = localStorage.getItem('otto2_v7');
+      let oldRestored; try { oldRestored = JSON.parse(old).__restoredAt; } catch(e2) {}
+      if (old && oldRestored !== data.__restoredAt) {
+        try { localStorage.setItem('otto2_v7_before_restore', old); } catch(e2) {}
+        localStorage.setItem('otto2_v7_pending', '0');
+        pending = false;
+      }
+    }
     if (pending) {
       // 上次這台裝置存檔沒有確認成功過，雲端這份可能是存檔失敗前的舊版本。
       // 寧可先用本機備份繼續、馬上重新嘗試存一次，也不要無聲無息蓋掉還沒上雲端的編輯。
@@ -297,12 +298,7 @@ function injectMayData() {
   if (S.consumables[MAY_KEY] && S.consumables[MAY_KEY].length > 0 && S.consumables['__may_ver'] === MAY_VER) return;
   S.consumables['__may_ver'] = MAY_VER;
   S.consumables[MAY_KEY] = [{"date": "2025-05-04", "cat": "其他", "name": "廣惠珊退費（先支出待還款）", "amount": 2000, "currency": "TWD", "origAmt": 2000, "rate": null, "source": "實體店", "note": "已廢單，待收回", "id": 1746086400000, "details": null}, {"date": "2025-05-01", "cat": "其他", "name": "供花", "amount": 350, "currency": "TWD", "origAmt": 350, "rate": null, "source": "實體店", "note": "Ethan付款", "id": 1746086401000, "details": null}, {"date": "2025-05-01", "cat": "包裝", "name": "捲筒垃圾袋、養生膠帶", "amount": 267, "currency": "TWD", "origAmt": 267, "rate": null, "source": "實體店", "note": "", "id": 1746086402000, "details": null}, {"date": "2025-05-01", "cat": "其他", "name": "拜拜用品", "amount": 946, "currency": "TWD", "origAmt": 946, "rate": null, "source": "實體店", "note": "", "id": 1746086403000, "details": null}, {"date": "2025-04-29", "cat": "其他", "name": "網頁費", "amount": 3890, "currency": "TWD", "origAmt": 3890, "rate": null, "source": "其他網路", "note": "資訊費用", "id": 1746086404000, "details": null}, {"date": "2025-05-11", "cat": "顏料", "name": "厚之漆", "amount": 1668, "currency": "TWD", "origAmt": 1668, "rate": null, "source": "實體店", "note": "", "id": 1746086405000, "details": null}, {"date": "2025-05-11", "cat": "顏料", "name": "礦石", "amount": 200, "currency": "TWD", "origAmt": 200, "rate": null, "source": "實體店", "note": "米雪付款", "id": 1746086406000, "details": null}, {"date": "2025-05-12", "cat": "顏料", "name": "油彩", "amount": 110, "currency": "TWD", "origAmt": 110, "rate": null, "source": "實體店", "note": "蓁蓁付款", "id": 1746086407000, "details": null}, {"date": "2025-05-14", "cat": "其他", "name": "石膏粉＋木螺絲釘", "amount": 213, "currency": "TWD", "origAmt": 213, "rate": null, "source": "實體店", "note": "", "id": 1746086408000, "details": null}, {"date": "2025-05-08", "cat": "樹脂", "name": "水晶碎石", "amount": 454, "currency": "TWD", "origAmt": 454, "rate": null, "source": "實體店", "note": "", "id": 1746086409000, "details": null}, {"date": "2025-05-08", "cat": "樹脂", "name": "水晶碎石", "amount": 240, "currency": "TWD", "origAmt": 240, "rate": null, "source": "實體店", "note": "", "id": 1746086410000, "details": null}, {"date": "2025-05-10", "cat": "包裝", "name": "塑膠手提袋", "amount": 255, "currency": "TWD", "origAmt": 255, "rate": null, "source": "實體店", "note": "", "id": 1746086411000, "details": null}, {"date": "2025-05-12", "cat": "其他", "name": "鏡子", "amount": 1073, "currency": "TWD", "origAmt": 1073, "rate": null, "source": "實體店", "note": "", "id": 1746086412000, "details": null}, {"date": "2025-05-12", "cat": "印刷", "name": "景印紙", "amount": 800, "currency": "TWD", "origAmt": 800, "rate": null, "source": "實體店", "note": "", "id": 1746086413000, "details": null}, {"date": "2025-05-01", "cat": "其他", "name": "商務方案＋簡訊費", "amount": 400, "currency": "TWD", "origAmt": 400, "rate": null, "source": "其他網路", "note": "系統費用", "id": 1746086414000, "details": null}, {"date": "2025-05-19", "cat": "其他", "name": "蛋糕（學員生日慶祝課贈）", "amount": 150, "currency": "TWD", "origAmt": 150, "rate": null, "source": "實體店", "note": "4F", "id": 1746086415000, "details": null}, {"date": "2025-05-07", "cat": "清潔", "name": "濕紙巾", "amount": 1232, "currency": "TWD", "origAmt": 1232, "rate": null, "source": "實體店", "note": "", "id": 1746086416000, "details": null}, {"date": "2025-05-08", "cat": "其他", "name": "台層清板、灑水盤、感應燈、毛巾、抹布", "amount": 972, "currency": "TWD", "origAmt": 972, "rate": null, "source": "實體店", "note": "", "id": 1746086417000, "details": null}, {"date": "2025-05-14", "cat": "畫布", "name": "木板", "amount": 1831, "currency": "TWD", "origAmt": 1831, "rate": null, "source": "實體店", "note": "", "id": 1746086418000, "details": null}, {"date": "2025-05-18", "cat": "包裝", "name": "塑膠袋", "amount": 697, "currency": "TWD", "origAmt": 697, "rate": null, "source": "實體店", "note": "", "id": 1746086419000, "details": null}, {"date": "2025-05-16", "cat": "其他", "name": "小鋸片", "amount": 215, "currency": "TWD", "origAmt": 215, "rate": null, "source": "實體店", "note": "", "id": 1746086420000, "details": null}, {"date": "2025-05-16", "cat": "其他", "name": "噴火槍", "amount": 130, "currency": "TWD", "origAmt": 130, "rate": null, "source": "實體店", "note": "", "id": 1746086421000, "details": null}, {"date": "2025-05-18", "cat": "其他", "name": "羊毛地毯", "amount": 1170, "currency": "TWD", "origAmt": 1170, "rate": null, "source": "實體店", "note": "", "id": 1746086422000, "details": null}, {"date": "2025-05-20", "cat": "顏料", "name": "麗花、地毯覆布、水晶碎石、拖盤、圓鑑、小書架、提袋、木板", "amount": 10956, "currency": "TWD", "origAmt": 10956, "rate": null, "source": "實體店", "note": "課程材料整批", "id": 1746086423000, "details": null}, {"date": "2025-05-19", "cat": "其他", "name": "拖盤、提袋運費", "amount": 3597, "currency": "TWD", "origAmt": 3597, "rate": null, "source": "其他網路", "note": "", "id": 1746086424000, "details": null}, {"date": "2025-05-19", "cat": "其他", "name": "停車費", "amount": 70, "currency": "TWD", "origAmt": 70, "rate": null, "source": "實體店", "note": "Ethan付款", "id": 1746086425000, "details": null}, {"date": "2025-05-19", "cat": "其他", "name": "運費", "amount": 60, "currency": "TWD", "origAmt": 60, "rate": null, "source": "其他網路", "note": "Ethan付款", "id": 1746086426000, "details": null}, {"date": "2025-05-22", "cat": "其他", "name": "支出證明單－關稅", "amount": 184, "currency": "TWD", "origAmt": 184, "rate": null, "source": "其他網路", "note": "", "id": 1746086427000, "details": null}, {"date": "2025-05-25", "cat": "顏料", "name": "指拇材料", "amount": 3180, "currency": "TWD", "origAmt": 3180, "rate": null, "source": "實體店", "note": "", "id": 1746086428000, "details": null}, {"date": "2025-05-25", "cat": "其他", "name": "碳鋅電池、螞蟻藥", "amount": 407, "currency": "TWD", "origAmt": 407, "rate": null, "source": "實體店", "note": "", "id": 1746086429000, "details": null}, {"date": "2025-05-28", "cat": "清潔", "name": "工業油污液", "amount": 224, "currency": "TWD", "origAmt": 224, "rate": null, "source": "實體店", "note": "", "id": 1746086430000, "details": null}, {"date": "2025-05-19", "cat": "樹脂", "name": "海浪膠", "amount": 1914, "currency": "TWD", "origAmt": 1914, "rate": null, "source": "實體店", "note": "", "id": 1746086431000, "details": null}, {"date": "2025-05-21", "cat": "其他", "name": "膠帶", "amount": 624, "currency": "TWD", "origAmt": 624, "rate": null, "source": "實體店", "note": "", "id": 1746086432000, "details": null}, {"date": "2025-05-26", "cat": "畫布", "name": "海洋流動木框", "amount": 534, "currency": "TWD", "origAmt": 534, "rate": null, "source": "實體店", "note": "", "id": 1746086433000, "details": null}, {"date": "2025-05-26", "cat": "其他", "name": "紙膠＋木夾", "amount": 1122, "currency": "TWD", "origAmt": 1122, "rate": null, "source": "實體店", "note": "材料+雜費", "id": 1746086434000, "details": null}, {"date": "2025-05-27", "cat": "畫布", "name": "海洋流動木框", "amount": 880, "currency": "TWD", "origAmt": 880, "rate": null, "source": "實體店", "note": "", "id": 1746086435000, "details": null}, {"date": "2025-05-27", "cat": "其他", "name": "辦公椅", "amount": 714, "currency": "TWD", "origAmt": 714, "rate": null, "source": "實體店", "note": "", "id": 1746086436000, "details": null}];
-  // 直接寫入 Firebase consumables 節點
-  if (fbDb2) {
-    fbDb2.ref('salaryData/consumables').set(S.consumables)
-      .then(function(){ console.log('[Otto2] 五月耗材資料已寫入 Firebase'); })
-      .catch(function(e){ console.error('[Otto2] 寫入失敗:', e); });
-  }
+  save();
   console.log('[Otto2] 五月耗材資料已初始化，共 ' + S.consumables[MAY_KEY].length + ' 筆');
 }
 
@@ -668,16 +664,21 @@ async function doSave() {
   // 不能只靠 save() 標——不然直接呼叫 saveNow() 那幾個地方會漏標。
   localStorage.setItem('otto2_v7_pending','1');
   localStorage.setItem('otto2_v7', JSON.stringify(S));
-  if (!fbDb2) { setSync('err','Firebase 未初始化'); return false; }
   try {
-    try {
-      const snap = await fbDb2.ref('salaryData').once('value');
-      fillMissingFromCloud(S, snap.val());
+    // 讀不到雲端最新的就不存（以前會硬存本機版本，等於拿舊資料蓋掉別台剛登記的）
+    for (let i = 0; ; i++) {
+      const cloud = await salaryGet();
+      if (cloud.data.__restoredAt !== S.__restoredAt) {
+        setSync('err','資料剛被還原過，請重新整理頁面再繼續');
+        return false;
+      }
+      fillMissingFromCloud(S, cloud.data);
       stripPaintPhotos();   // 補缺會把雲端舊的顏料照片補回來，補完再清一次
-    } catch(e2) {
-      console.warn('doSave: 存檔前讀雲端補缺失敗，直接存本機版本', e2);
+      const r = await staffApi('/staff/salary/save', { etag: cloud.etag, body: JSON.stringify(S) });
+      if (!r.conflict) break;
+      if (i >= 4) throw new Error('一直有別台在存檔');
+      await new Promise(function(ok){ setTimeout(ok, 300 + Math.random() * 700) });   // 別台剛存過，重新合併再存
     }
-    await fbDb2.ref('salaryData').set(S);
     localStorage.setItem('otto2_v7', JSON.stringify(S)); // 補完雲端缺的 key 之後的版本也要留在本機
     localStorage.setItem('otto2_v7_pending','0'); // 這一輪的編輯確認存到雲端了，才清旗標
     setSync('ok','已儲存');
@@ -719,6 +720,41 @@ async function manualSaveNow(btn) {
   } else {
     alert('⚠️ 存檔失敗！資料目前只留在這台電腦，還沒送上雲端。\n\n請先不要關閉這個分頁、不要重新整理，截圖這個畫面告訴我。');
   }
+}
+
+// ── 備份還原（老師設定頁，只有管理員看得到）────────────────
+// 伺服器每天第一次存檔前自動備份，留 45 天。before- 開頭的是按還原當下留的。
+function renderSalaryBackup() {
+  var el = document.getElementById('salary-backup'); if (!el) return;
+  var own = window.ME && ME.staff && ME.staff.role === 'owner';
+  el.style.display = own ? '' : 'none';
+  if (!own || el.innerHTML) return;
+  el.innerHTML = '<div class="card-title">🗂 備份還原</div>' +
+    '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:10px">薪資、每日登記、庫存、耗材每天自動備份一次，留 45 天。資料亂掉時才用。</div>' +
+    '<div id="salary-bk-list"><button class="btn btn-outline btn-sm" onclick="salaryBackupList()">看有哪些備份</button></div>';
+}
+async function salaryBackupList() {
+  var el = document.getElementById('salary-bk-list');
+  el.textContent = '讀取中…';
+  try {
+    var ks = (await staffApi('/staff/salary/backup')).keys;
+    el.innerHTML = ks.length ? ks.map(function(k){
+      var m = /^(\d{4}-\d\d-\d\d)(?:-before-(\d\d)(\d\d))?/.exec(k) || [k, k];
+      return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border)"><span>' +
+        bbEsc(m[1]) + (m[2] ? ' ' + m[2] + ':' + m[3] + ' 還原前' : ' 當天開始前') + '</span>' +
+        '<button class="btn btn-outline btn-sm" onclick="salaryRestore(\'' + bbEsc(k) + '\')">還原</button></div>';
+    }).join('') : '還沒有備份，下一次存檔時會自動留第一份。';
+  } catch(e) { el.textContent = '讀不到備份：' + e.message; }
+}
+async function salaryRestore(k) {
+  if (!confirm('把薪資、每日登記、庫存、耗材全部退回「' + k + '」的樣子？\n\n那之後登記的都會不見（現在的樣子會另外留一份，可以再退回來）。\n其他開著後台的裝置要重新整理。')) return;
+  try {
+    await staffApi('/staff/salary/backup', { restore: k });
+    if (saveTimer) clearTimeout(saveTimer);
+    localStorage.setItem('otto2_v7_pending', '0');
+    alert('已還原，頁面會重新整理。');
+    location.reload();
+  } catch(e) { alert('還原失敗：' + e.message + '\n資料沒有變動。'); }
 }
 
 // ── Month ──────────────────────────────────────────────
@@ -2263,6 +2299,7 @@ function dragDrop(e) {
 }
 
 function renderTeacherList() {
+  renderSalaryBackup();
   var el = document.getElementById('teacher-list');
   if (!S.teachers.length) { el.innerHTML='<div class="empty">尚未新增老師。</div>'; return; }
 
