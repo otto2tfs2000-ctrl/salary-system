@@ -131,20 +131,21 @@ async function staffApi(path, body){
    用法跟 fetch 一樣：staffDb(資料庫網址, {method, body})，回傳也一樣是 Response，
    差別是改由伺服器驗過登入再去讀寫，而且「沒成功一定丟錯」——以前被資料庫拒絕不會丟錯，
    畫面會當成存好了（或把讀不到當成 0 筆）。
-   讀取失敗自動再試一次；寫入不重試，免得同一筆帳記兩次。 */
+   失敗自動再試一次，只有「新增一筆」（POST）不重試，免得同一筆帳記兩次。
+   2026-12-25 第三步：預約資料庫（預約、會員、班表、LINE 對照）也走這裡，看網址自動分辨是哪一本。 */
 async function staffDb(url, opts){
   if (!ME || !ME.token) throw new Error("尚未登入");
   opts = opts || {};
   var u = new URL(url), q = {}, method = opts.method || "GET", r = null;
   u.searchParams.forEach(function(v, k){ q[k] = v });
-  var payload = JSON.stringify({ token: ME.token, method: method, query: q, body: opts.body,
+  var payload = JSON.stringify({ token: ME.token, db: /^otto2-booking/.test(u.hostname) ? "bk" : undefined, method: method, query: q, body: opts.body,
     path: decodeURIComponent(u.pathname).replace(/^\//, "").replace(/\.json$/, "") });
   for (var i = 0; i < 2; i++){
     try {
       r = await fetch(AUTH_API + "/staff/db", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
       if (r.ok || r.status < 500) break;
-    } catch(e){ if (i || method !== "GET") throw new Error("連不上伺服器，請檢查網路") }
-    if (method !== "GET" || i) break;
+    } catch(e){ if (i || method === "POST") throw new Error("連不上伺服器，請檢查網路") }
+    if (method === "POST" || i) break;
     await new Promise(function(ok){ setTimeout(ok, 1200) });
   }
   if (r.ok) return r;

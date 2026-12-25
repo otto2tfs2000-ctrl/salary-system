@@ -59,7 +59,7 @@ function mbPlans(){
 function mbActivePlans(){
   return mbPlans().filter(function(p){ return p.active !== false && !p.deleted });
 }
-/* 方案沒有穩定 id 的話，存檔前的雲端補缺合併（fillMissingFromCloud，app.js）
+/* 方案沒有穩定 id 的話，存檔前的雲端補缺合併（mergeFromCloud，app.js）
    會把「內容整包比對」當成判斷依據——只要編輯/停用/刪除改到內容，新舊兩份
    長得不一樣，就會被當成兩筆不同的東西，舊的那筆從雲端被補回來，越改越多筆
    重複方案（跟耗材記帳當初的坑一模一樣，app.js 的 arrayItemKey 註解有解釋）。
@@ -1013,18 +1013,18 @@ async function mbDoDelete(phone, hard){
   if (err) err.textContent = '處理中…';
   try {
     if (hard){
-      await fetch(mbf('/members/' + phone + '.json'), { method:'DELETE' });
+      await staffDb(mbf('/members/' + phone + '.json'), { method:'DELETE' });
       /* LINE 綁定一起清掉，不然客人端還會對應到這支電話 */
       try {
-        var idx = await (await fetch(mbf('/lineIndex.json'))).json() || {};
+        var idx = await (await staffDb(mbf('/lineIndex.json'))).json() || {};
         for (var uid in idx){
-          if (idx[uid] === phone) await fetch(mbf('/lineIndex/' + uid + '.json'), { method:'DELETE' });
+          if (idx[uid] === phone) await staffDb(mbf('/lineIndex/' + uid + '.json'), { method:'DELETE' });
         }
       } catch(e){}
       mbList = mbList.filter(function(x){ return x.phone !== phone });
     } else {
       var rec = { at: mbNow(), by: (typeof ME !== 'undefined' && ME ? (ME.displayName || '') : '') };
-      await fetch(mbf('/members/' + phone + '/archived.json'), { method:'PUT',
+      await staffDb(mbf('/members/' + phone + '/archived.json'), { method:'PUT',
         headers:{'Content-Type':'application/json'}, body: JSON.stringify(rec) });
       m.archived = rec;
     }
@@ -1044,7 +1044,7 @@ async function mbFixCache(phone){
   var sum = mbSum(m.ledger);
   if (!confirm('要把餘額重算成明細的加總嗎？\n\n點數 ' + sum.points + '　堂數 ' + sum.sessions + '　紅利 ' + sum.bonus)) return;
   try {
-    await fetch(mbf('/members/' + phone + '/cache.json'), { method:'PUT',
+    await staffDb(mbf('/members/' + phone + '/cache.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(sum) });
   } catch(e) { alert('重算失敗：' + e.message); return; }
   m.points = sum.points; m.sessions = sum.sessions; m.bonus = sum.bonus;
@@ -1082,7 +1082,7 @@ async function mbSaveMember(){
   var rec = { phone: phone, name: name, note: note, store: store, createdAt: mbNow(),
               cache: { points: 0, sessions: 0, bonus: 0 } };
   try {
-    await fetch(mbf('/members/' + phone + '.json'), { method:'PUT',
+    await staffDb(mbf('/members/' + phone + '.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(rec) });
   } catch(e) { alert('建立失敗：' + e.message); if (btn) { btn.disabled = false; btn.textContent = '建立會員' } return; }
   mbList.push({ phone: phone, name: name, note: note, store: store, points: 0, sessions: 0, bonus: 0,
@@ -1354,7 +1354,7 @@ async function mbDepMarkUsed(list, info){
       if (!r1.ok) throw new Error('HTTP ' + r1.status);
       /* 預約被刪掉的不能寫：PATCH 會憑空生出一筆沒有日期的預約 */
       if (o.bookingId && o.bkExists) {
-        var r2 = await fetch(mbf('/bookings/' + o.bookingId + '/deposit.json'), { method:'PATCH',
+        var r2 = await staffDb(mbf('/bookings/' + o.bookingId + '/deposit.json'), { method:'PATCH',
           headers:{'Content-Type':'application/json'}, body: JSON.stringify({ usedPlan: info }) });
         if (!r2.ok) throw new Error('HTTP ' + r2.status);
       }
@@ -1587,12 +1587,12 @@ async function mbSellSave(phone){
 
   try {
     for (var w = 0; w < writes.length; w++) {
-      await fetch(mbf('/members/' + phone + '/ledger/' + writes[w].key + '.json'), { method:'PUT',
+      await staffDb(mbf('/members/' + phone + '/ledger/' + writes[w].key + '.json'), { method:'PUT',
         headers:{'Content-Type':'application/json'}, body: JSON.stringify(writes[w].body) });
       m.ledger[writes[w].key] = writes[w].body;
     }
     var sum = mbSum(m.ledger);
-    await fetch(mbf('/members/' + phone + '/cache.json'), { method:'PUT',
+    await staffDb(mbf('/members/' + phone + '/cache.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(sum) });
     m.points = sum.points; m.sessions = sum.sessions; m.bonus = sum.bonus;
   } catch(e) {
@@ -1613,18 +1613,18 @@ async function mbSellSave(phone){
         if (!peerMember) {
           var newRec = { phone: sp2.phone, name: sp2.name, note: '', createdAt: now,
                           cache: { points: 0, sessions: 0, bonus: 0 } };
-          await fetch(mbf('/members/' + sp2.phone + '.json'), { method:'PUT',
+          await staffDb(mbf('/members/' + sp2.phone + '.json'), { method:'PUT',
             headers:{'Content-Type':'application/json'}, body: JSON.stringify(newRec) });
           peerMember = { phone: sp2.phone, name: sp2.name, points: 0, sessions: 0, bonus: 0,
                          ledger: {}, createdAt: now };
           mbList.push(peerMember);
         }
-        await fetch(mbf('/members/' + sp2.phone + '/ledger/' + splitKey + '.json'), { method:'PUT',
+        await staffDb(mbf('/members/' + sp2.phone + '/ledger/' + splitKey + '.json'), { method:'PUT',
           headers:{'Content-Type':'application/json'}, body: JSON.stringify(peerBody) });
         peerMember.ledger = peerMember.ledger || {};
         peerMember.ledger[splitKey] = peerBody;
         var peerSum = mbSum(peerMember.ledger);
-        await fetch(mbf('/members/' + sp2.phone + '/cache.json'), { method:'PUT',
+        await staffDb(mbf('/members/' + sp2.phone + '/cache.json'), { method:'PUT',
           headers:{'Content-Type':'application/json'}, body: JSON.stringify(peerSum) });
         peerMember.points = peerSum.points; peerMember.sessions = peerSum.sessions; peerMember.bonus = peerSum.bonus;
       } catch(e) {
@@ -1733,12 +1733,12 @@ async function mbSellBfSave(phone){
   if (v.vou) writes.push({ key: 'sell_' + stamp + '_bfv', body: Object.assign({}, base, { delta: v.vou, type: 'voucher' }) });
   try {
     for (var w = 0; w < writes.length; w++) {
-      await fetch(mbf('/members/' + phone + '/ledger/' + writes[w].key + '.json'), { method:'PUT',
+      await staffDb(mbf('/members/' + phone + '/ledger/' + writes[w].key + '.json'), { method:'PUT',
         headers:{'Content-Type':'application/json'}, body: JSON.stringify(writes[w].body) });
       m.ledger[writes[w].key] = writes[w].body;
     }
     var sum = mbSum(m.ledger);
-    await fetch(mbf('/members/' + phone + '/cache.json'), { method:'PUT',
+    await staffDb(mbf('/members/' + phone + '/cache.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(sum) });
     m.points = sum.points; m.sessions = sum.sessions; m.bonus = sum.bonus;
   } catch(e) {
@@ -1928,7 +1928,7 @@ function mbPlanToggle(idx){
 }
 
 /* 刪除方案，用「軟刪除」（打 p.deleted=true 標記），不是真的把陣列元素挖掉。
-   原因：存檔前 doSave()（app.js）會先讀一次雲端現況、用 fillMissingFromCloud
+   原因：存檔前 doSave()（app.js）會先讀一次雲端現況、用 mergeFromCloud
    補本機缺的東西，這個合併是「只增不減」——如果真的用 splice 刪掉，
    雲端那份還在的舊資料下次存檔就會被原封不動補回來，變成刪了跟沒刪一樣，
    甚至因為 plans 陣列原本沒有穩定 id、editable 過的內容前後對不起來，
@@ -2146,11 +2146,11 @@ async function mbImpRun(){
                    reason:(mbImpMode === 'set' ? '校正為夯客餘額・' : '舊資料匯入・') + mbImpBatch,
                    batch:mbImpBatch, imported:true,
                    target:(mbImpMode === 'set' ? r.qty : undefined) };
-      await fetch(mbf('/members/' + r.phone + '/ledger/' + key + '.json'), { method:'PUT',
+      await staffDb(mbf('/members/' + r.phone + '/ledger/' + key + '.json'), { method:'PUT',
         headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
       m.ledger[key] = body;
       var sum = mbSum(m.ledger);
-      await fetch(mbf('/members/' + r.phone + '/cache.json'), { method:'PUT',
+      await staffDb(mbf('/members/' + r.phone + '/cache.json'), { method:'PUT',
         headers:{'Content-Type':'application/json'}, body:JSON.stringify(sum) });
       m.points = sum.points; m.sessions = sum.sessions; m.bonus = sum.bonus;
       okN++;
@@ -2204,10 +2204,10 @@ async function mbImpUndo(){
   for (var i = 0; i < hit.length; i++){
     var m = hit[i];
     try {
-      await fetch(mbf('/members/' + m.phone + '/ledger/' + key + '.json'), { method:'DELETE' });
+      await staffDb(mbf('/members/' + m.phone + '/ledger/' + key + '.json'), { method:'DELETE' });
       delete m.ledger[key];
       var sum = mbSum(m.ledger);
-      await fetch(mbf('/members/' + m.phone + '/cache.json'), { method:'PUT',
+      await staffDb(mbf('/members/' + m.phone + '/cache.json'), { method:'PUT',
         headers:{'Content-Type':'application/json'}, body:JSON.stringify(sum) });
       m.points = sum.points; m.sessions = sum.sessions; m.bonus = sum.bonus;
       n++;
@@ -2347,7 +2347,7 @@ function mbGtAnalyze(){
 }
 
 async function mbGtPut(path, body, method){
-  var r = await fetch(mbf(path), { method: method || 'PUT', headers:{'Content-Type':'application/json'},
+  var r = await staffDb(mbf(path), { method: method || 'PUT', headers:{'Content-Type':'application/json'},
                                    body: body === undefined ? undefined : JSON.stringify(body) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
 }
@@ -2772,16 +2772,16 @@ async function mbSaveInfo(phone){
 
   try {
     if (!np){
-      await fetch(mbf('/members/' + phone + '/name.json'), { method:'PUT',
+      await staffDb(mbf('/members/' + phone + '/name.json'), { method:'PUT',
         headers:{'Content-Type':'application/json'}, body: JSON.stringify(name) });
-      await fetch(mbf('/members/' + phone + '/note.json'), { method:'PUT',
+      await staffDb(mbf('/members/' + phone + '/note.json'), { method:'PUT',
         headers:{'Content-Type':'application/json'}, body: JSON.stringify(note) });
       if (isl !== !!m.islandOk)
-        await fetch(mbf('/members/' + phone + '/islandOk.json'), { method:'PUT',
+        await staffDb(mbf('/members/' + phone + '/islandOk.json'), { method:'PUT',
           headers:{'Content-Type':'application/json'}, body: JSON.stringify(isl ? { by: mbWho(), at: mbNow() } : null) });
       if (expChg) await mbExpWrite(m, expIn, '手動設定');
       if (store !== mbStoreOf(m))
-        await fetch(mbf('/members/' + phone + '/store.json'), { method:'PUT',
+        await staffDb(mbf('/members/' + phone + '/store.json'), { method:'PUT',
           headers:{'Content-Type':'application/json'}, body: JSON.stringify(store) });
       m.name = name; m.note = note; m.islandOk = isl; m.store = store;
     } else {
@@ -2794,21 +2794,21 @@ async function mbSaveInfo(phone){
       full.phoneHistory = (full.phoneHistory || []).concat([
         { from: phone, to: np, at: mbNow(), by: mbWho() }
       ]);
-      await fetch(mbf('/members/' + np + '.json'), { method:'PUT',
+      await staffDb(mbf('/members/' + np + '.json'), { method:'PUT',
         headers:{'Content-Type':'application/json'}, body: JSON.stringify(full) });
 
       /* LINE 綁定改指到新號碼 */
       try {
-        var idx = await (await fetch(mbf('/lineIndex.json'))).json() || {};
+        var idx = await (await staffDb(mbf('/lineIndex.json'))).json() || {};
         for (var uid in idx){
           if (idx[uid] === phone){
-            await fetch(mbf('/lineIndex/' + uid + '.json'), { method:'PUT',
+            await staffDb(mbf('/lineIndex/' + uid + '.json'), { method:'PUT',
               headers:{'Content-Type':'application/json'}, body: JSON.stringify(np) });
           }
         }
       } catch(e){}
 
-      await fetch(mbf('/members/' + phone + '.json'), { method:'DELETE' });
+      await staffDb(mbf('/members/' + phone + '.json'), { method:'DELETE' });
       /* 客戶標記（過敏、要留意）跟著新電話走 */
       try { await staffApi('/staff/marks/set', { phone: phone, to: np }) }
       catch(e){ alert('會員資料已經搬好，但客戶標記沒跟著搬：' + e.message + '\n請到今日排課重新標一次。') }
@@ -2936,11 +2936,11 @@ async function mbAdjSave(phone){
   var body = { at: mbNow(), by: mbWho(), delta: c.delta, type: c.type,
                reason: why, manual: true };
   try {
-    await fetch(mbf('/members/' + phone + '/ledger/' + key + '.json'), { method:'PUT',
+    await staffDb(mbf('/members/' + phone + '/ledger/' + key + '.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
     m.ledger[key] = body;
     var sum = mbSum(m.ledger);
-    await fetch(mbf('/members/' + phone + '/cache.json'), { method:'PUT',
+    await staffDb(mbf('/members/' + phone + '/cache.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(sum) });
     m.points = sum.points; m.sessions = sum.sessions; m.bonus = sum.bonus;
   } catch(e){
@@ -3075,9 +3075,9 @@ async function mbExtendSave(phone){
   var btn = document.getElementById('mb-x-ok');
   if (btn) { btn.disabled = true; btn.textContent = '處理中…'; }
   try {
-    await fetch(mbf('/members/' + phone + '/ledger/' + k + '/expiryNew.json'), { method:'PUT',
+    await staffDb(mbf('/members/' + phone + '/ledger/' + k + '/expiryNew.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(next) });
-    await fetch(mbf('/members/' + phone + '/ledger/' + k + '/extends.json'), { method:'PUT',
+    await staffDb(mbf('/members/' + phone + '/ledger/' + k + '/extends.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(log) });
     r.expiryNew = next; r.extends = log;
     /* extends 只是掛在原本那筆賣方案紀錄底下，客人端「最近使用紀錄」
@@ -3088,7 +3088,7 @@ async function mbExtendSave(phone){
     var exEntry = { at: now2, by: mbWho(), type: 'expiry', delta: 0,
       reason: (r.planName || r.reason || '方案') + '效期展延：' + cur + ' → ' + next + '（' + why + '）',
       bookingKey: k };
-    await fetch(mbf('/members/' + phone + '/ledger/' + exKey + '.json'), { method:'PUT',
+    await staffDb(mbf('/members/' + phone + '/ledger/' + exKey + '.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(exEntry) });
     m.ledger[exKey] = exEntry;
   } catch(e){
@@ -3103,14 +3103,14 @@ async function mbExtendSave(phone){
    期限一律寫 members/{phone}/expiry，同時補一筆 delta:0 的紀錄，
    點數明細和客人端都看得到「誰、什麼時候、改成哪一天」。 */
 async function mbPatch(phone, obj){
-  var r = await fetch(mbf('/members/' + phone + '.json'), { method:'PATCH',
+  var r = await staffDb(mbf('/members/' + phone + '.json'), { method:'PATCH',
     headers:{'Content-Type':'application/json'}, body: JSON.stringify(obj) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
 }
 async function mbNoteEntry(m, prefix, reason){
   var now = mbNow(), key = prefix + '_' + now.replace(/[-:.TZ]/g, '').slice(0, 14);
   var e = { at: now, by: mbWho(), type: 'expiry', delta: 0, reason: reason };
-  var r = await fetch(mbf('/members/' + m.phone + '/ledger/' + key + '.json'), { method:'PUT',
+  var r = await staffDb(mbf('/members/' + m.phone + '/ledger/' + key + '.json'), { method:'PUT',
     headers:{'Content-Type':'application/json'}, body: JSON.stringify(e) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   m.ledger = m.ledger || {}; m.ledger[key] = e;
@@ -3276,12 +3276,12 @@ async function mbDelLedger(phone, key){
     log = (Array.isArray(log) ? log : []).concat([
       { key: key, body: r, deletedAt: mbNow(), deletedBy: mbWho() }
     ]);
-    await fetch(mbf('/members/' + phone + '/deletedLog.json'), { method:'PUT',
+    await staffDb(mbf('/members/' + phone + '/deletedLog.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(log) });
-    await fetch(mbf('/members/' + phone + '/ledger/' + key + '.json'), { method:'DELETE' });
+    await staffDb(mbf('/members/' + phone + '/ledger/' + key + '.json'), { method:'DELETE' });
     delete m.ledger[key];
     var sum = mbSum(m.ledger);
-    await fetch(mbf('/members/' + phone + '/cache.json'), { method:'PUT',
+    await staffDb(mbf('/members/' + phone + '/cache.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(sum) });
     m.points = sum.points; m.sessions = sum.sessions; m.bonus = sum.bonus;
   } catch(e){ alert('刪除失敗：' + e.message); return }
@@ -3483,11 +3483,11 @@ async function mbSaveLedger(phone, key){
   ]);
 
   try {
-    await fetch(mbf('/members/' + phone + '/ledger/' + key + '.json'), { method:'PUT',
+    await staffDb(mbf('/members/' + phone + '/ledger/' + key + '.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
     m.ledger[key] = body;
     var sum = mbSum(m.ledger);
-    await fetch(mbf('/members/' + phone + '/cache.json'), { method:'PUT',
+    await staffDb(mbf('/members/' + phone + '/cache.json'), { method:'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(sum) });
     m.points = sum.points; m.sessions = sum.sessions; m.bonus = sum.bonus;
   } catch(e){
@@ -3516,11 +3516,11 @@ async function mbSaveLedger(phone, key){
           { at: mbNow(), by: mbWho(), before: peerBefore,
             note: '對方（' + (m.name || phone) + '）調整了共用方案的分配比例，這裡自動補成剩下的點數' }
         ]);
-        await fetch(mbf('/members/' + peerPhone + '/ledger/' + key + '.json'), { method:'PUT',
+        await staffDb(mbf('/members/' + peerPhone + '/ledger/' + key + '.json'), { method:'PUT',
           headers:{'Content-Type':'application/json'}, body: JSON.stringify(peerBody2) });
         peerM.ledger[key] = peerBody2;
         var peerSum = mbSum(peerM.ledger);
-        await fetch(mbf('/members/' + peerPhone + '/cache.json'), { method:'PUT',
+        await staffDb(mbf('/members/' + peerPhone + '/cache.json'), { method:'PUT',
           headers:{'Content-Type':'application/json'}, body: JSON.stringify(peerSum) });
         peerM.points = peerSum.points; peerM.sessions = peerSum.sessions; peerM.bonus = peerSum.bonus;
       } catch(e){
@@ -3596,7 +3596,7 @@ async function mbNewRun(){
                 importedMember: true,
                 cache: { points: 0, sessions: 0, bonus: 0, voucher: 0 } };
     try {
-      await fetch(mbf('/members/' + r.phone + '.json'), { method:'PUT',
+      await staffDb(mbf('/members/' + r.phone + '.json'), { method:'PUT',
         headers:{'Content-Type':'application/json'}, body: JSON.stringify(rec) });
       mbList.push({ phone: r.phone, name: rec.name, note: '', points: 0, sessions: 0,
                     bonus: 0, ledger: {}, createdAt: now });
@@ -3742,7 +3742,7 @@ async function mbNoteRun(){
   for (var i = 0; i < rows.length; i++){
     var r = rows[i];
     try {
-      await fetch(mbf('/members/' + r.phone + '/note.json'), { method:'PUT',
+      await staffDb(mbf('/members/' + r.phone + '/note.json'), { method:'PUT',
         headers:{'Content-Type':'application/json'}, body: JSON.stringify(r.next) });
       var m = mbList.filter(function(x){ return x.phone === r.phone })[0];
       if (m) m.note = r.next;
@@ -3958,12 +3958,12 @@ function mbTktClear(){ mbTktRaw = ''; mbTktRows = null; renderMember() }
 function mbTktArr(v){ return !v ? [] : (Array.isArray(v) ? v : Object.keys(v).map(function(k){ return v[k] })).filter(Boolean) }
 function mbTktHasOwn(m){ return !!m && mbTktArr(m.tickets).some(function(t){ return !t.src }) }
 async function mbTktFresh(phone){
-  var r = await fetch(mbf('/members/' + phone + '/tickets.json'));
+  var r = await staffDb(mbf('/members/' + phone + '/tickets.json'));
   if (!r.ok) throw new Error('讀取票券失敗 ' + r.status);
   return mbTktArr(await r.json());
 }
 async function mbTktPut(phone, list){
-  var r = await fetch(mbf('/members/' + phone + '/tickets.json'), list.length
+  var r = await staffDb(mbf('/members/' + phone + '/tickets.json'), list.length
     ? { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(list) }
     : { method:'DELETE' });
   if (!r.ok) throw new Error('寫入票券失敗 ' + r.status);

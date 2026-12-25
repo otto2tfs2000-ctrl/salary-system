@@ -770,8 +770,8 @@ async function bkSetSeats(dateStr,slot,cfg){
 async function bkSchedWrite(dateStr,val){
   var path=bkf("/schedule/"+dateStr.replace(/\//g,"-")+".json");
   try{
-    var r=(val===null)?await fetch(path,{method:"DELETE"})
-      :await fetch(path,{method:"PUT",
+    var r=(val===null)?await staffDb(path,{method:"DELETE"})
+      :await staffDb(path,{method:"PUT",
         headers:{"Content-Type":"application/json"},body:JSON.stringify(val)});
     if(!r.ok)throw new Error("HTTP "+r.status);
     return true;
@@ -2426,11 +2426,12 @@ window.bkFetchAll=bkFetchAll;
    現在把串流收到的變動套到記憶體裡的一份副本，畫面直接用副本，不再重抓。
    自己剛寫的東西要等串流回報（通常不到 0.3 秒）才用副本，等不到 1.5 秒就照舊下載；
    串流斷線、90 秒沒收到任何訊號、按「重新讀取」、新增預約之後，也都照舊下載。 */
-var bkMir={data:null,ok:false,last:0,writing:0,pend:{},force:false};
+var bkMir={data:null,ok:false,last:0,writing:0,pend:{},fly:{},force:false};   /* fly：正在寫的，串流可能比「存好了」先到，先到就記 1 */
 function bkMirKey(path){ return String(path).replace(/^\/bookings/,"").replace(/\.json$/,"") }
 function bkMirExpect(path,ok){
   bkMir.writing=Math.max(0,bkMir.writing-1);
-  if(ok)bkMir.pend[bkMirKey(path)]=Date.now(); else bkMir.force=true;
+  var k=bkMirKey(path), got=bkMir.fly[k]; delete bkMir.fly[k];
+  if(!ok)bkMir.force=true; else if(!got)bkMir.pend[k]=Date.now();
 }
 function bkMirApply(type,path,d){
   var seg=String(path||"/").split("/").filter(Boolean);
@@ -2474,8 +2475,9 @@ function bkHandleSSE(e){
     try{ bkMirApply(e.type,msg.path,msg.data) }catch(err){ bkMir.ok=false }
   }
   /* 串流回報的路徑跟自己剛寫的一樣（或在它底下）就算收到了 */
-  Object.keys(bkMir.pend).forEach(function(k){
-    if(msg.path===k||msg.path.indexOf(k+"/")===0||k.indexOf(msg.path==="/"?"/":msg.path+"/")===0)delete bkMir.pend[k] });
+  var hit=function(k){ return msg.path===k||msg.path.indexOf(k+"/")===0||k.indexOf(msg.path==="/"?"/":msg.path+"/")===0 };
+  Object.keys(bkMir.pend).forEach(function(k){ if(hit(k))delete bkMir.pend[k] });
+  Object.keys(bkMir.fly).forEach(function(k){ if(hit(k))bkMir.fly[k]=1 });
   var path=msg.path, data=msg.data;
   var fresh=[];
   if(path==="/"){
@@ -2862,7 +2864,7 @@ async function bkSellPlanFor(phone,name,store){
     var rec={phone:p,name:name||"",note:"",createdAt:mbNow(),cache:{points:0,sessions:0,bonus:0}};
     if(store)rec.store=store;
     try{
-      await fetch(mbf("/members/"+p+".json"),{method:"PUT",
+      await staffDb(mbf("/members/"+p+".json"),{method:"PUT",
         headers:{"Content-Type":"application/json"},body:JSON.stringify(rec)});
     }catch(e){ alert("這位客人還沒有會員資料，系統想幫他自動建立但失敗了，沒辦法賣方案：\n"+e.message); return }
     mbList.push({phone:p,name:name||"",note:"",store:store||"",points:0,sessions:0,bonus:0,ledger:{},createdAt:rec.createdAt});
@@ -3348,8 +3350,9 @@ async function bkRender(noReload){
   root.querySelectorAll("[data-cxok]").forEach(function(el){ el.onclick=async function(){
     el.disabled=true; el.textContent="…";
     var id=el.dataset.cxok;
-    await bkPatch("/bookings/"+id+".json",{cancelAck:true,cancelAckAt:new Date().toISOString(),
-      cancelAckBy:(typeof ME!=="undefined"&&ME&&ME.displayName)||""});
+    try{ await bkPatch("/bookings/"+id+".json",{cancelAck:true,cancelAckAt:new Date().toISOString(),
+      cancelAckBy:(typeof ME!=="undefined"&&ME&&ME.displayName)||""}) }
+    catch(e){ alert("沒有存成功："+e.message); el.disabled=false; el.textContent="再按一次"; return }
     bkCustCancels=bkCustCancels.filter(function(x){ return x.id!==id });
     bkRender(true);
   } });
@@ -3420,7 +3423,7 @@ async function bkRender(noReload){
        不用被迫選另一個將就。 */
     var cur=bkList.filter(function(x){return x.id===el.dataset.at})[0];
     var next=(cur&&cur.attend===el.dataset.v)?null:el.dataset.v;
-    bkPatch("/bookings/"+el.dataset.at+".json",{attend:next}).then(bkRefresh) } });
+    bkPatch("/bookings/"+el.dataset.at+".json",{attend:next}).then(bkRefresh,function(e){ alert("報到沒有存成功："+e.message) }) } });
   root.querySelectorAll("[data-ed]").forEach(function(el){ el.onclick=function(){ bkManual(el.dataset.ed) } });
   root.querySelectorAll("[data-rp]").forEach(function(el){ el.onclick=function(){ bkManual(null,el.dataset.rp) } });
   root.querySelectorAll("[data-dp]").forEach(function(el){ el.onclick=function(){ bkDeposit(el.dataset.dp) } });
@@ -4023,16 +4026,17 @@ function bkCard(b){
 /* ── 寫入小工具 ── */
 function bkPatch(path,data){
   var bp=/^\/bookings\//.test(path);
-  if(bp)bkMir.writing++;
-  return fetch(bkf(path),{method:"PATCH",
+  if(bp){ bkMir.writing++; bkMir.fly[bkMirKey(path)]=0 }
+  return staffDb(bkf(path),{method:"PATCH",
     headers:{"Content-Type":"application/json"},body:JSON.stringify(data)})
     .then(function(r){ if(bp)bkMirExpect(path,r.ok); return r },
           function(e){ if(bp)bkMirExpect(path,false); throw e }) }
-function bkLedger(phone,e){ return fetch(bkf("/members/"+phone+"/ledger.json"),{method:"POST",
+/* 自己編鍵名用 PUT：網路斷在一半重送，還是同一筆，不會扣兩次點 */
+function bkLedger(phone,e){ return staffDb(bkf("/members/"+phone+"/ledger/bk_"+Date.now().toString(36)+Math.random().toString(36).slice(2,8)+".json"),{method:"PUT",
   headers:{"Content-Type":"application/json"},body:JSON.stringify(e)}) }
 async function bkCache(phone,type,delta){
-  var m=await bkMember(phone); if(!m)return;
-  var c=Object.assign({points:0,sessions:0,bonus:0},m.cache||{});
+  /* 直接讀餘額那一格，讀不到會丟錯；以前讀不到就安靜跳過，明細有扣、餘額沒動 */
+  var c=Object.assign({points:0,sessions:0,bonus:0},await (await staffDb(bkf("/members/"+phone+"/cache.json"))).json()||{});
   c[type]=(+c[type]||0)+delta;
   await bkPatch("/members/"+phone+"/cache.json",c);
 }
@@ -4227,7 +4231,7 @@ async function bkSchedMonthSave(ks,v){
   try{
     plan=await bkSchedMonthBuild(ks,v);
     var body={}; ks.forEach(function(k){ body[k.replace(/\//g,"-")]=plan[k] });
-    var r=await fetch(bkf("/schedule.json"),{method:"PATCH",
+    var r=await staffDb(bkf("/schedule.json"),{method:"PATCH",
       headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     if(!r.ok)throw new Error("HTTP "+r.status);
   }catch(e){ alert("班表儲存失敗，請檢查網路後再按一次。"); return false }
@@ -5449,7 +5453,8 @@ async function bkCancel(id){
   var reason=prompt("取消原因（可留空，會顯示在客人的通知裡）","")||"";
   /* 現場臨時改時段、行政自己按錯這種，發通知只會讓客人緊張，所以問一句 */
   var tellHim=bound?confirm("要傳 LINE 通知告訴客人已取消嗎？\n按取消就只釋出名額，不發通知。"):false;
-  await bkPatch("/bookings/"+id+".json",{status:"cancelled",cancelledAt:new Date().toISOString(),cancelReason:reason});
+  try{ await bkPatch("/bookings/"+id+".json",{status:"cancelled",cancelledAt:new Date().toISOString(),cancelReason:reason}) }
+  catch(e){ alert("取消沒有成功，預約還在："+e.message); return }
   if(bound&&tellHim)fetch(NOTIFY+"/notify/cancel",{method:"POST",
     headers:{"Content-Type":"application/json"},
     body:JSON.stringify(Object.assign({},b,{reason:reason||undefined}))}).catch(function(){});
@@ -6600,7 +6605,7 @@ async function bkManual(editId,repeatId,holdId){
         if(!er.ok)throw new Error("資料庫沒有收下（"+er.status+"），這次修改沒有存進去");
       }else{
         bkMir.force=true;
-        var pr0=await fetch(bkf("/bookings.json"),{method:"POST",
+        var pr0=await staffDb(bkf("/bookings.json"),{method:"POST",
           headers:{"Content-Type":"application/json"},body:JSON.stringify(rec)});
         var rr=null; try{ rr=await pr0.json() }catch(pe){}
         newId=rr&&rr.name;
@@ -6641,7 +6646,7 @@ async function bkManual(editId,repeatId,holdId){
       for(var fi=1;fi<fxDates.length;fi++){
         try{
           bkMir.force=true;
-          var fr=await fetch(bkf("/bookings.json"),{method:"POST",headers:{"Content-Type":"application/json"},
+          var fr=await staffDb(bkf("/bookings.json"),{method:"POST",headers:{"Content-Type":"application/json"},
             body:JSON.stringify(Object.assign({},fxBase,{date:fxDates[fi],ts:new Date().toISOString(),
               fixed:Object.assign({},fxBase.fixed,{i:fi+1})}))});
           if(!fr.ok)throw new Error("HTTP "+fr.status);

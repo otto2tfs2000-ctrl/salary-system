@@ -1,29 +1,21 @@
 const SALES_YEAR = 2026;
 
-// ── Firebase SDK 初始化 ──────────────────────────────────
-const FB_CONFIG = {
-  apiKey: 'AIzaSyCQYP21uHGAeSj_i6ANMexMvp3_bciHvTw',
-  databaseURL: 'https://otto2-2026-default-rtdb.asia-southeast1.firebasedatabase.app',
-  projectId: 'otto2-2026',
-  appId: '1:108328085665:web:071a45a7d7c5af6b6468e0'
-};
-let fbApp2 = null;
-let fbDb2 = null;
-function initFB() {
-  try {
-    if (typeof firebase === 'undefined') {
-      setTimeout(initFB, 100);
-      return;
-    }
-    fbApp2 = firebase.initializeApp(FB_CONFIG, 'salaryApp_' + Date.now());
-    fbDb2 = fbApp2.database();
-    // FB 初始化完成後，如果頁面已載入就補抓業績
-    if (document.readyState === 'complete') {
-      loadFirebaseSales();
-    }
-  } catch(e) { console.error('FB init error:', e); }
+// ── 薪資這一整包（salaryData）怎麼讀、怎麼存 ──────────────
+// 2026-12-25 起資料庫鎖住，不再由瀏覽器直接連 Firebase，改走伺服器 /staff/salary/*（要登入）。
+// etag 是版本戳：讀的時候拿到，存的時候帶回去，中間被別台存過伺服器會說 conflict，不會互相蓋掉。
+async function salaryGet() {
+  var j;
+  try { j = await staffApi('/staff/salary/get'); }
+  catch (e) {
+    if (!ME || !ME.token) throw e;
+    await new Promise(function(ok){ setTimeout(ok, 1500) });
+    j = await staffApi('/staff/salary/get');
+  }
+  /* null 一律當「沒有」，跟以前 Firebase SDK 給的一樣（陣列中間缺的也是空洞，forEach 會跳過） */
+  var data = JSON.parse(j.body, function(k, v){ return v === null ? undefined : v });
+  if (!data || typeof data !== 'object') throw new Error('雲端資料讀回來是空的');
+  return { etag: j.etag, data: data, body: j.body };
 }
-initFB();
 
 // ── 自動偵測新版本、逾時自動重新整理 ──────────────────────
 // 分頁開太久沒重整，就是一直在跑舊版存檔邏輯（整包覆蓋雲端）的根源。不能只靠人記得按 F5，
@@ -228,16 +220,26 @@ function setSync(status, text) {
 }
 
 async function loadData() {
-  if (!fbDb2) {
-    // fbDb2 還沒好，等一下再試
+  if (!window.ME || !ME.token) {
+    // 還沒登入（或登入資訊還沒讀好），等一下再試
     setTimeout(loadData, 200);
     return;
   }
-  const pending = localStorage.getItem('otto2_v7_pending') === '1';
+  let pending = localStorage.getItem('otto2_v7_pending') === '1';
   try {
     setSync('saving','連線中...');
-    const snap = await fbDb2.ref('salaryData').once('value');
-    const data = snap.val();
+    const cloud = await salaryGet(), data = cloud.data;
+    SYNCED = null;
+    if (pending) {
+      // 雲端被管理員還原過：這台沒存上去的是還原前的舊資料，不能再存回去，另外收著
+      const old = localStorage.getItem('otto2_v7');
+      let oldRestored; try { oldRestored = JSON.parse(old).__restoredAt; } catch(e2) {}
+      if (old && oldRestored !== data.__restoredAt) {
+        try { localStorage.setItem('otto2_v7_before_restore', old); } catch(e2) {}
+        localStorage.setItem('otto2_v7_pending', '0');
+        pending = false;
+      }
+    }
     if (pending) {
       // 上次這台裝置存檔沒有確認成功過，雲端這份可能是存檔失敗前的舊版本。
       // 寧可先用本機備份繼續、馬上重新嘗試存一次，也不要無聲無息蓋掉還沒上雲端的編輯。
@@ -248,6 +250,7 @@ async function loadData() {
     } else {
       if (data && typeof data === 'object') {
         S = Object.assign({ teachers:[], daily:{}, salaryBase:{}, cmBalance:{} }, data);
+        SYNCED = cloud.body;
       }
       localStorage.setItem('otto2_v7', JSON.stringify(S));
       setSync('ok','已同步');
@@ -275,7 +278,7 @@ async function loadData() {
 // ── 2026-10-25 顏料照片拿掉 ────────────────────────────────
 // 36 個顏料品項的小照片（base64）佔了整包 salaryData 1.6MB 裡的 1.28MB，開頁、每次存檔都要整包上下傳，
 // 大熊說顏料照片沒人在看，直接清掉。刪前備份：Desktop/Otto2/backups/2026-10-25_庫存品項含顏料照片_刪照片前.json
-// 用 '' 不用 delete：存檔前的 fillMissingFromCloud 會把「本機沒有的 key」從雲端補回來。
+// 用 '' 不用 delete：存檔前的 mergeFromCloud 會把「本機沒有的 key」從雲端補回來。
 function stripPaintPhotos() {
   var n = 0, inv = S && S.inventory;
   if (!inv || typeof inv !== 'object') return 0;
@@ -297,12 +300,7 @@ function injectMayData() {
   if (S.consumables[MAY_KEY] && S.consumables[MAY_KEY].length > 0 && S.consumables['__may_ver'] === MAY_VER) return;
   S.consumables['__may_ver'] = MAY_VER;
   S.consumables[MAY_KEY] = [{"date": "2025-05-04", "cat": "其他", "name": "廣惠珊退費（先支出待還款）", "amount": 2000, "currency": "TWD", "origAmt": 2000, "rate": null, "source": "實體店", "note": "已廢單，待收回", "id": 1746086400000, "details": null}, {"date": "2025-05-01", "cat": "其他", "name": "供花", "amount": 350, "currency": "TWD", "origAmt": 350, "rate": null, "source": "實體店", "note": "Ethan付款", "id": 1746086401000, "details": null}, {"date": "2025-05-01", "cat": "包裝", "name": "捲筒垃圾袋、養生膠帶", "amount": 267, "currency": "TWD", "origAmt": 267, "rate": null, "source": "實體店", "note": "", "id": 1746086402000, "details": null}, {"date": "2025-05-01", "cat": "其他", "name": "拜拜用品", "amount": 946, "currency": "TWD", "origAmt": 946, "rate": null, "source": "實體店", "note": "", "id": 1746086403000, "details": null}, {"date": "2025-04-29", "cat": "其他", "name": "網頁費", "amount": 3890, "currency": "TWD", "origAmt": 3890, "rate": null, "source": "其他網路", "note": "資訊費用", "id": 1746086404000, "details": null}, {"date": "2025-05-11", "cat": "顏料", "name": "厚之漆", "amount": 1668, "currency": "TWD", "origAmt": 1668, "rate": null, "source": "實體店", "note": "", "id": 1746086405000, "details": null}, {"date": "2025-05-11", "cat": "顏料", "name": "礦石", "amount": 200, "currency": "TWD", "origAmt": 200, "rate": null, "source": "實體店", "note": "米雪付款", "id": 1746086406000, "details": null}, {"date": "2025-05-12", "cat": "顏料", "name": "油彩", "amount": 110, "currency": "TWD", "origAmt": 110, "rate": null, "source": "實體店", "note": "蓁蓁付款", "id": 1746086407000, "details": null}, {"date": "2025-05-14", "cat": "其他", "name": "石膏粉＋木螺絲釘", "amount": 213, "currency": "TWD", "origAmt": 213, "rate": null, "source": "實體店", "note": "", "id": 1746086408000, "details": null}, {"date": "2025-05-08", "cat": "樹脂", "name": "水晶碎石", "amount": 454, "currency": "TWD", "origAmt": 454, "rate": null, "source": "實體店", "note": "", "id": 1746086409000, "details": null}, {"date": "2025-05-08", "cat": "樹脂", "name": "水晶碎石", "amount": 240, "currency": "TWD", "origAmt": 240, "rate": null, "source": "實體店", "note": "", "id": 1746086410000, "details": null}, {"date": "2025-05-10", "cat": "包裝", "name": "塑膠手提袋", "amount": 255, "currency": "TWD", "origAmt": 255, "rate": null, "source": "實體店", "note": "", "id": 1746086411000, "details": null}, {"date": "2025-05-12", "cat": "其他", "name": "鏡子", "amount": 1073, "currency": "TWD", "origAmt": 1073, "rate": null, "source": "實體店", "note": "", "id": 1746086412000, "details": null}, {"date": "2025-05-12", "cat": "印刷", "name": "景印紙", "amount": 800, "currency": "TWD", "origAmt": 800, "rate": null, "source": "實體店", "note": "", "id": 1746086413000, "details": null}, {"date": "2025-05-01", "cat": "其他", "name": "商務方案＋簡訊費", "amount": 400, "currency": "TWD", "origAmt": 400, "rate": null, "source": "其他網路", "note": "系統費用", "id": 1746086414000, "details": null}, {"date": "2025-05-19", "cat": "其他", "name": "蛋糕（學員生日慶祝課贈）", "amount": 150, "currency": "TWD", "origAmt": 150, "rate": null, "source": "實體店", "note": "4F", "id": 1746086415000, "details": null}, {"date": "2025-05-07", "cat": "清潔", "name": "濕紙巾", "amount": 1232, "currency": "TWD", "origAmt": 1232, "rate": null, "source": "實體店", "note": "", "id": 1746086416000, "details": null}, {"date": "2025-05-08", "cat": "其他", "name": "台層清板、灑水盤、感應燈、毛巾、抹布", "amount": 972, "currency": "TWD", "origAmt": 972, "rate": null, "source": "實體店", "note": "", "id": 1746086417000, "details": null}, {"date": "2025-05-14", "cat": "畫布", "name": "木板", "amount": 1831, "currency": "TWD", "origAmt": 1831, "rate": null, "source": "實體店", "note": "", "id": 1746086418000, "details": null}, {"date": "2025-05-18", "cat": "包裝", "name": "塑膠袋", "amount": 697, "currency": "TWD", "origAmt": 697, "rate": null, "source": "實體店", "note": "", "id": 1746086419000, "details": null}, {"date": "2025-05-16", "cat": "其他", "name": "小鋸片", "amount": 215, "currency": "TWD", "origAmt": 215, "rate": null, "source": "實體店", "note": "", "id": 1746086420000, "details": null}, {"date": "2025-05-16", "cat": "其他", "name": "噴火槍", "amount": 130, "currency": "TWD", "origAmt": 130, "rate": null, "source": "實體店", "note": "", "id": 1746086421000, "details": null}, {"date": "2025-05-18", "cat": "其他", "name": "羊毛地毯", "amount": 1170, "currency": "TWD", "origAmt": 1170, "rate": null, "source": "實體店", "note": "", "id": 1746086422000, "details": null}, {"date": "2025-05-20", "cat": "顏料", "name": "麗花、地毯覆布、水晶碎石、拖盤、圓鑑、小書架、提袋、木板", "amount": 10956, "currency": "TWD", "origAmt": 10956, "rate": null, "source": "實體店", "note": "課程材料整批", "id": 1746086423000, "details": null}, {"date": "2025-05-19", "cat": "其他", "name": "拖盤、提袋運費", "amount": 3597, "currency": "TWD", "origAmt": 3597, "rate": null, "source": "其他網路", "note": "", "id": 1746086424000, "details": null}, {"date": "2025-05-19", "cat": "其他", "name": "停車費", "amount": 70, "currency": "TWD", "origAmt": 70, "rate": null, "source": "實體店", "note": "Ethan付款", "id": 1746086425000, "details": null}, {"date": "2025-05-19", "cat": "其他", "name": "運費", "amount": 60, "currency": "TWD", "origAmt": 60, "rate": null, "source": "其他網路", "note": "Ethan付款", "id": 1746086426000, "details": null}, {"date": "2025-05-22", "cat": "其他", "name": "支出證明單－關稅", "amount": 184, "currency": "TWD", "origAmt": 184, "rate": null, "source": "其他網路", "note": "", "id": 1746086427000, "details": null}, {"date": "2025-05-25", "cat": "顏料", "name": "指拇材料", "amount": 3180, "currency": "TWD", "origAmt": 3180, "rate": null, "source": "實體店", "note": "", "id": 1746086428000, "details": null}, {"date": "2025-05-25", "cat": "其他", "name": "碳鋅電池、螞蟻藥", "amount": 407, "currency": "TWD", "origAmt": 407, "rate": null, "source": "實體店", "note": "", "id": 1746086429000, "details": null}, {"date": "2025-05-28", "cat": "清潔", "name": "工業油污液", "amount": 224, "currency": "TWD", "origAmt": 224, "rate": null, "source": "實體店", "note": "", "id": 1746086430000, "details": null}, {"date": "2025-05-19", "cat": "樹脂", "name": "海浪膠", "amount": 1914, "currency": "TWD", "origAmt": 1914, "rate": null, "source": "實體店", "note": "", "id": 1746086431000, "details": null}, {"date": "2025-05-21", "cat": "其他", "name": "膠帶", "amount": 624, "currency": "TWD", "origAmt": 624, "rate": null, "source": "實體店", "note": "", "id": 1746086432000, "details": null}, {"date": "2025-05-26", "cat": "畫布", "name": "海洋流動木框", "amount": 534, "currency": "TWD", "origAmt": 534, "rate": null, "source": "實體店", "note": "", "id": 1746086433000, "details": null}, {"date": "2025-05-26", "cat": "其他", "name": "紙膠＋木夾", "amount": 1122, "currency": "TWD", "origAmt": 1122, "rate": null, "source": "實體店", "note": "材料+雜費", "id": 1746086434000, "details": null}, {"date": "2025-05-27", "cat": "畫布", "name": "海洋流動木框", "amount": 880, "currency": "TWD", "origAmt": 880, "rate": null, "source": "實體店", "note": "", "id": 1746086435000, "details": null}, {"date": "2025-05-27", "cat": "其他", "name": "辦公椅", "amount": 714, "currency": "TWD", "origAmt": 714, "rate": null, "source": "實體店", "note": "", "id": 1746086436000, "details": null}];
-  // 直接寫入 Firebase consumables 節點
-  if (fbDb2) {
-    fbDb2.ref('salaryData/consumables').set(S.consumables)
-      .then(function(){ console.log('[Otto2] 五月耗材資料已寫入 Firebase'); })
-      .catch(function(e){ console.error('[Otto2] 寫入失敗:', e); });
-  }
+  save();
   console.log('[Otto2] 五月耗材資料已初始化，共 ' + S.consumables[MAY_KEY].length + ' 筆');
 }
 
@@ -342,7 +340,7 @@ function migrateFlagshipConsumablesToFloor4() {
 }
 
 // ── 一次性清掉「未撥款改成已撥款」舊 bug 留下的重複耗材記帳筆數 ──
-// fillMissingFromCloud 之前用整筆內容比對是否為同一筆，導致本機把某筆 paid 改掉之後、
+// mergeFromCloud 之前用整筆內容比對是否為同一筆，導致本機把某筆 paid 改掉之後、
 // 存檔前去補雲端缺項時，把改之前的舊版本當成新項目塞回來，變成同一個 id 出現兩次
 // （一筆已撥款、一筆未撥款）。這裡把同一個 id 只留第一筆出現的（就是本機原本編輯過、
 // 位置沒變的那筆；重複的那筆是後來被 push 到陣列尾端的舊版本副本）。
@@ -591,7 +589,7 @@ function arrayItemKey(item) {
    最後都會變成 S.__deletedKeys/__deletedPaths 底下的物件 key，一路存進 Firebase——
    但 Firebase key 不准包含 "." "#" "$" "/" "[" "]"，路徑本身用 "." 串接、加上
    JSON.stringify 常常帶小數點或斜線，两邊都會踩到。這裡統一跳脫，寫入
-   （tombstoneMark/tombstonePath）跟讀取比對（fillMissingFromCloud）都要走同一支，
+   （tombstoneMark/tombstonePath）跟讀取比對（mergeFromCloud）都要走同一支，
    不然兩邊算出來的 key 對不起來，墓碑等於失效。2026-09-03 事件：庫存核銷刪除
    一筆紀錄後，'inventory.flagship.autoUsed.2026-08-31' 這種路徑直接當 key 寫入，
    被 Firebase SDK 擋下來，這台裝置從此存檔一律失敗（紅字「儲存失敗（本機備份）」），
@@ -601,14 +599,14 @@ function fbSafeTombKey(s) {
 }
 
 /* 軟刪除墓碑：S.__deletedKeys[陣列路徑] = { arrayItemKey(項目): true, ... }。
-   下面 fillMissingFromCloud 的陣列合併是「只增不減」——本機刪掉一筆之後，
+   下面 mergeFromCloud 的陣列合併是「只增不減」——本機刪掉一筆之後，
    只要雲端那份還沒同步到這次刪除（另一台裝置、或分頁開太久沒重整都會這樣），
    下次存檔前補缺就會把雲端那筆舊資料原封不動補回來，等於刪了跟沒刪一樣，
    刪越多次甚至補出越多筆重複——這是被回報過好幾次的方案設定重複 bug 的
    真正根因，同一個合併邏輯套用在耗材記帳、核銷、庫存品項/進貨、每日登記、
    課程用料等所有陣列型資料上都會出這個問題，不是單一頁面的個案。
    任何「真的把陣列元素刪掉」的地方，刪之前都要呼叫這支先留一個墓碑，
-   path 要跟 fillMissingFromCloud 遞迴組出來的路徑對得上（例如 'plans'、
+   path 要跟 mergeFromCloud 遞迴組出來的路徑對得上（例如 'plans'、
    'consumables.2026-08_flagship'、'daily.flagship_2026-08_15.entries'）。
    墓碑本身存在 S 底下的一般物件，會跟著同一套合併機制在裝置間互相同步，
    不會因為某台裝置沒看過這次刪除就漏記。 */
@@ -621,46 +619,85 @@ function tombstoneMark(path, item) {
 
 /* 跟 tombstoneMark 同一個目的，但用在「整把一個物件的 key 刪掉」而不是「陣列裡的
    一個元素」——例如清除某週盤點數字（delete st.weeks[weekKey]）、清空零用金結餘
-   （delete S.cmBalance[k]）。這種刪除下面 fillMissingFromCloud 完全看不到墓碑：
+   （delete S.cmBalance[k]）。這種刪除下面 mergeFromCloud 完全看不到墓碑：
    本機這個 key 直接變成 undefined，會直接命中「lVal===undefined → 從雲端整包補回來」
    那個分支，跟陣列被清空後拿掉整個 key 是同一種問題，只是連陣列的墓碑機制都繞過去了。
    呼叫前先把完整路徑（例如 'inventory.flagship.weeks.2026-W35'）記進來，
-   fillMissingFromCloud 判斷「本機沒有這個 key」時才知道是刻意刪的，不是漏掉的。 */
+   mergeFromCloud 判斷「本機沒有這個 key」時才知道是刻意刪的，不是漏掉的。 */
 function tombstonePath(path) {
   if (!S.__deletedPaths) S.__deletedPaths = {};
   S.__deletedPaths[fbSafeTombKey(path)] = true;
 }
 
-function fillMissingFromCloud(local, cloud, path) {
-  if (!cloud || typeof cloud !== 'object' || Array.isArray(cloud)) return;
-  Object.keys(cloud).forEach(function(key){
-    const cVal = cloud[key];
-    const lVal = local[key];
-    const childPath = path ? path + '.' + key : key;
-    if (lVal === undefined) {
-      if (S.__deletedPaths && S.__deletedPaths[fbSafeTombKey(childPath)]) return;
-      local[key] = cVal;
-    } else if (Array.isArray(cVal) && Array.isArray(lVal)) {
-      // 陣列（例如某天的核銷用料清單、某月的耗材記帳）取聯集：本機原本就有的維持原樣，
-      // 把 cloud 有、本機沒有的項目加進去——不然本機這邊只要是空陣列或少幾筆，
-      // 就會把 cloud 裡別的裝置剛新增的整批東西吃掉，這是之前修過一次還沒修乾淨的漏洞。
-      // 但墓碑（見上面 tombstoneMark 的說明）記過的項目不補——那是本機刻意刪掉的，
-      // 不是漏掉的。
-      var tomb = (S.__deletedKeys && S.__deletedKeys[fbSafeTombKey(childPath)]) || {};
-      var seen = {}; lVal.forEach(function(it){ seen[arrayItemKey(it)] = true; });
-      cVal.forEach(function(it){
-        var k = arrayItemKey(it);
-        // 舊墓碑是改用正規化 key 之前寫的（直接 JSON.stringify），兩種格式都要認
-        var legacyK; try { legacyK = JSON.stringify(it); } catch(e) { legacyK = k; }
-        if (!seen[k] && !tomb[fbSafeTombKey(k)] && !tomb[fbSafeTombKey(legacyK)]) { seen[k] = true; lVal.push(it); }
-      });
-    } else if (cVal && typeof cVal === 'object' && !Array.isArray(cVal)
-               && lVal && typeof lVal === 'object' && !Array.isArray(lVal)) {
-      fillMissingFromCloud(lVal, cVal, childPath);
+/* 三方合併（2026-12-25）。以前只比「本機 vs 雲端」，開著舊畫面的分頁一存檔，
+   別台刪掉的會復活、別台改過的會被改回去。現在多拿 SYNCED（這個分頁上次跟雲端同步時的樣子）來比：
+   ・雲端有、本機沒有：本機刪的（有墓碑，而且上次同步時還在）不補，其他補進來。
+   ・本機有、雲端沒有：別台刪的（雲端有墓碑，而且上次同步時就有）跟著刪，其他是這台新加的，留著。
+   ・兩邊都有但不同：這台沒動過就用雲端的，動過就用這台的。
+   刪除一定要有墓碑才算數，沒墓碑的一律當成漏掉、補回來，寧可多不可少。
+   base 沒有（重整後接著存上次沒存成功的）就退回只看墓碑。 */
+var SYNCED = null;   /* JSON 字串 */
+function mergeFromCloud(local, cloud, base) {
+  var isObj = function(v){ return !!v && typeof v === 'object' && !Array.isArray(v) };
+  var str = function(v){ return JSON.stringify(canonItem(v)) };
+  var hasBase = !!base;
+  var oldTomb = JSON.parse(JSON.stringify(local.__deletedKeys || {}));
+  var cTomb = cloud.__deletedKeys || {}, cPaths = cloud.__deletedPaths || {};
+  /* 舊墓碑是改用正規化 key 之前寫的（直接 JSON.stringify），兩種格式都要認 */
+  var hit = function(t, it, k){
+    if (!t) return false;
+    if (t[fbSafeTombKey(k)]) return true;
+    var lk; try { lk = JSON.stringify(it) } catch(e) { return false }
+    return !!t[fbSafeTombKey(lk)];
+  };
+  function arr(l, c, b, p) {
+    var t = (local.__deletedKeys || {})[p], ct = cTomb[p], ot = oldTomb[p], cMap = {}, bMap = {}, seen = {};
+    c.forEach(function(it){ cMap[arrayItemKey(it)] = it });
+    b.forEach(function(it){ bMap[arrayItemKey(it)] = it });
+    for (var i = l.length - 1; i >= 0; i--) {
+      if (!(i in l)) continue;
+      var k = arrayItemKey(l[i]);
+      if (!(k in cMap)) {
+        if (hit(ct, l[i], k) && (hasBase ? k in bMap : !hit(ot, l[i], k))) { l.splice(i, 1); continue }
+      } else if (k in bMap && k.slice(0, 3) === 'id:' && str(l[i]) === str(bMap[k])) l[i] = cMap[k];
+      seen[k] = true;
     }
-    // 其他情況（型別對不上，或本機已經是非陣列的純值）保留本機的，不覆蓋
-  });
+    c.forEach(function(it){
+      var k = arrayItemKey(it);
+      if (seen[k] || (hit(t, it, k) && (!hasBase || k in bMap))) return;
+      seen[k] = true; l.push(it);
+    });
+  }
+  function obj(l, c, b, path) {
+    if (!isObj(b)) b = {};
+    Object.keys(c).forEach(function(key){
+      var child = path ? path + '.' + key : key, safe = fbSafeTombKey(child), cv = c[key], lv = l[key];
+      if (lv === undefined) {
+        if (local.__deletedPaths && local.__deletedPaths[safe] && (!hasBase || b[key] !== undefined)) return;
+        l[key] = cv;
+      } else if (Array.isArray(cv) && Array.isArray(lv)) arr(lv, cv, Array.isArray(b[key]) ? b[key] : [], safe);
+      else if (isObj(cv) && isObj(lv)) obj(lv, cv, b[key], child);
+      else if (hasBase && b[key] !== undefined && str(lv) === str(b[key])) l[key] = cv;
+    });
+    Object.keys(l).forEach(function(key){
+      if (c[key] !== undefined || (!path && key.slice(0, 9) === '__deleted')) return;
+      var child = path ? path + '.' + key : key, safe = fbSafeTombKey(child), lv = l[key];
+      if (cPaths[safe] && hasBase && b[key] !== undefined && str(lv) === str(b[key])) { delete l[key]; return }
+      if (Array.isArray(lv)) arr(lv, [], Array.isArray(b[key]) ? b[key] : [], safe);
+      else if (isObj(lv)) obj(lv, {}, b[key], child);
+    });
+  }
+  obj(local, cloud, base, '');
 }
+/* 畫面上的按鈕記的是「第幾列」。合併可能把前面的抽掉，所以先記住畫出來的是哪幾筆，按的時候再找它現在在哪。
+   找不到＝剛被別台刪掉了，回 -1 */
+function rowNow(list, shown, idx) {
+  var it = (shown || list)[idx]; if (!it) return -1;
+  var at = list.indexOf(it);
+  if (at < 0) { var k = arrayItemKey(it); at = list.findIndex(function(x){ return arrayItemKey(x) === k }) }
+  return at;
+}
+var ROW_GONE = '這筆剛被另一台裝置刪掉或改過了，畫面已經更新，請再看一次。';
 
 async function doSave() {
   setSync('saving','儲存中...');
@@ -668,16 +705,23 @@ async function doSave() {
   // 不能只靠 save() 標——不然直接呼叫 saveNow() 那幾個地方會漏標。
   localStorage.setItem('otto2_v7_pending','1');
   localStorage.setItem('otto2_v7', JSON.stringify(S));
-  if (!fbDb2) { setSync('err','Firebase 未初始化'); return false; }
   try {
-    try {
-      const snap = await fbDb2.ref('salaryData').once('value');
-      fillMissingFromCloud(S, snap.val());
+    // 讀不到雲端最新的就不存（以前會硬存本機版本，等於拿舊資料蓋掉別台剛登記的）
+    for (let i = 0; ; i++) {
+      const cloud = await salaryGet();
+      if (cloud.data.__restoredAt !== S.__restoredAt) {
+        setSync('err','資料剛被還原過，請重新整理頁面再繼續');
+        return false;
+      }
+      mergeFromCloud(S, cloud.data, SYNCED && JSON.parse(SYNCED));
+      SYNCED = cloud.body;
       stripPaintPhotos();   // 補缺會把雲端舊的顏料照片補回來，補完再清一次
-    } catch(e2) {
-      console.warn('doSave: 存檔前讀雲端補缺失敗，直接存本機版本', e2);
+      const body = JSON.stringify(S);
+      const r = await staffApi('/staff/salary/save', { etag: cloud.etag, body: body });
+      if (!r.conflict) { SYNCED = body; break; }
+      if (i >= 4) throw new Error('一直有別台在存檔');
+      await new Promise(function(ok){ setTimeout(ok, 300 + Math.random() * 700) });   // 別台剛存過，重新合併再存
     }
-    await fbDb2.ref('salaryData').set(S);
     localStorage.setItem('otto2_v7', JSON.stringify(S)); // 補完雲端缺的 key 之後的版本也要留在本機
     localStorage.setItem('otto2_v7_pending','0'); // 這一輪的編輯確認存到雲端了，才清旗標
     setSync('ok','已儲存');
@@ -719,6 +763,41 @@ async function manualSaveNow(btn) {
   } else {
     alert('⚠️ 存檔失敗！資料目前只留在這台電腦，還沒送上雲端。\n\n請先不要關閉這個分頁、不要重新整理，截圖這個畫面告訴我。');
   }
+}
+
+// ── 備份還原（老師設定頁，只有管理員看得到）────────────────
+// 伺服器每天第一次存檔前自動備份，留 45 天。before- 開頭的是按還原當下留的。
+function renderSalaryBackup() {
+  var el = document.getElementById('salary-backup'); if (!el) return;
+  var own = window.ME && ME.staff && ME.staff.role === 'owner';
+  el.style.display = own ? '' : 'none';
+  if (!own || el.innerHTML) return;
+  el.innerHTML = '<div class="card-title">🗂 備份還原</div>' +
+    '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:10px">薪資、每日登記、庫存、耗材每天自動備份一次，留 45 天。資料亂掉時才用。</div>' +
+    '<div id="salary-bk-list"><button class="btn btn-outline btn-sm" onclick="salaryBackupList()">看有哪些備份</button></div>';
+}
+async function salaryBackupList() {
+  var el = document.getElementById('salary-bk-list');
+  el.textContent = '讀取中…';
+  try {
+    var ks = (await staffApi('/staff/salary/backup')).keys;
+    el.innerHTML = ks.length ? ks.map(function(k){
+      var m = /^(\d{4}-\d\d-\d\d)(?:-before-(\d\d)(\d\d))?/.exec(k) || [k, k];
+      return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border)"><span>' +
+        bbEsc(m[1]) + (m[2] ? ' ' + m[2] + ':' + m[3] + ' 還原前' : ' 當天開始前') + '</span>' +
+        '<button class="btn btn-outline btn-sm" onclick="salaryRestore(\'' + bbEsc(k) + '\')">還原</button></div>';
+    }).join('') : '還沒有備份，下一次存檔時會自動留第一份。';
+  } catch(e) { el.textContent = '讀不到備份：' + e.message; }
+}
+async function salaryRestore(k) {
+  if (!confirm('把薪資、每日登記、庫存、耗材全部退回「' + k + '」的樣子？\n\n那之後登記的都會不見（現在的樣子會另外留一份，可以再退回來）。\n其他開著後台的裝置要重新整理。')) return;
+  try {
+    await staffApi('/staff/salary/backup', { restore: k });
+    if (saveTimer) clearTimeout(saveTimer);
+    localStorage.setItem('otto2_v7_pending', '0');
+    alert('已還原，頁面會重新整理。');
+    location.reload();
+  } catch(e) { alert('還原失敗：' + e.message + '\n資料沒有變動。'); }
 }
 
 // ── Month ──────────────────────────────────────────────
@@ -967,13 +1046,20 @@ function addEntry(store, mKey, day, entry) {
   const k = dayKey(store, mKey, day);
   if (!S.daily[k]) S.daily[k] = { entries:[] };
   if (!S.daily[k].entries) S.daily[k].entries = [];
+  if (!entry.id) entry.id = newEntryId();
   S.daily[k].entries.push(entry);
   save();
 }
 
+/* 有編號，合併時才認得出是同一筆（2026-12-25；以前的沒有編號，編輯時補上） */
+function newEntryId() { return 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }
+
+var dayShown = [];   /* 今日累計紀錄畫出來的是哪幾筆，見 rowNow */
 function delEntry(store, mKey, day, idx) {
   const k = dayKey(store, mKey, day);
   if (S.daily[k]?.entries) {
+    idx = rowNow(S.daily[k].entries, dayShown, idx);
+    if (idx < 0) { alert(ROW_GONE); renderDayForm(); return; }
     var removed = S.daily[k].entries[idx];
     if (removed) tombstoneMark('daily.' + k + '.entries', removed);
     S.daily[k].entries.splice(idx, 1);
@@ -984,9 +1070,9 @@ function delEntry(store, mKey, day, idx) {
 
 function openEditEntry(store, mKey, day, idx) {
   var entries = getDayEntries(store, mKey, day);
-  var entry = entries[idx];
+  var entry = entries[rowNow(entries, dayShown, idx)];
   var teachers = getTeachers(store);
-  if (!entry) return;
+  if (!entry) { alert(ROW_GONE); renderDayForm(); return; }
 
   // 建立編輯彈窗
   var existing = document.getElementById('edit-entry-modal');
@@ -1031,9 +1117,11 @@ function openEditEntry(store, mKey, day, idx) {
 
 function saveEditEntry(store, mKey, day, idx) {
   var entries = getDayEntries(store, mKey, day);
-  var entry = entries[idx];
+  idx = rowNow(entries, dayShown, idx);
   var teachers = getTeachers(store);
-  if (!entry) return;
+  if (idx < 0) { alert(ROW_GONE); document.getElementById('edit-entry-modal').remove(); renderDayForm(); return; }
+  var entry = JSON.parse(JSON.stringify(entries[idx])), oldTeachers = entry.teachers || {};
+  if (!entry.id) { tombstoneMark('daily.' + dayKey(store, mKey, day) + '.entries', entries[idx]); entry.id = newEntryId(); }   // 沒編號的舊紀錄：改之前那份要留墓碑，不然存檔會變兩筆
 
   var selM_edit = parseInt(document.getElementById('selMonth').value);
   entry.newCust = parseInt(document.getElementById('ee_nc')?.value) || 0;
@@ -1050,8 +1138,8 @@ function saveEditEntry(store, mKey, day, idx) {
     var j = parseInt(document.getElementById('ee_j_' + t.id)?.value) || 0;
     var n = document.getElementById('ee_n_' + t.id)?.value || '';
     var s = getFBSalesByDay(getSalesKey(t.name), selM_edit, day, store);
-    if (c||o||p||m||a||j) {
-      var prev = entry.teachers?.[t.id] || {};
+    var prev = oldTeachers[t.id] || {};   // 研習費、包班人次這個視窗沒有欄位，要留原本的
+    if (c||o||p||m||a||j||prev.trainingFee) {
       var hq = document.getElementById('ee_hq_' + t.id) ? (document.getElementById('ee_hq_' + t.id).checked ? 1 : 0) : (prev.hq || 0);
       entry.teachers[t.id] = {bbCount:Math.min(prev.bbCount||0, c), count:c, outsideCount:o, campCount:p, master:m, assist:a, junior:j, note:n, sales:s, trainingFee:prev.trainingFee||0, hq:hq};
     }
@@ -1202,7 +1290,7 @@ async function delDeduction(logId, dateStr) {
     var rec = (dedCache[dateStr] || []).filter(function(r){ return r._id === logId })[0];
     await staffDb(DED_URL + '/deductions/' + logId + '.json', { method: 'DELETE' });
     if (rec && rec.source === 'baoban') {   // 包班那邊的「已核銷」一起拿掉；今天收的金額留著
-      await fetch(DED_URL + '/groupClasses/' + rec.bbId + '/checkout.json', { method: 'DELETE' });
+      await staffDb(DED_URL + '/groupClasses/' + rec.bbId + '/checkout.json', { method: 'DELETE' });
       if (window.bbData && bbData[rec.bbId]) delete bbData[rec.bbId].checkout;
       bbDaily(rec.bbId, null); save();   // 每日填寫裡的講師費、人次一起拿掉
     }
@@ -1361,6 +1449,7 @@ function renderDayForm() {
   if (entries.length === 0) {
     logHtml = '<tr><td colspan="5"><div class="empty" style="padding:20px">今日尚無紀錄</div></td></tr>';
   } else {
+    dayShown = entries.slice();
     entries.forEach(function(entry, idx) {
       var nc = entry.newCust || 0;
       var oc = entry.oldCust || 0;
@@ -2263,6 +2352,7 @@ function dragDrop(e) {
 }
 
 function renderTeacherList() {
+  renderSalaryBackup();
   var el = document.getElementById('teacher-list');
   if (!S.teachers.length) { el.innerHTML='<div class="empty">尚未新增老師。</div>'; return; }
 
