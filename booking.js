@@ -1111,7 +1111,7 @@ function bkCancelBannerHtml(){
 var bkHolds=[];
 async function bkLoadHolds(){
   try{
-    var r=await fetch(salf("/deposits.json")); if(!r.ok)return;
+    var r=await staffDb(salf("/deposits.json")); if(!r.ok)return;
     var all=await r.json()||{};
     bkHolds=Object.keys(all).map(function(k){ var o=all[k]; if(o)o.id=k; return o })
       .filter(function(o){ return o&&o.hold&&!o.bookingId&&!o.voided })
@@ -1179,7 +1179,7 @@ function bkHoldSheet(holdId){
     if(!confirm("作廢這筆訂金？現金流那邊會一起撤掉（等於沒收過）。\n客人真的退款、或是登記錯了才按。"))return;
     this.disabled=true;
     try{
-      var r=await fetch(salf("/deposits/"+h.id+".json"),{method:"PATCH",
+      var r=await staffDb(salf("/deposits/"+h.id+".json"),{method:"PATCH",
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify({voided:true,voidAt:new Date().toISOString(),
           voidBy:(typeof ME!=="undefined"&&ME&&ME.displayName)||""})});
@@ -1206,12 +1206,12 @@ function bkHoldSheet(holdId){
       if(h){
         rec.editedAt=new Date().toISOString();
         rec.editedBy=(typeof ME!=="undefined"&&ME&&ME.displayName)||"";
-        r=await fetch(salf("/deposits/"+h.id+".json"),{method:"PATCH",
+        r=await staffDb(salf("/deposits/"+h.id+".json"),{method:"PATCH",
           headers:{"Content-Type":"application/json"},body:JSON.stringify(rec)});
       }else{
         rec.by=(typeof ME!=="undefined"&&ME&&ME.displayName)||"";
         rec.at=new Date().toISOString();
-        r=await fetch(salf("/deposits.json"),{method:"POST",
+        r=await staffDb(salf("/deposits.json"),{method:"POST",
           headers:{"Content-Type":"application/json"},body:JSON.stringify(rec)});
       }
       if(!r.ok)throw new Error("HTTP "+r.status);
@@ -1278,7 +1278,7 @@ var bkShipSentOpen=true;   /* 「已寄出」那段要不要展開 */
 async function bkLoadShips(){
   try{
     /* 用 $key 排序取最後 300 筆：push 產生的 key 本身就照時間排，不用另外設索引 */
-    var r=await fetch(salf("/shipments.json?orderBy="+encodeURIComponent('"$key"')+"&limitToLast=300"));
+    var r=await staffDb(salf("/shipments.json?orderBy="+encodeURIComponent('"$key"')+"&limitToLast=300"));
     if(!r.ok)return;
     var all=await r.json()||{};
     bkShips=Object.keys(all).map(function(k){ var o=all[k]; if(o)o.id=k; return o }).filter(Boolean);
@@ -1911,15 +1911,15 @@ async function shipSavePhotos(id,photos){
   var meta={};
   for(var i=0;i<photos.length;i++){
     var p=photos[i], path=salf("/shipPhotos/"+id+"/"+p.key+".json");
-    if(p.del){ if(!p.isNew){ var rd=await fetch(path,{method:"DELETE"}); if(!rd.ok)throw new Error("刪照片 HTTP "+rd.status) } continue }
+    if(p.del){ if(!p.isNew){ var rd=await staffDb(path,{method:"DELETE"}); if(!rd.ok)throw new Error("刪照片 HTTP "+rd.status) } continue }
     if(p.isNew){
-      var r=await fetch(path,shipJSON("PUT",{kind:p.kind,data:p.data,at:new Date().toISOString(),by:shipWho()}));
+      var r=await staffDb(path,shipJSON("PUT",{kind:p.kind,data:p.data,at:new Date().toISOString(),by:shipWho()}));
       if(!r.ok)throw new Error("上傳照片 HTTP "+r.status);
       p.isNew=false;
     }
     meta[p.key]={kind:p.kind};
   }
-  var r2=await fetch(salf("/shipments/"+id+"/photos.json"),shipJSON("PUT",Object.keys(meta).length?meta:null));
+  var r2=await staffDb(salf("/shipments/"+id+"/photos.json"),shipJSON("PUT",Object.keys(meta).length?meta:null));
   if(!r2.ok)throw new Error("照片清單 HTTP "+r2.status);
   photos.splice(0,photos.length,...photos.filter(function(p){ return !p.del }));
   return meta;
@@ -1932,15 +1932,15 @@ async function shipSyncFee(id,rec,old){
     var body={date:rec.feeDate,cat:"goods",amount:rec.fee,way:rec.feeWay,
       note:"運費・"+(rec.recipient||""),dept:"4F",shipId:id,voided:false};
     var r;
-    if(mid)r=await fetch(salf("/manual/"+mid+".json"),shipJSON("PATCH",body));
+    if(mid)r=await staffDb(salf("/manual/"+mid+".json"),shipJSON("PATCH",body));
     else{
       body.by=shipWho(); body.at=new Date().toISOString();
-      r=await fetch(salf("/manual.json"),shipJSON("POST",body));
+      r=await staffDb(salf("/manual.json"),shipJSON("POST",body));
       if(r.ok)mid=(await r.json()).name;
     }
     if(!r.ok)throw new Error("運費記帳 HTTP "+r.status);
   }else if(mid){
-    var r3=await fetch(salf("/manual/"+mid+".json"),shipJSON("PATCH",
+    var r3=await staffDb(salf("/manual/"+mid+".json"),shipJSON("PATCH",
       {voided:true,voidAt:new Date().toISOString(),voidBy:shipWho()}));
     if(!r3.ok)throw new Error("撤掉運費記帳 HTTP "+r3.status);
     mid="";
@@ -2127,7 +2127,7 @@ async function bkShipSheet(shipId,bookingId,memoRef){
   /* 舊照片另外讀，表單先出來，不用等圖 */
   if(s&&s.photos){
     try{
-      var pr=await fetch(salf("/shipPhotos/"+s.id+".json")); var all=pr.ok?(await pr.json()||{}):{};
+      var pr=await staffDb(salf("/shipPhotos/"+s.id+".json")); var all=pr.ok?(await pr.json()||{}):{};
       Object.keys(all).sort().forEach(function(k){ var v=all[k]; if(v&&v.data)photos.push({key:k,kind:v.kind,data:v.data}) });
     }catch(e){}
     drawPhotos();
@@ -2159,7 +2159,7 @@ async function bkShipSheet(shipId,bookingId,memoRef){
     this.disabled=true;
     try{
       if(s.feeManualId)await shipSyncFee(s.id,{feeStatus:"void"},s);
-      var r=await fetch(salf("/shipments/"+s.id+".json"),shipJSON("PATCH",
+      var r=await staffDb(salf("/shipments/"+s.id+".json"),shipJSON("PATCH",
         {voided:true,voidAt:new Date().toISOString(),voidBy:shipWho(),feeManualId:""}));
       if(!r.ok)throw new Error("HTTP "+r.status);
       bkClose(); await bkLoadShips(); bkRender(true);
@@ -2183,7 +2183,7 @@ async function bkShipSheet(shipId,bookingId,memoRef){
     if(s){
       id=s.id;
       rec.editedAt=new Date().toISOString(); rec.editedBy=shipWho();
-      var r=await fetch(salf("/shipments/"+id+".json"),shipJSON("PATCH",rec));
+      var r=await staffDb(salf("/shipments/"+id+".json"),shipJSON("PATCH",rec));
       if(!r.ok)throw new Error("HTTP "+r.status);
     }else{
       rec.bookingId=bid; rec.classDate=b?b.date:""; rec.slot=b?(b.slot||""):"";
@@ -2195,7 +2195,7 @@ async function bkShipSheet(shipId,bookingId,memoRef){
       if(gt)rec.store="guotu";
       rec.status="pending"; rec.voided=false;
       rec.createdBy=shipWho(); rec.createdAt=new Date().toISOString();
-      var r2=await fetch(salf("/shipments.json"),shipJSON("POST",rec));
+      var r2=await staffDb(salf("/shipments.json"),shipJSON("POST",rec));
       if(!r2.ok)throw new Error("HTTP "+r2.status);
       id=(await r2.json()).name;
     }
@@ -2205,7 +2205,7 @@ async function bkShipSheet(shipId,bookingId,memoRef){
     try{ await shipSavePhotos(id,photos) }catch(e){ warn.push("照片沒存成功（"+e.message+"），請打開這筆重新加照片") }
     try{
       var mid=gt?"":await shipSyncFee(id,rec,s);
-      if(mid!==((s&&s.feeManualId)||""))await fetch(salf("/shipments/"+id+".json"),shipJSON("PATCH",{feeManualId:mid}));
+      if(mid!==((s&&s.feeManualId)||""))await staffDb(salf("/shipments/"+id+".json"),shipJSON("PATCH",{feeManualId:mid}));
     }catch(e){ warn.push("運費沒記進現金流（"+e.message+"），請到財務手動補登") }
     if(warn.length)alert("寄送資料已經存好了，但是：\n・"+warn.join("\n・"));
     await bkLoadShips();
@@ -2277,15 +2277,15 @@ async function bkShipSend(id){
       var upd={status:"shipped",shippedDate:d,shippedAt:new Date().toISOString(),shippedBy:shipWho(),
         trackingNo:trk,carrier:g("ssCarrier"),notified:false};
       if(uid)upd.lineUserId=uid;
-      var r=await fetch(salf("/shipments/"+id+".json"),shipJSON("PATCH",upd));
+      var r=await staffDb(salf("/shipments/"+id+".json"),shipJSON("PATCH",upd));
       if(!r.ok)throw new Error("HTTP "+r.status);
       var warn=[];
       if(label){
         try{
-          var pr=await fetch(salf("/shipPhotos/"+id+"/"+label.key+".json"),
+          var pr=await staffDb(salf("/shipPhotos/"+id+"/"+label.key+".json"),
             shipJSON("PUT",{kind:"label",data:label.data,at:new Date().toISOString(),by:shipWho()}));
           if(!pr.ok)throw new Error("HTTP "+pr.status);
-          await fetch(salf("/shipments/"+id+"/photos/"+label.key+".json"),shipJSON("PUT",{kind:"label"}));
+          await staffDb(salf("/shipments/"+id+"/photos/"+label.key+".json"),shipJSON("PUT",{kind:"label"}));
         }catch(e){ warn.push("託運單照片沒存成功（"+e.message+"）") }
       }
       /* 帶入過的寄放作品：寄出去了，就從「待取」拿掉 */
@@ -2307,7 +2307,7 @@ async function bkShipSend(id){
             items:s.items,trackingNo:trk,carrier:upd.carrier,shippedDate:d}));
           var nj=await nr.json().catch(function(){ return {} });
           if(!nr.ok||!nj.ok)throw new Error(nj.error||nj.skip||("HTTP "+nr.status));
-          await fetch(salf("/shipments/"+id+".json"),shipJSON("PATCH",{notified:true,notifiedAt:new Date().toISOString()}));
+          await staffDb(salf("/shipments/"+id+".json"),shipJSON("PATCH",{notified:true,notifiedAt:new Date().toISOString()}));
         }catch(e){ warn.push("LINE 通知沒送出去（"+e.message+"），請用 LINE 手動把單號傳給客人") }
       }
       if(warn.length)alert("已經標成寄出了，但是：\n・"+warn.join("\n・"));
@@ -2320,7 +2320,7 @@ async function bkShipDone(id){
   var s=bkShips.filter(function(x){ return x.id===id })[0]; if(!s)return;
   if(!confirm((s.recipient||"這位客人")+" 已經收到了？\n按確定就從清單上拿掉（寄送紀錄裡還查得到）。"))return;
   try{
-    var r=await fetch(salf("/shipments/"+id+".json"),shipJSON("PATCH",
+    var r=await staffDb(salf("/shipments/"+id+".json"),shipJSON("PATCH",
       {status:"done",doneAt:new Date().toISOString(),doneBy:shipWho()}));
     if(!r.ok)throw new Error("HTTP "+r.status);
     await bkLoadShips(); bkRender(true);
@@ -4529,7 +4529,7 @@ async function bkDeposit(id){
       await bkPatch("/bookings/"+id+"/deposit.json",
         {status:"wait",paidWay:null,paidDate:null,paidAt:null,by:null});
       if(b.deposit&&b.deposit.logId)
-        await fetch(salf("/deposits/"+b.deposit.logId+".json"),{method:"PATCH",
+        await staffDb(salf("/deposits/"+b.deposit.logId+".json"),{method:"PATCH",
           headers:{"Content-Type":"application/json"},
           body:JSON.stringify({voided:true,voidAt:new Date().toISOString()})});
       await bkPatch("/bookings/"+id+"/deposit.json",{logId:null});
@@ -4562,10 +4562,10 @@ async function bkDeposit(id){
         classDate:b.date,slot:b.actualTime||b.slot||"",
         by:(typeof ME!=="undefined"&&ME&&ME.displayName)||"",at:now,voided:false};
       if(logId){
-        await fetch(salf("/deposits/"+logId+".json"),{method:"PUT",
+        await staffDb(salf("/deposits/"+logId+".json"),{method:"PUT",
           headers:{"Content-Type":"application/json"},body:JSON.stringify(log)});
       }else{
-        var r=await (await fetch(salf("/deposits.json"),{method:"POST",
+        var r=await (await staffDb(salf("/deposits.json"),{method:"POST",
           headers:{"Content-Type":"application/json"},body:JSON.stringify(log)})).json();
         logId=r&&r.name||"";
       }
@@ -5248,7 +5248,7 @@ async function bkCheckout(id){
           if(old.bonus){ await bkLedger(old.payerPhone,{type:"bonus",delta:-old.bonus,
             reason:"核銷修正沖銷",bookingId:id,by:(typeof ME!=="undefined"&&ME&&ME.displayName)||"admin",at:now}); await bkCache(old.payerPhone,"bonus",-old.bonus); }
         }
-        if(old.logId)await fetch(salf("/deductions/"+old.logId+".json"),{method:"PATCH",
+        if(old.logId)await staffDb(salf("/deductions/"+old.logId+".json"),{method:"PATCH",
           headers:{"Content-Type":"application/json"},body:JSON.stringify({voided:true,voidAt:now})});
         if(old.payerPhone&&old.giftUses&&old.giftUses.length){
           var gu=await staffApi("/staff/gift",{op:"undo",phone:old.payerPhone,uses:old.giftUses,reason:"核銷修正沖銷"});
@@ -5318,7 +5318,7 @@ async function bkCheckout(id){
         items:outItems.map(function(i){return i.name}).join("、"),
         bookingId:id,at:now,voided:false};
       var logId="";
-      try{ var r=await (await fetch(salf("/deductions.json"),{method:"POST",
+      try{ var r=await (await staffDb(salf("/deductions.json"),{method:"POST",
         headers:{"Content-Type":"application/json"},body:JSON.stringify(log)})).json();
         logId=r&&r.name||""; }
       catch(e){ alert("扣課明細寫入每日登記失敗，但餘額已扣。請截圖告知：\n"+e.message) }
@@ -5417,7 +5417,7 @@ async function bkVoid(id){
         if(!gu||!gu.ok)throw new Error((gu&&gu.error)||"贈送金退回失敗");
       }
     }
-    if(c.logId)await fetch(salf("/deductions/"+c.logId+".json"),{method:"PATCH",
+    if(c.logId)await staffDb(salf("/deductions/"+c.logId+".json"),{method:"PATCH",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({voided:true,voidAt:now,voidReason:"作廢核銷"})});
     try{
@@ -6615,7 +6615,7 @@ async function bkManual(editId,repeatId,holdId){
               status:"paid",paidWay:hd.way,paidDate:hd.date,paidAt:hd.at||now,
               last5:hd.last5||"",by:hd.by||who,logId:hd.id});
             if(!r1.ok)throw new Error("HTTP "+r1.status);
-            var r2=await fetch(salf("/deposits/"+hd.id+".json"),{method:"PATCH",
+            var r2=await staffDb(salf("/deposits/"+hd.id+".json"),{method:"PATCH",
               headers:{"Content-Type":"application/json"},
               body:JSON.stringify({bookingId:newId,classDate:d,slot:useSlots[0]||"",
                 scheduledAt:now,scheduledBy:who})});

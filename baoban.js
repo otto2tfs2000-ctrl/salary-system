@@ -671,7 +671,7 @@ async function bbCkSave(){
       depositAmt:before, depositWay:depWay, addons:[],
       items:r.course || '包班', courses:[{ name:r.course || '包班', spec:'包班', qty:people }],
       by:bbBy(), at:now, voided:false };
-    var res = await fetch(BB_URL + '/deductions/' + r.id + '.json', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(log) });
+    var res = await staffDb(BB_URL + '/deductions/' + r.id + '.json', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(log) });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     var patch = { status:'done', paid:before + received, deposit:deposit, depositWay:depWay,
       checkout:{ adults:adults, kids:kids, people:people, total:total, deposit:deposit, received:received, way:way, lecs:lecs, by:log.by, at:now } };

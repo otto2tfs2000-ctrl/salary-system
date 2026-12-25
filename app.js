@@ -1176,7 +1176,7 @@ async function loadDeductions(dateStr) {
   if (dedCache[dateStr] || dedLoading[dateStr]) return;
   dedLoading[dateStr] = true;
   try {
-    var r = await fetch(DED_URL + '/deductions.json');
+    var r = await staffDb(DED_URL + '/deductions.json');
     var j = await r.json() || {};
     var out = [];
     Object.keys(j).forEach(function(k){
@@ -1187,7 +1187,7 @@ async function loadDeductions(dateStr) {
     });
     out.sort(function(a,b){ return String(a.at||'') < String(b.at||'') ? -1 : 1 });
     dedCache[dateStr] = out;
-  } catch(e) { dedCache[dateStr] = []; }
+  } catch(e) { dedCache[dateStr] = []; dedCache[dateStr].err = e.message || '連線失敗'; }
   dedLoading[dateStr] = false;
   /* 資料到齊後整塊重畫一次，數字就會直接出現在欄位裡（不靠事後補填） */
   if (document.getElementById('ded-box')) renderDayForm();
@@ -1200,7 +1200,7 @@ async function delDeduction(logId, dateStr) {
   if (!confirm('確定刪除這筆核銷紀錄？\n\n只會從每日登記移除，客人的點數和已扣的材料不會退回。\n如果要連點數一起還原，請到「今日排課」用「修正核銷」或「取消預約」。')) return;
   try {
     var rec = (dedCache[dateStr] || []).filter(function(r){ return r._id === logId })[0];
-    await fetch(DED_URL + '/deductions/' + logId + '.json', { method: 'DELETE' });
+    await staffDb(DED_URL + '/deductions/' + logId + '.json', { method: 'DELETE' });
     if (rec && rec.source === 'baoban') {   // 包班那邊的「已核銷」一起拿掉；今天收的金額留著
       await fetch(DED_URL + '/groupClasses/' + rec.bbId + '/checkout.json', { method: 'DELETE' });
       if (window.bbData && bbData[rec.bbId]) delete bbData[rec.bbId].checkout;
@@ -1219,6 +1219,9 @@ function dedRefresh(dateStr) {
 function buildDedHtml(dateStr) {
   var all = dedCache[dateStr];
   if (!all) return '<div class="muted" style="font-size:var(--fs-sm)">讀取核銷紀錄中…</div>';
+  /* 沒讀到不能畫成「還沒有核銷紀錄」，會讓人以為當天沒收錢 */
+  if (all.err) return '<div class="info-box" style="border-color:var(--red)">⚠️ 核銷紀錄沒讀到（' + bbEsc(all.err) + '），下面帶入的數字不準，先不要存營收。 ' +
+    '<button class="btn btn-outline btn-sm" onclick="dedRefresh(\'' + dateStr + '\')">重新讀取</button></div>';
   var list = all.filter(function(r){ return dedStoreOf(r.dept) === curStore.daily });
   if (!list.length) return '<div class="muted" style="font-size:var(--fs-sm)">這天還沒有核銷紀錄。核銷後這裡會列出來，可以一鍵帶入下方欄位。</div>';
 
@@ -1554,6 +1557,9 @@ function updateRevTotal(dedRev) {
 }
 
 function saveRevOnly(store, mKey, day, dedRev) {
+  /* 核銷紀錄還沒讀到就存，會把當天營收存成 0 或少算 */
+  var ded = dedCache[mKey.replace('-', '/') + '/' + String(day).padStart(2, '0')];
+  if (!ded || ded.err) { alert('核銷紀錄還沒讀到，這時候存營收會少算。\n請先按「重新讀取」，看到核銷紀錄再存。'); return; }
   var extra = parseInt(document.getElementById('inp_rev_extra')?.value) || 0;
   var rev = (+dedRev || 0) + extra;
   /* 0 也要能存進去。核銷作廢或當天業績記錯時，得有辦法把數字清乾淨，
@@ -1586,7 +1592,7 @@ async function recalcDayRevenue(dateStr) {
     var rec = S.daily[rk];
     if (!rec || rec.revenue == null) return;      /* 那天根本沒存過營收就不用動 */
     dedRefresh(dateStr);                          /* 先把核銷快取清掉重讀 */
-    var r = await fetch(DED_URL + '/deductions.json');
+    var r = await staffDb(DED_URL + '/deductions.json');
     var j = (await r.json()) || {};
     var dedRev = 0;
     Object.keys(j).forEach(function(k){
@@ -1601,7 +1607,7 @@ async function recalcDayRevenue(dateStr) {
     rec.revenueExtra = extra;
     save();
     if (typeof renderDaily === 'function') renderDaily();
-  } catch(e) {}
+  } catch(e) { alert(dateStr + ' 的當日營收沒有跟著重算（' + e.message + '），請到「每日登記」那天重新讀取後再存一次營收。'); }
 }
 
 function submitEntry(store, mKey, day) {

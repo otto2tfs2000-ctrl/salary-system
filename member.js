@@ -1250,7 +1250,7 @@ function mbSellBfVals(){
    後台黃色清單和客人端 /liff/hold 都是看 bookingId 空白，不用改後端就會消失。 */
 var mbSellDeps = [], mbSellDepTk = 0;
 async function mbDepFind(phone){
-  var r = await fetch(mbSalf('/deposits.json'));
+  var r = await staffDb(mbSalf('/deposits.json'));
   if (!r.ok) throw new Error('HTTP ' + r.status);
   var all = await r.json() || {};
   var mine = Object.keys(all).map(function(k){
@@ -1341,7 +1341,7 @@ async function mbDepMarkUsed(list, info){
     try {
       var body = { usedPlan: info };
       if (!o.bookingId) body.bookingId = 'plan_' + info.saleKey;
-      var r1 = await fetch(mbSalf('/deposits/' + o.id + '.json'), { method:'PATCH',
+      var r1 = await staffDb(mbSalf('/deposits/' + o.id + '.json'), { method:'PATCH',
         headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
       if (!r1.ok) throw new Error('HTTP ' + r1.status);
       /* 預約被刪掉的不能寫：PATCH 會憑空生出一筆沒有日期的預約 */

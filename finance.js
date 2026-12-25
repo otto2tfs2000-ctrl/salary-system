@@ -101,19 +101,19 @@ async function fnLoad(force){
   if(fnDed&&fnDep&&fnMan&&fnRec&&!force)return;
   fnErr="";
   try{
-    var a=await (await fetch(fnf("/deductions.json"))).json();
+    var a=await (await staffDb(fnf("/deductions.json"))).json();
     fnDed=[]; Object.keys(a||{}).forEach(function(k){
       var v=a[k]; if(!v||v.voided)return;
       if(v.source==="baoban"&&v.dept==="國圖")return;   /* 這份報表只看旗艦 */
       fnDed.push(v) });
   }catch(e){ fnDed=[]; fnErr+="核銷紀錄讀取失敗："+e.message+"　" }
   try{
-    var b=await (await fetch(fnf("/deposits.json"))).json();
+    var b=await (await staffDb(fnf("/deposits.json"))).json();
     fnDep=[]; Object.keys(b||{}).forEach(function(k){
       var v=b[k]; if(!v||v.voided)return; fnDep.push(v) });
   }catch(e){ fnDep=[]; fnErr+="訂金紀錄讀取失敗："+e.message+"　" }
   try{
-    var c=await (await fetch(fnf("/manual.json"))).json();
+    var c=await (await staffDb(fnf("/manual.json"))).json();
     fnMan=[]; Object.keys(c||{}).forEach(function(k){
       var v=c[k]; if(!v||v.voided)return; fnMan.push(Object.assign({_id:k},v)) });
     fnMan.sort(function(x,y){ return String(x.date)<String(y.date)?-1:1 });
@@ -262,7 +262,7 @@ async function fnManAdd(){
   var btn=document.getElementById("fnMAdd");
   btn.disabled=true; btn.textContent="存檔中…";
   try{
-    await fetch(fnf("/manual.json"),{method:"POST",
+    await staffDb(fnf("/manual.json"),{method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({date:d.replace(/-/g,"/"),cat:cat,amount:amt,way:way,
         note:note,dept:"4F",
@@ -277,7 +277,7 @@ async function fnManAdd(){
 async function fnManDel(id){
   if(!confirm("刪掉這筆補登？兩張表的數字都會跟著變。"))return;
   try{
-    await fetch(fnf("/manual/"+id+".json"),{method:"PATCH",
+    await staffDb(fnf("/manual/"+id+".json"),{method:"PATCH",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({voided:true,voidAt:new Date().toISOString()})});
     fnMan=null; await fnLoad(true); fnRender();
