@@ -20,7 +20,7 @@ async function call(body, d){
     var j = await staffApi('/staff/guotu', Object.assign({ date: d }, body));
     if (!j || !j.ok) throw new Error((j && j.error) || '伺服器沒有回應');
     if (mine !== seq || d !== date) return true;
-    day = j.day; err = ''; draw();
+    day = j.day; strict = !!j.strict; err = ''; draw();
     /* 旗艦會員標記要等會員名單（booking.js 那份）讀好，讀好再畫一次 */
     if (window.bkGt && !homeAsked) { homeAsked = true; window.bkGt.load().then(draw) }
     return true;
@@ -139,23 +139,32 @@ function draw(){
     var all = list(), bks = {}, set = function(x){ return day.teachers && day.teachers[x] != null };
     var tcard = function(x, nm){ return '<div class="bk-tcard"><b><button class="bk-tbtn" onclick="gtTeachers(\'' + x + '\',-1)" aria-label="' + nm + '減一位">−</button>' +
       '<span class="bk-tnum">' + teachers(x) + '</span><button class="bk-tbtn" onclick="gtTeachers(\'' + x + '\',1)" aria-label="' + nm + '加一位">＋</button></b>' +
-      '<span>' + nm + '・' + (set(x) ? '已指定' : '預設') + '</span></div>' };
+      '<span>' + nm + '・' + (set(x) ? '已指定' : '還沒排') + '</span></div>' };
     all.forEach(function(b){ bks[b.id] = toBk(b) });
     if (window.bkGt) window.bkGt.set(all.map(function(b){ return bks[b.id] }));
     var kids = all.reduce(function(a, b){ return a + (+b.kids || 0) }, 0);
     h += '<div class="bk-stat">' + tcard('am', '上午老師') + tcard('pm', '下午老師') +
       '<div><b>' + all.length + '</b><span>預約組數</span></div>' +
       '<div><b>' + all.reduce(function(a, b){ return a + (+b.people || 0) }, 0) + '</b><span>總人數' + (kids ? '・含小孩 ' + kids : '') + '</span></div></div>';
-    var over = SLOTS.map(function(t, i){ return used(i) > capOf(i) ? t + '（上限' + capOf(i) + '）' : '' }).filter(Boolean);
+    var over = SLOTS.map(function(t, i){ return capOf(i) && used(i) > capOf(i) ? t + '（上限' + capOf(i) + '）' : '' }).filter(Boolean);
     if (over.length) h += '<div class="bk-over">⚠️ ' + over.join('、') + ' 超過上限，請確認人手。</div>';
+    if (date > ymd(new Date())) {
+      var isSet = set('am') || set('pm') || !!day.cap, isOpen = [0, 1, 2].some(function(i){ return capOf(i) > 0 });
+      h += '<div class="bk-over" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:180px">' +
+        (isSet ? (isOpen ? '這天有開課，客人線上約得到。' : '這天沒開課，客人線上約不到。') :
+          '這天還沒設定有沒有開課，' + (strict ? '客人線上約不到。' : '目前客人線上約得到。')) + '</span>' +
+        (isSet ? '' : '<button class="bk-b" onclick="gtSetDay(1)">有開課</button>') + (isSet && !isOpen ? '<button class="bk-b" onclick="gtSetDay(1)">改成有開課</button>' : '') +
+        (isSet && !isOpen ? '' : '<button class="bk-b" onclick="gtSetDay(0)">沒開課</button>') +
+        (isSet && isOpen ? '<button class="bk-b" onclick="gtRepeat()">之後 4 個週' + '日一二三四五六'[wd] + '也這樣排</button>' : '') + '</div>';
+    }
     var hit = function(b){ return !q || (String(b.name) + ' ' + String(b.phone || '') + ' ' + String(b.childName || '')).toLowerCase().indexOf(q.toLowerCase()) >= 0 };
     SLOTS.forEach(function(t, i){
       var rows = all.filter(function(b){ return (b.slot === i || b.slot2 === i) && hit(b) }), n = used(i), cap = capOf(i);
-      var manual = day.cap && day.cap['s' + i] != null, open = !shut[date + i];
+      var manual = day.cap && day.cap['s' + i] != null, open = !shut[date + i], over1 = cap && n > cap;
       var a = rows.reduce(function(s, b){ return s + (+b.adults || 0) }, 0), k = rows.reduce(function(s, b){ return s + (+b.kids || 0) }, 0);
       h += '<div class="bk-slot c' + (i % 2) + ' sl-' + 'abc'[i] + '"><div class="bk-sh" onclick="gtToggle(' + i + ',event)" style="cursor:pointer;user-select:none">' +
         '<span style="display:inline-block;width:16px">' + (open ? '▼' : '▶') + '</span><b class="bk-slt">' + t.replace('–', '-') + '</b>' +
-        '<span' + (n > cap ? ' class="bk-shfull"' : '') + '>' + n + ' / ' + cap + ' 位' + (manual ? '🔒' : '') + (a || k ? '（大人 ' + a + (k ? '・小孩 ' + k : '') + '）' : '') + (n > cap ? '・超載' : '') + '</span>' +
+        '<span' + (over1 ? ' class="bk-shfull"' : '') + '>' + n + ' / ' + cap + ' 位' + (manual ? '🔒' : '') + (a || k ? '（大人 ' + a + (k ? '・小孩 ' + k : '') + '）' : '') + (over1 ? '・超載' : cap ? '' : '・線上沒開') + '</span>' +
         '<span class="bk-sbtns"><span class="bk-capbtn" onclick="gtCap(' + i + ')">' + (manual ? '改上限' : '設上限') + '</span></span></div>' +
         (open ? (rows.length ? rows.map(function(b){ return card(bks[b.id]) }).join('') : '<div class="bk-cap" style="padding:4px 2px">' + (q ? '這個時段沒有符合的客人' : '還沒有人約・名額' + (manual ? '已手動設定' : '自動：老師 ' + teachers(HALF[i]) + ' 位 × 5')) + '</div>') : '') + '</div>';
     });
@@ -185,8 +194,9 @@ window.gtMark = async function(id, m){
   day = j.day;
 };
 
-/* 沒填過就當 1 位 */
-function teachers(half){ var v = day && day.teachers ? day.teachers[half] : null; return v == null ? 1 : +v }
+/* 沒填過：切換後＝0 位、線上不開放；切換前照舊當 1 位。由伺服器回的 strict 決定（跟 gtLeft 同一條） */
+var strict = false;
+function teachers(half){ var v = day && day.teachers ? day.teachers[half] : null; return v == null ? (strict ? 0 : 1) : +v }
 var HALF = ['am', 'pm', 'pm'];
 function capOf(i){ var v = day.cap ? day.cap['s' + i] : null; return v == null ? teachers(HALF[i]) * 5 : +v }
 /* 跟伺服器 gtLeft 同一套算法：線上預約有「佔位」（地毯一組佔 3 位）就照佔位算 */
@@ -197,6 +207,32 @@ window.gtTeachers = async function(half, d){
   var n = Math.max(0, Math.min(10, teachers(half) + d));
   if (n === teachers(half)) return;
   busy = true; try { await call({ op: 'teachers', half: half, n: n }) } finally { busy = false }
+};
+/* 有開課＝上午下午各 1 位老師（再用 ＋／− 調）；沒開課＝都 0 位。手動名額上限一起清掉，不然會蓋過去 */
+window.gtSetDay = async function(n){
+  if (busy || !day) return;
+  if (!n && list().length && !confirm('這天已經有 ' + list().length + ' 組預約，設成沒開課後新客人約不進來，原本的預約不會取消，要另外聯絡。\n確定嗎？')) return;
+  busy = true; var d = date;
+  try {
+    for (var i = 0; i < 3; i++) if (day.cap && day.cap['s' + i] != null && !await call({ op: 'cap', slot: i, cap: null }, d)) return;
+    if (await call({ op: 'teachers', half: 'am', n: n }, d)) await call({ op: 'teachers', half: 'pm', n: n }, d);
+  } finally { busy = false }
+};
+/* 每週固定開課的，不用一天一天按。已經排過的那天不動 */
+window.gtRepeat = async function(){
+  if (busy || !day) return;
+  var am = teachers('am'), pm = teachers('pm'), days = [1, 2, 3, 4].map(function(w){ var d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() + w * 7); return ymd(d) });
+  if (!am && !pm) return alert('請先把老師人數排好，再複製到之後幾週。');
+  if (!confirm(days.map(function(d){ return +d.slice(5, 7) + '/' + +d.slice(8) }).join('、') + '\n上午老師 ' + am + ' 位、下午老師 ' + pm + ' 位\n\n要一起開放嗎？已經排過的日子不會動。')) return;
+  busy = true; var ok = [], skip = [], bad = [], md = function(d){ return +d.slice(5, 7) + '/' + +d.slice(8) };
+  for (var i = 0; i < days.length; i++) try {
+    var g = await staffApi('/staff/guotu', { op: 'get', date: days[i] }); if (!g || !g.ok) throw 0;
+    if (g.day.teachers || g.day.cap) { skip.push(md(days[i])); continue }
+    var a = await staffApi('/staff/guotu', { op: 'teachers', date: days[i], half: 'am', n: am }), b = a && a.ok && await staffApi('/staff/guotu', { op: 'teachers', date: days[i], half: 'pm', n: pm });
+    if (!b || !b.ok) throw 0; ok.push(md(days[i]));
+  } catch (e) { bad.push(md(days[i])) }
+  busy = false;
+  alert((ok.length ? '已開放：' + ok.join('、') : '') + (skip.length ? '\n本來就排過、沒有動：' + skip.join('、') : '') + (bad.length ? '\n⚠️ 沒存成功，請到那天自己按：' + bad.join('、') : ''));
 };
 window.gtReload = load;
 window.gtDate = function(v){ if (v && v !== date) { date = v; load() } };
