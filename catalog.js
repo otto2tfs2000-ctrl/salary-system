@@ -121,9 +121,8 @@ function catDay(raw){
 /* ── 資料庫（只碰 courseCatalog／courseCatalogSnap／courseCatalogLog 三個位置）── */
 async function catFb(method, path, body){
   var o = { method: method };
-  if (body !== undefined) { o.headers = { 'Content-Type': 'application/json' }; o.body = JSON.stringify(body) }
-  var r = await fetch(CAT_URL + path + '.json', o);
-  if (!r.ok) throw new Error('資料庫回應 ' + r.status);
+  if (body !== undefined) o.body = JSON.stringify(body);
+  var r = await staffDb(CAT_URL + path + '.json', o);   /* 2026-12-26 改走伺服器驗登入（auth.js），資料庫那邊就能鎖起來；沒成功會丟錯誤，不會當成存好了 */
   if (method !== 'GET' && /^\/courseCatalog\//.test(path)) window.bkCatDirty = Date.now();   /* 手動登記、核銷下次打開會重抓課程 */
   try { return await r.json() } catch (e) { return null }
 }
