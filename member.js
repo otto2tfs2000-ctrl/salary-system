@@ -107,7 +107,7 @@ async function mbLoad(force){
                lineUserId: m.lineUserId || '',
                gifts: m.gifts || null,   /* 🎁 贈送金（另外記，不在 ledger 裡），算法在 booking.js bkGiftInfo */
                islandOk: !!m.islandOk,
-               expiry: m.expiry || '', expiryAt: m.expiryAt || '', expiryBy: m.expiryBy || '', pause: m.pause || null, extUsed: +m.extUsed || 0,
+               expiry: m.expiry || '', expiryAt: m.expiryAt || '', expiryBy: m.expiryBy || '', pause: m.pause || null, slotLimit: m.slotLimit || null, extUsed: +m.extUsed || 0,
                archived: m.archived || null, store: m.store || '', gtImp: m.gtImp || null };
     });
   } catch(e) { mbList = []; }
@@ -318,6 +318,7 @@ function mbStateChips(m){
   var st = mbStoreOf(m) === 'flagship' ? '' : ' <span class="badge b-gray">' + MB_STORE[mbStoreOf(m)] + '</span>';
   var h = '';
   if (mbPauseOn(m)) h += ' <span style="font-size:var(--fs-xs);background:#E4E9F2;color:#3D5A80;padding:1px 7px;border-radius:99px;white-space:nowrap">⏸ 暫停中・到 ' + m.pause.until.slice(5).replace('-', '/') + '</span>';
+  if (m.slotLimit) h += ' <span style="font-size:var(--fs-xs);background:#3A3A3A;color:#fff;padding:1px 7px;border-radius:99px;white-space:nowrap">🔒 限制時段</span>';
   var e = mbExpEff(m);
   if (e.date && e.date < mbTktToday()) h += ' <span style="font-size:var(--fs-xs);background:#C9453B;color:#fff;padding:1px 7px;border-radius:99px;white-space:nowrap">已過期 ' + e.date + '</span>';
   return st + h;
@@ -340,6 +341,7 @@ function mbExpLine(m){
   }
   var fz = mbFrozenTo(m);
   if (fz) h += '<br><span style="color:#3D5A80;font-weight:700">🧊 ' + (fz < mbTktToday() ? '凍結已滿一年（' + fz + '），紅利結束' : '帳戶凍結中：紅利保留到 ' + fz + '，續約就能繼續用') + '</span>';
+  if (m.slotLimit) h += '<br><b style="color:var(--red)">🔒 限制時段：每月只看得到 ' + (+m.slotLimit.n || 12) + ' 個</b>' + (m.slotLimit.why ? '<span class="muted">（' + mbEsc(m.slotLimit.why) + '）</span>' : '');
   var p = m.pause;
   if (mbPauseOn(m)) h += '<br><span style="color:#3D5A80;font-weight:700">⏸ 暫停中：' + p.from + ' ～ ' + p.until + '</span>' +
     '<span class="muted">（' + (p.extended ? '期限已順延 ' + p.months + ' 個月' : '期限不順延') + (p.reason ? '・' + mbEsc(p.reason) : '') + '）</span>';
@@ -753,6 +755,7 @@ function mbDetail(phone){
        '<button class="btn" style="flex:1;min-width:100px" onclick="mbEditInfo(\'' + phone + '\')">編輯資料</button>' +
        '<button class="btn" style="flex:1;min-width:100px" onclick="mbExtend(\'' + phone + '\')">展延效期</button>' +
        '<button class="btn" style="flex:1;min-width:100px" onclick="mbPause(\'' + phone + '\')">' + (mbPauseOn(m) ? '⏸ 暫停中' : '⏸ 暫停') + '</button>' +
+       '<button class="btn" style="flex:1;min-width:120px" onclick="mbSlot(\'' + phone + '\')">' + '🔒 限制時段' + '</button>' +
        '<button class="btn" style="flex:1;min-width:80px" onclick="mbClose()">關閉</button></div>';
   h += '<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);text-align:right">' +
        '<button class="btn btn-del btn-sm" ' +
@@ -3120,6 +3123,73 @@ async function mbExpWrite(m, date, why){
   await mbPatch(m.phone, { expiry: date || null, expiryAt: date ? now : null, expiryBy: date ? mbWho() : null });
   m.expiry = date || ''; m.expiryAt = date ? now : '';
   await mbNoteEntry(m, 'exp', '會員期限：' + (old || '未設定') + ' → ' + (date || '不設期限') + '（' + why + '）');
+}
+
+/* 限制時段（2026-12-28 大熊）：這位客人每月只看得到幾個時段，其他在他的預約頁都顯示額滿。
+   伺服器 /staff/slotlimit 算、存 members/{phone}/slotLimit。同事在後台登記不受限。不寫進點數明細，那邊客人自己看得到。 */
+var mbSl = null;
+async function mbSlCall(b){
+  var sl = mbSl, j = await staffApi('/staff/slotlimit', Object.assign({ phone: sl.phone }, b));
+  if (!j || !j.ok) throw new Error((j && j.error) || '沒有連上');
+  sl.d = j;
+  var m = mbList.find(function(x){ return x.phone === sl.phone });
+  if (m) m.slotLimit = j.lim;
+}
+async function mbSlot(phone){
+  if (!mbCanEdit()) { alert('沒有限制時段的權限'); return }
+  mbSl = { phone: phone, i: 0, d: null, busy: false };
+  mbModal('<h3 style="margin:0">讀取中…</h3>');
+  try { await mbSlCall({ op: 'get' }) } catch(e){ alert('讀不到：' + e.message); mbDetail(phone); return }
+  mbSlDraw();
+}
+function mbSlDraw(){
+  var d = mbSl.d, mo = d.months[mbSl.i], on = {}, days = {}, W = '日一二三四五六';
+  var m = mbList.find(function(x){ return x.phone === mbSl.phone }) || {};
+  mo.on.forEach(function(k){ on[k] = 1 });
+  mo.all.concat(mo.on.filter(function(k){ return mo.all.indexOf(k) < 0 })).forEach(function(k){ var x = k.slice(2, 12); (days[x] = days[x] || []).push(k) });
+  var h = '<h3 style="margin:0 0 4px">限制時段・' + mbEsc(m.name || mbSl.phone) + '</h3>' +
+    '<div class="muted" style="font-size:var(--fs-sm);line-height:1.7;margin-bottom:10px">' + (d.lim ? '<b style="color:var(--red)">限制中。</b>' : '<b>還沒開始限制，按「儲存」才會生效。</b>') +
+    '客人只看得到有打勾的時段，其他都顯示額滿。同事在後台登記不受限。</div>' +
+    '<div class="row" style="gap:8px;margin-bottom:10px"><div class="fg" style="width:110px"><label>每月幾個</label><input id="mb-sl-n" type="number" min="1" max="60" value="' + (+d.n || 12) + '"></div>' +
+    '<div class="fg" style="flex:1"><label>原因（只有同事看得到）</label><input id="mb-sl-why" maxlength="100" value="' + mbEsc((d.lim && d.lim.why) || '') + '"></div></div><div class="row" style="gap:6px;margin-bottom:8px">' +
+    d.months.map(function(x, i){ return '<button class="store-btn' + (i === mbSl.i ? ' active' : '') + '" onclick="mbSlGo(' + i + ')">' + (+x.ym.slice(5)) + ' 月</button>' }).join('') + '</div>' +
+    '<div class="muted" style="font-size:var(--fs-sm);margin-bottom:6px">這個月開 <b id="mb-sl-c">' + mo.on.length + '</b> 個（' + (mo.custom ? '你們自己挑的，「每月幾個」不會動到這個月' : '系統自動挑的') + '）</div><div style="max-height:40vh;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:4px 10px">' +
+    Object.keys(days).sort().filter(function(x){ return x >= d.today }).map(function(x){
+      return '<div style="padding:6px 0;border-bottom:1px solid var(--border)"><b>' + x.slice(5) + '（' + W[new Date(x).getDay()] + '）</b><div class="row" style="gap:4px 12px;flex-wrap:wrap">' +
+        days[x].map(function(k){ return '<label style="white-space:nowrap;font-size:var(--fs-sm);padding:4px 0"><input type="checkbox" class="mb-sl-k" style="width:auto;margin-right:4px" value="' + mbEsc(k) + '"' + (on[k] ? ' checked' : '') + ' onchange="mbSlTick()">' + (k[0] === 'g' ? '國圖 ' : '旗艦 ') + k.slice(13) + '</label>' }).join('') + '</div></div>';
+    }).join('') + '</div><div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn" style="flex:1" onclick="mbDetail(\'' + mbSl.phone + '\')">返回</button>' +
+    (mo.custom ? '<button class="btn" style="flex:1;min-width:110px" onclick="mbSlSave(\'auto\')">改回自動挑</button>' : '') +
+    (d.lim ? '<button class="btn" style="flex:1;min-width:110px" onclick="mbSlSave(\'clear\')">解除限制</button>' : '') +
+    '<button class="btn btn-gold" style="flex:2;min-width:110px" onclick="mbSlSave()">儲存</button></div>';
+  mbSl.dirty = 0;
+  mbModal(h);
+}
+function mbSlTick(){
+  mbSl.dirty = 1;
+  var gone = mbSl.d.months[mbSl.i].on.filter(function(k){ return k.slice(2, 12) < mbSl.d.today }).length;
+  document.getElementById('mb-sl-c').textContent = gone + document.querySelectorAll('.mb-sl-k:checked').length;
+}
+/* 換月份：有改過就先存，勾選才不會不見 */
+async function mbSlGo(i){
+  if (mbSl.busy) return;
+  var d = mbSl.d, chg = mbSl.dirty || +document.getElementById('mb-sl-n').value !== (+d.n || 12) || document.getElementById('mb-sl-why').value !== ((d.lim && d.lim.why) || '');
+  if (chg) { if (!confirm('這頁有改過還沒儲存。要先存起來再換月份嗎？')) return; if (!await mbSlSave()) return }
+  mbSl.i = i; mbSlDraw();
+}
+async function mbSlSave(how){
+  if (mbSl.busy) return;
+  var mo = mbSl.d.months[mbSl.i], b = { op: 'save', n: +document.getElementById('mb-sl-n').value, why: document.getElementById('mb-sl-why').value };
+  if (how === 'clear') { if (!confirm('要解除限制嗎？他會看到全部的時段。')) return; b = { op: 'clear' } }
+  else if (how === 'auto') { b.ym = mo.ym; b.pick = null }
+  else if (mbSl.dirty) {   /* 有動過勾選才算手動挑；這個月已經過去的日子沒列出來，原樣留著 */
+    b.ym = mo.ym;
+    b.pick = mo.on.filter(function(k){ return k.slice(2, 12) < mbSl.d.today }).concat([].map.call(document.querySelectorAll('.mb-sl-k:checked'), function(x){ return x.value }));
+  }
+  mbSl.busy = true;
+  var cur = mbSl;
+  try { await mbSlCall(b); if (mbSl !== cur || !document.getElementById('mb-sl-n')) return; mbSlDraw(); if (typeof mbDrawHits === 'function') mbDrawHits(); return true }
+  catch(e){ alert('沒有存成功：' + e.message) }
+  finally { cur.busy = false }
 }
 
 var mbPausePhone = '';
