@@ -10,10 +10,7 @@ var CNY_DEFAULT = {
   god:{ on:true, from:17, to:6, perNight:2, prizes:[
     { id:'b1', ic:'💰', nm:'紅利 1 點', type:'bonus', v:1, w:9 },
     { id:'b2', ic:'💰', nm:'紅利 2 點', type:'bonus', v:2, w:3.5 },
-    { id:'b3', ic:'💰', nm:'紅利 3 點', type:'bonus', v:3, w:1.5 },
-    { id:'d100', ic:'🎟️', nm:'課程折 $100（上過體驗課才能用，不和優惠價併用）', type:'ticket', w:2, per:1, qty:10 },
-    { id:'d50', ic:'🎟️', nm:'課程折 $50（上過體驗課才能用，不和優惠價併用）', type:'ticket', w:4, per:1, qty:30 },
-    { id:'up', ic:'🖼️', nm:'畫布升級券（限選圖繪畫）', type:'ticket', w:1, per:1, qty:20 } ] },
+    { id:'b3', ic:'💰', nm:'紅利 3 點', type:'bonus', v:3, w:1.5 } ] },
   lamps:[150,400,700,1050,1500], lampPts:[0,0,0,0,3], lampDay:10,
   sky:{ days:3, rolls:3, balls:3, per:1 }, bag:{ on:false, from:'2027-02-05', to:'2027-02-10', base:8, prizes:[{ id:'bag1', v:18, w:10, qty:10 },{ id:'bag2', v:88, w:3, qty:3 }] }, gameDay:1, bossDay:1, gacha:{ day:1, book:1 }, riddle:{ from:'2027-02-14', q:'', a:'', pts:0 },
   name:'過年小鎮', jumpPts:1, theme:{ jump:{ from:'2026-12-28', to:'2027-02-04' }, brick:{ from:'2027-02-05', to:'2027-02-20' } },
@@ -83,7 +80,7 @@ function cnySumHtml(){
     '<div class="cny-tip" style="margin-bottom:12px">這一頁<b>只是試算，不用填</b>，讓你先知道最多會送掉多少。真正要改獎品和數量，在後面幾頁；那邊一改，這裡就跟著重算。</div>' +
     '<div class="cny-line">假設有 <input type="number" min="1" max="5000" value="' + N + '" aria-label="幾位會員天天來玩" style="width:84px" onchange="cnyPeople=Math.max(1,Math.min(5000,Math.round(+this.value)||1));renderCny()"> 位會員，' + days + ' 天每天都來（這個數字只用來試算）</div>' +
     '<div class="cny-out"><div class="cny-big">' + (c.free.on ? c.free.winners : 0) + '<small> 位</small></div><div><b>🎨 免費課</b><div class="cny-note">元宵抽的，扭蛋和財神爺都抽不到。' + cnyTo('free') + '</div></div></div>' +
-    '<div class="cny-out"><div class="cny-big">2<small> 堂</small></div><div><b>🎨 開好運的水晶星辰課</b><div class="cny-note">「貔貅開好運」四色全中（1/1001）送的，全部最多 2 堂。另外會員中三色可以抽藝術提袋，最多 5 個。兩種都是會員專屬，全部玩家沒滿預定人數就不開放（人數在「元宵抽課」改，兩邊共用）。中過大獎、或以前玩遊戲中過整堂課的人，不會再中。要改跟 Claude 說。</div></div></div>' + rows +
+    '<div class="cny-out"><div class="cny-big">2<small> 堂</small></div><div><b>🎨 開好運的水晶星辰課</b><div class="cny-note">「貔貅開好運」四色全中（1/1001）送的，全部最多 2 堂。另外會員中三色可以抽藝術提袋，最多 5 個。中三色、中兩色還會送：會員拿 8 號或 10 號畫布（各 3 塊）、升級券（共 20 張），沒方案的拿折 $100（15 張）、折 $50（30 張）、升級券。大獎都是會員專屬，全部玩家沒滿預定人數就不開放（人數在「元宵抽課」改，兩邊共用）。中過大獎、或以前玩遊戲中過整堂課的人，不會再中。要改跟 Claude 說。</div></div></div>' + rows +
     '<div class="cny-out"><div class="cny-big">' + (cap * N).toLocaleString() + '<small> 點</small></div><div><b>💰 紅利</b><div class="cny-note">你設定每位最多 ' + cap + ' 點（所有遊戲加起來），' + N + ' 位就是這麼多。' + cnyTo('set') + '</div></div></div>' +
     c.garden.prizes.filter(function(p){ return p.type === 'ticket' }).map(function(p){
       return '<div class="cny-out"><div class="cny-big">' + (p.qty === '' || p.qty == null ? '不限' : p.qty + '<small> 個</small>') + '</div><div><b>' + p.ic + ' ' + cnyEsc(p.nm) + '</b><div class="cny-note">花信深處用 ' + p.need + ' 朵花換。' + cnyTo('garden') + '</div></div></div>' }).join('') +
@@ -109,7 +106,7 @@ function cnyGodHtml(){
   return h + cnyCard('紅包裡有什麼', p +
     '<div class="cny-pz" data-live><b>🏮 小島裝飾</b>　' + (tot <= 100 ? '剩下的 <b>' + cnyF(100 - tot) + '%</b> 都是它，不用填' : '<b style="color:var(--red)">上面加起來 ' + cnyF(tot) + '%，超過 100% 了，請調低</b>') + '</div>' +
     '<div class="row" style="margin-top:14px"><button class="btn btn-outline btn-sm" onclick="cnyAdd(\'bonus\')">＋ 加紅利</button><button class="btn btn-outline btn-sm" onclick="cnyAdd(\'ticket\')">＋ 加票券</button></div>' +
-    '<div class="cny-note" style="margin-top:12px">折 $100、折 $50 只有還不是會員的人抽得到，拿到起三個月內用；8 號、10 號畫布只有會員抽得到；其他大家都有。「每人最多」和「全部」空白就是不限。送完或拿滿了，會自動改送小島裝飾，不會多送。<span data-live>整個活動每人最多可以抽 ' + n + ' 次。</span></div>');
+    '<div class="cny-note" style="margin-top:12px">畫布、升級券、折 $100、折 $50 都搬到「開好運」送了，這裡不用填。「每人最多」和「全部」空白就是不限。送完或拿滿了，會自動改送小島裝飾，不會多送。<span data-live>整個活動每人最多可以抽 ' + n + ' 次。</span></div>');
 }
 function cnyAdd(t){ cnyDraft.god.prizes.push(t === 'bonus' ? { id:'x' + Date.now(), ic:'💰', nm:'紅利 1 點', type:t, v:1, w:1 } : { id:'x' + Date.now(), ic:'🎟️', nm:'新票券', type:t, w:1, per:1, qty:10 }); cnyTouch(); renderCny() }
 function cnyDel(i, g){ var l = cnyDraft[g || 'god'].prizes; if (confirm('要刪掉「' + l[i].nm + '」嗎？')) { l.splice(i, 1); cnyTouch(); renderCny() } }
