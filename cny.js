@@ -83,7 +83,7 @@ function cnySumHtml(){
     '<div class="cny-tip" style="margin-bottom:12px">這一頁<b>只是試算，不用填</b>，讓你先知道最多會送掉多少。真正要改獎品和數量，在後面幾頁；那邊一改，這裡就跟著重算。</div>' +
     '<div class="cny-line">假設有 <input type="number" min="1" max="5000" value="' + N + '" aria-label="幾位會員天天來玩" style="width:84px" onchange="cnyPeople=Math.max(1,Math.min(5000,Math.round(+this.value)||1));renderCny()"> 位會員，' + days + ' 天每天都來（這個數字只用來試算）</div>' +
     '<div class="cny-out"><div class="cny-big">' + (c.free.on ? c.free.winners : 0) + '<small> 位</small></div><div><b>🎨 免費課</b><div class="cny-note">元宵抽的，扭蛋和財神爺都抽不到。' + cnyTo('free') + '</div></div></div>' +
-    '<div class="cny-out"><div class="cny-big">2<small> 堂</small></div><div><b>🎨 開好運的水晶星辰課</b><div class="cny-note">「貔貅開好運」四色全中（1/1001）送的，全部最多 2 堂。另外會員中三色可以抽藝術提袋，最多 5 個。兩種大獎每人合計只能中一次，中過的人元宵免費課也不再抽。要改跟 Claude 說。</div></div></div>' + rows +
+    '<div class="cny-out"><div class="cny-big">2<small> 堂</small></div><div><b>🎨 開好運的水晶星辰課</b><div class="cny-note">「貔貅開好運」四色全中（1/1001）送的，全部最多 2 堂。另外會員中三色可以抽藝術提袋，最多 5 個。兩種都是會員專屬，全部玩家沒滿預定人數就不開放（人數在「元宵抽課」改，兩邊共用）。中過大獎、或以前玩遊戲中過整堂課的人，不會再中。要改跟 Claude 說。</div></div></div>' + rows +
     '<div class="cny-out"><div class="cny-big">' + (cap * N).toLocaleString() + '<small> 點</small></div><div><b>💰 紅利</b><div class="cny-note">你設定每位最多 ' + cap + ' 點（所有遊戲加起來），' + N + ' 位就是這麼多。' + cnyTo('set') + '</div></div></div>' +
     c.garden.prizes.filter(function(p){ return p.type === 'ticket' }).map(function(p){
       return '<div class="cny-out"><div class="cny-big">' + (p.qty === '' || p.qty == null ? '不限' : p.qty + '<small> 個</small>') + '</div><div><b>' + p.ic + ' ' + cnyEsc(p.nm) + '</b><div class="cny-note">花信深處用 ' + p.need + ' 朵花換。' + cnyTo('garden') + '</div></div></div>' }).join('') +
@@ -155,7 +155,7 @@ function cnyTownHtml(){
 function cnyFreeHtml(){
   var f = cnyDraft.free;
   return cnyCard('元宵抽一堂免費課', cnyRow('開放', cnyChk('free.on', '要辦這個抽獎')) + cnyRow('抽幾位', cnyNum('free.winners', '抽幾位', 'max="10"') + ' 位') +
-      cnyRow('滿幾位才抽', '全部玩家滿 ' + cnyNum('free.min', '滿幾位才抽') + ' 位', '沒滿就不抽。客人在「我的資產」看得到這個條件。') +
+      cnyRow('滿幾位才抽', '全部玩家滿 ' + cnyNum('free.min', '滿幾位才抽') + ' 位', '沒滿就不抽，「開好運」的大獎也不開放。條件會寫在客人看得到的規則裡。') +
       cnyRow('抽獎日', cnyIn('free.date', f.date, 'date', '170px', '抽獎日')) +
       cnyRow('抽獎券', '付費上課 1 次給 ' + cnyNum('free.perClass', '上課一次幾張') + ' 張，買方案給 ' + cnyNum('free.perPlan', '買方案幾張') + ' 張', '沒有消費就沒有抽獎券，系統自動算，不用手動發。')) +
     cnyCard('中獎的人可以上什麼課', cnyRow('指定課程', cnyIn('free.courses', f.courses, 'text', '100%', '指定課程', 'placeholder="還沒決定，例如：選圖繪畫" maxlength="80"')) +
