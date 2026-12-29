@@ -140,12 +140,17 @@ async function rcLoadCourses(){
       rows.sort(function(a, b){
         return (ord[a.cat || ''] - ord[b.cat || '']) || ((+a.ord || 0) - (+b.ord || 0));
       });
+      /* 主打檔期內、有上架的課放「每月主打」，跟課程管理、預約頁同一條規則（2026-12-29 大熊：主打只看到黃金樹） */
+      var feat = {}, onSale = {};
+      rows.forEach(function(r){ if (r.on !== false) onSale[r.name] = 1 });
+      rows.forEach(function(r){ if (onSale[r.name] && typeof catFeatOn === 'function' && catFeatOn(r)) feat[r.name] = 1 });
       rcCourses = rows.map(function(r){
         var sp = String(r.spec || '').trim(), b = base[r.name], price;
         if (TIER.test(sp) && b) price = /體驗價/.test(sp) ? (b.pFirst || r.price) : /會員價/.test(sp) ? (b.pMember || r.price) : (r.price || b.pOrig);
         else price = r.pMember || r.pOrig || r.price;
-        return { cat: String(r.cat || ''), name: String(r.name).trim(), spec: sp, price: Math.round(+price || 0), off: r.on === false };
+        return { cat: feat[r.name] ? '每月主打' : String(r.cat || ''), name: String(r.name).trim(), spec: sp, price: Math.round(+price || 0), off: r.on === false };
       });
+      rcCourses = rcCourses.filter(function(c){ return c.cat === '每月主打' }).concat(rcCourses.filter(function(c){ return c.cat !== '每月主打' }));
       rcLoadAddons(d.addons);
       return;
     }
