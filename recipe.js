@@ -197,21 +197,20 @@ async function renderRecipe(){
   else if (noCost) h += '<div class="muted" style="margin-top:10px;font-size:13.5px">有 ' + noCost + ' 項材料還沒填單位成本，算出來的成本會偏低。</div>';
   h += '</div>';
 
-  h += '<div class="row" style="max-width:760px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="rc-search" placeholder="搜尋課程名稱" value="' +
+  h += '<div class="row" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="rc-search" placeholder="搜尋課程名稱" value="' +
        String(rcFilter).replace(/"/g, '&quot;') + '" style="flex:1 1 200px;font-size:16px;padding:9px 12px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box">' +
        (rcFilter ? '<button type="button" class="btn btn-outline" onclick="rcShowAll()">顯示全部課程</button>' : '') + '</div>';
 
-  /* 2026-12-29 大熊：螢幕寬的時候課名在最左、數字在最右，對不起來。
-     → 整張表收窄；同一門課收成一組，課名一行、下面每個尺寸一列 */
-  h += '<style>.rcl{max-width:760px;width:100%;table-layout:fixed;border-collapse:collapse;background:var(--bg2)}' +
-    '.rcl th,.rcl td{padding:9px 10px;font-size:15px;text-align:right;white-space:nowrap}.rcl th{font-size:13.5px;position:sticky;top:0;z-index:1}' +
-    '.rcl th:first-child,.rcl td:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;padding-left:22px}' +
-    '.rcl .g td{background:var(--bg3);font-weight:700;font-size:16px;padding:10px 12px;border-top:2px solid var(--border2)}' +
-    '.rcl .c td{background:none;font-weight:600;font-size:15px;color:var(--gold2);padding:18px 12px 6px;border:0}' +
-    '.rcl .r:hover td{background:var(--bg)}.rcl .btn-sm{width:100%;padding:6px 4px}' +
-    '.rcl .w1{width:76px}.rcl .w2{width:74px}.rcl .w3{width:100px}' +
-    '@media(max-width:560px){.rcl th,.rcl td{padding:8px 5px;font-size:14.5px}.rcl th:first-child,.rcl td:first-child{padding-left:10px}.rcl .w1{width:52px}.rcl .w3{width:76px}.rcl .hm{width:0;padding:0;font-size:0}}</style>';
-  h += '<table class="rcl"><thead><tr><th>尺寸／規格</th><th class="w1">售價</th><th class="w1">材料</th><th class="w1">剩下</th><th class="w2 hm">毛利率</th><th class="w3"></th></tr></thead><tbody>';
+  /* 2026-12-29 大熊：先是課名和數字隔太遠，收窄後又空一大片 → 一門課一張卡片，螢幕寬就自動排成兩三欄 */
+  h += '<style>.rcc{font-size:17px;font-weight:700;color:var(--gold2);margin:20px 0 8px}.rcg{columns:480px;column-gap:14px}' +
+    '.rck{break-inside:avoid;margin:0 0 14px;background:var(--bg2);border:1px solid var(--border);border-radius:12px;overflow:hidden}' +
+    '.rcl{width:100%;table-layout:fixed;border-collapse:collapse;margin:0}' +
+    '.rcl th,.rcl td{padding:7px 6px;font-size:15px;text-align:right;white-space:nowrap;border:0;background:none}.rcl td{border-top:1px solid var(--border)}' +
+    '.rcl th{font-size:13px;font-weight:500;color:var(--text2);background:var(--bg3);vertical-align:bottom}' +
+    '.rcl th:first-child,.rcl td:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;padding-left:14px}.rcl th:first-child{font-size:16px;font-weight:700;color:var(--text)}' +
+    '.rcl tr>:last-child{padding-right:10px}.rcl .r:hover td{background:var(--bg)}.rcl .no td{color:var(--text2)}.rcl .btn-sm{width:100%;padding:5px 2px}' +
+    '.rcl .w1{width:56px}.rcl .w2{width:56px}.rcl .w3{width:92px}' +
+    '@media(max-width:560px){.rcl .hm{width:0;padding:0;font-size:0}.rcl .w1{width:50px}.rcl .w3{width:86px}}</style>';
   var groups = [], byName = {}, lastCat = null;
   list.forEach(function(c){
     var gk = (c.cat || '') + '|' + c.name;
@@ -219,13 +218,13 @@ async function renderRecipe(){
     byName[gk].rows.push(c);
   });
   groups.forEach(function(g){
-    if (g.cat !== lastCat) { h += '<tr class="c"><td colspan="6">' + rcEsc(g.cat || '未分類') + '</td></tr>'; lastCat = g.cat }
-    h += '<tr class="g"><td colspan="6">' + rcEsc(g.name) + '</td></tr>';
+    if (g.cat !== lastCat) { h += (lastCat === null ? '' : '</div>') + '<div class="rcc">' + rcEsc(g.cat || '未分類') + '</div><div class="rcg">'; lastCat = g.cat }
+    h += '<div class="rck"><table class="rcl"><thead><tr><th>' + rcEsc(g.name) + '</th><th class="w1">售價</th><th class="w1">材料</th><th class="w1">剩下</th><th class="w2 hm">毛利率</th><th class="w3"></th></tr></thead><tbody>';
     g.rows.forEach(function(c){
       var k = rcKey(c), r = rcData()[k], cost = rcCost(k), its = r && r.items || [], n = its.length;
       var gone = its.some(function(x){ return !rcMat(x.id) }), ok = n && c.price && !gone;
       var gross = c.price - cost, rate = c.price ? Math.round(gross / c.price * 100) : 0;
-      h += '<tr class="r"><td>' + rcEsc(c.spec || '單一規格') + (c.off ? ' <span class="muted" style="font-size:12px;border:1px solid var(--border2);border-radius:8px;padding:0 6px;white-space:nowrap">下架中</span>' : '') +
+      h += '<tr class="r' + (n ? '' : ' no') + '"><td>' + rcEsc(c.spec || '單一規格') + (c.off ? ' <span class="muted" style="font-size:12px;border:1px solid var(--border2);border-radius:8px;padding:0 6px;white-space:nowrap">下架中</span>' : '') +
         (gone ? '<div style="color:var(--red);font-size:13px">有材料被刪掉了，請重選</div>' : '') + '</td>' +
         '<td>' + (c.price ? c.price.toLocaleString() : '—') + '</td>' +
         '<td style="font-weight:700">' + (n && !gone ? Math.round(cost).toLocaleString() : '—') + '</td>' +
@@ -233,8 +232,9 @@ async function renderRecipe(){
         '<td class="hm" style="color:' + (ok ? (rate < 50 ? 'var(--red)' : 'var(--gold2)') : 'var(--text2)') + '">' + (ok ? rate + '%' : '—') + '</td>' +
         '<td><button class="btn-sm" onclick="rcEdit(\'' + encodeURIComponent(k).replace(/'/g, '%27') + '\')">' + (n ? n + ' 項材料' : '＋ 建立') + '</button></td></tr>';
     });
+    h += '</tbody></table></div>';
   });
-  h += '</tbody></table>';
+  if (groups.length) h += '</div>';
   if (!list.length) h += '<div class="empty">找不到符合的課程</div>';
   el.innerHTML = h;
 
