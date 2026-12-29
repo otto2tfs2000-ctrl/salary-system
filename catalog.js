@@ -1129,7 +1129,7 @@ function catCheckHtml(){
   /* ② 跟課程用料比對（只讀） */
   var keys = {}; catRows.forEach(function(r){ keys[catKey(r)] = 1 });
   var rec = (typeof S !== 'undefined' && S.recipes) ? S.recipes : {};
-  var orphan = Object.keys(rec).filter(function(k){ return rec[k] && rec[k].items && rec[k].items.length && !keys[k] });
+  var orphan = Object.keys(rec).filter(function(k){ return k.indexOf('加購|') !== 0 && rec[k] && rec[k].items && rec[k].items.length && !keys[k] });
   var noRec = catRows.filter(function(r){ return r.on !== false && !catRecipeCount(r) });
   var haveRec = catRows.filter(function(r){ return catRecipeCount(r) }).length;
   h += '<div class="card" style="margin:8px 0;background:' + (orphan.length ? '#fbf6e8' : 'var(--green-soft)') + '"><div style="font-size:var(--fs-md);font-weight:600">② 跟課程用料比對（只讀，不會改用料）</div>' +
@@ -2016,8 +2016,11 @@ async function catAddonSave(){
   var by = {}, gs = []; on.forEach(function(x){ var p = x.own || price; if (!by[p]) gs.push(by[p] = { p: p, l: [] }); by[p].l.push(x.v) });
   if (!bx.length) gs = [{ p: price, sc: { spec: E.spec || '', specs: E.specs || null } }];
   var now = new Date().toISOString(), sort = E._new ? ((catAddonsAll(r).reduce(function(m, a){ return Math.max(m, +a.sort || 0) }, 0)) + 1) : (E.sort || 99);
+  /* 編號跟著尺寸走，不是跟著順序：加購的材料清單用編號找，照順序發會讓 A 尺寸拿到 B 尺寸的清單 */
+  var used = {}, one = fam.length === 1 && gs.length === 1;
+  gs.forEach(function(x){ var f = one ? fam[0] : fam.find(function(f){ return !used[f.id] && (x.l || []).some(function(v){ return catAdOne(fam, v) === f }) }); if (f) { x.id = f.id; used[f.id] = 1 } });
   var items = gs.map(function(x, i){ var sc = x.sc || catAdScope(x.l, r.name);
-    return { id: fam[i] ? fam[i].id : i ? E.id + 'p' + i + Math.floor(Math.random() * 1296).toString(36) : E.id, course: r.name, kind: CAT_AD_KIND[g('ad-kind')] ? g('ad-kind') : 'extra', spec: sc.spec, specs: sc.specs, name: name, desc: catStr(g('ad-desc')), price: x.p, unit: g('ad-unit') === 'hour' ? 'hour' : 'fixed', maxQty: mq,
+    return { id: x.id || (!i && (!fam.length || x.sc) ? E.id : E.id + 'p' + i + Math.floor(Math.random() * 46656).toString(36)), course: r.name, kind: CAT_AD_KIND[g('ad-kind')] ? g('ad-kind') : 'extra', spec: sc.spec, specs: sc.specs, name: name, desc: catStr(g('ad-desc')), price: x.p, unit: g('ad-unit') === 'hour' ? 'hour' : 'fixed', maxQty: mq,
       sort: sort, on: true, src: E.src || 'new', updatedAt: now, updatedBy: catBy() } });
   var mine = function(a){ return a.id === E.id || fam.some(function(f){ return f.id === a.id }) };
   if ((catAddons || []).some(function(a){ return !mine(a) && a.on !== false && a.course === r.name && catStr(a.name) === name && items.some(function(it){ return !catAdSpecs(a) || !catAdSpecs(it) || catAdSpecs(a).some(function(x){ return catAdHas(it, x) }) }) })) { alert('同一個尺寸已經有同名的加購項目了：' + name); return }

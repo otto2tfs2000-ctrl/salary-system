@@ -7,16 +7,30 @@
 
 var RC_STORE = 'flagship';
 var rcCourses = null, rcFilter = '', rcOpen = null;
+/* 加購也有自己的材料清單（2026-12-29 大熊：要算加購收的錢合不合理）。
+   存在同一個 S.recipes，key＝「加購|加購編號」；只拿來算成本，核銷不會照這份扣庫存 */
+var rcAddons = [], rcTab = 'course';
+function rcAll(){ return (rcCourses || []).concat(rcAddons) }
+function rcSetTab(t){ rcTab = t; renderRecipe() }
+function rcLoadAddons(ads){
+  var pos = {};
+  rcCourses.forEach(function(c, i){ if (!pos[c.name]) pos[c.name] = { i: i, cat: c.cat } });
+  rcAddons = Object.keys(ads || {}).map(function(k){ var a = ads[k]; if (a && !a.id) a.id = k; return a }).filter(function(a){ return a && a.name && a.course }).map(function(a){
+    var p = pos[a.course] || { i: 1e6, cat: '其他' }, sz = Array.isArray(a.specs) && a.specs.length ? a.specs : a.spec ? [a.spec] : [];
+    return { add: true, key: '加購|' + a.id, cat: p.cat, name: String(a.course), spec: String(a.name), sizes: (sz.join('、') || '全部尺寸') + (a.unit === 'hour' ? '・每小時' : +a.maxQty > 1 ? '・每個' : ''), price: Math.round(+a.price || 0), off: a.on === false, i: p.i, s: +a.sort || 0 };
+  }).sort(function(a, b){ return a.i - b.i || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || a.s - b.s || a.price - b.price });
+}
 /* 從課程管理跳過來的（2026-12-23）：記住是哪門課，按「← 上一頁」才回得去；從左邊選單點進來，不留著上次跳過來時帶的搜尋字 */
 var rcBack = null, rcBackNext = null;
 function rcEnter(){
   if (typeof tabGoingBack !== 'undefined' && tabGoingBack) return;   /* 按上一頁回到這裡：維持離開時的樣子 */
   if (!rcBackNext && rcBack && rcFilter === rcBack.name) rcFilter = '';
   rcBack = rcBackNext; rcBackNext = null;
+  if (rcBack) rcTab = 'course';
 }
 function rcShowAll(){ rcFilter = ''; renderRecipe() }
 
-function rcKey(c){ return c.name + (c.spec ? '|' + c.spec : ''); }
+function rcKey(c){ if (c.key) return c.key; return c.name + (c.spec ? '|' + c.spec : ''); }
 function rcData(){
   if (!S.recipes) S.recipes = {};
   return S.recipes;
@@ -108,6 +122,7 @@ function rcCost(key){
 
 async function rcLoadCourses(){
   if (rcCourses) return;
+  rcAddons = [];
   /* 2026-11-07：直接讀課程管理的資料庫（不經伺服器 60 秒快取、也不用整頁重新整理），
      下架中的課也列出來（新課通常先建好用料再上架）。總開關沒開才退回下面的舊讀法。 */
   try {
@@ -130,6 +145,7 @@ async function rcLoadCourses(){
         else price = r.pMember || r.pOrig || r.price;
         return { cat: String(r.cat || ''), name: String(r.name).trim(), spec: sp, price: Math.round(+price || 0), off: r.on === false };
       });
+      rcLoadAddons(d.addons);
       return;
     }
   } catch (e) {}
@@ -178,18 +194,19 @@ async function renderRecipe(){
     return;
   }
 
-  var list = rcCourses.filter(function(c){
+  if (!rcAddons.length) rcTab = 'course';
+  var isAdd = rcTab === 'add', all = isAdd ? rcAddons : rcCourses, list = all.filter(function(c){
     if (!rcFilter) return true;
-    return (c.name + c.spec + c.cat).indexOf(rcFilter) >= 0;
+    return (c.name + c.spec + c.cat + (c.sizes || '')).indexOf(rcFilter) >= 0;
   });
-  var done = rcCourses.filter(function(c){
+  var done = all.filter(function(c){
     var r = rcData()[rcKey(c)]; return r && r.items && r.items.length;
   }).length;
 
   var h = '';
   h += '<div class="card" style="margin-bottom:14px">';
   h += '<div class="row" style="gap:16px;flex-wrap:wrap">';
-  h += '<div><div class="muted" style="font-size:13.5px">已建材料清單</div><div style="font-size:20px;color:var(--gold2)">' + done + ' / ' + rcCourses.length + '</div></div>';
+  h += '<div><div class="muted" style="font-size:13.5px">已建材料清單</div><div style="font-size:20px;color:var(--gold2)">' + done + ' / ' + all.length + '</div></div>';
   h += '<div><div class="muted" style="font-size:13.5px">可用材料</div><div style="font-size:20px;color:var(--gold2)">' + mats.length + '</div></div>';
   if (noCost) h += '<div><div class="muted" style="font-size:13.5px">尚未填成本</div><div style="font-size:20px;color:var(--red)">' + noCost + '</div></div>';
   h += '</div>';
@@ -197,9 +214,13 @@ async function renderRecipe(){
   else if (noCost) h += '<div class="muted" style="margin-top:10px;font-size:13.5px">有 ' + noCost + ' 項材料還沒填單位成本，算出來的成本會偏低。</div>';
   h += '</div>';
 
-  h += '<div class="row" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="rc-search" placeholder="搜尋課程名稱" value="' +
+  if (rcAddons.length) h += '<div style="display:flex;gap:8px;margin-bottom:10px">' + [['course', '課程', rcCourses.length], ['add', '加購', rcAddons.length]].map(function(t){
+    var on = rcTab === t[0];
+    return '<button type="button" class="btn ' + (on ? 'btn-gold' : 'btn-outline') + '" aria-pressed="' + on + '" style="flex:0 1 160px" onclick="rcSetTab(\'' + t[0] + '\')">' + t[1] + '　' + t[2] + '</button>' }).join('') + '</div>';
+  if (isAdd) h += '<div class="muted" style="font-size:14px;margin-bottom:10px;line-height:1.6">加購多用到的材料才放進來。「剩下」＝加購收的錢扣掉材料；毛利率不到 50% 會變紅色。只算成本，核銷不會照這裡扣庫存。</div>';
+  h += '<div class="row" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="rc-search" placeholder="' + (isAdd ? '搜尋課程或加購名稱' : '搜尋課程名稱') + '" value="' +
        String(rcFilter).replace(/"/g, '&quot;') + '" style="flex:1 1 200px;font-size:16px;padding:9px 12px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box">' +
-       (rcFilter ? '<button type="button" class="btn btn-outline" onclick="rcShowAll()">顯示全部課程</button>' : '') + '</div>';
+       (rcFilter ? '<button type="button" class="btn btn-outline" onclick="rcShowAll()">顯示全部</button>' : '') + '</div>';
 
   /* 2026-12-29 大熊：先是課名和數字隔太遠，收窄後又空一大片 → 一門課一張卡片，寬螢幕排兩欄（三欄太窄，長課名會斷成兩行） */
   h += '<style>.rcc{font-size:17px;font-weight:700;color:var(--gold2);margin:20px 0 8px}.rcg{columns:2 480px;column-gap:16px}' +
@@ -218,13 +239,15 @@ async function renderRecipe(){
     byName[gk].rows.push(c);
   });
   groups.forEach(function(g){
-    if (g.cat !== lastCat) { h += (lastCat === null ? '' : '</div>') + '<div class="rcc">' + rcEsc(g.cat || '未分類') + '</div><div class="rcg">'; lastCat = g.cat }
-    h += '<div class="rck"><table class="rcl"><thead><tr><th>' + rcEsc(g.name) + '</th><th class="w1">售價</th><th class="w1">材料</th><th class="w1">剩下</th><th class="w2 hm">毛利率</th><th class="w3"></th></tr></thead><tbody>';
+    if (isAdd) { if (lastCat === null) h += '<div class="rcg" style="margin-top:14px">'; lastCat = '' }   /* 加購一類只有一兩門，不分類才排得滿 */
+    else if (g.cat !== lastCat) { h += (lastCat === null ? '' : '</div>') + '<div class="rcc">' + rcEsc(g.cat || '未分類') + '</div><div class="rcg">'; lastCat = g.cat }
+    h += '<div class="rck"><table class="rcl"><thead><tr><th>' + rcEsc(g.name) + '</th><th class="w1">' + (isAdd ? '加購價' : '售價') + '</th><th class="w1">材料</th><th class="w1">剩下</th><th class="w2 hm">毛利率</th><th class="w3"></th></tr></thead><tbody>';
     g.rows.forEach(function(c){
       var k = rcKey(c), r = rcData()[k], cost = rcCost(k), its = r && r.items || [], n = its.length;
       var gone = its.some(function(x){ return !rcMat(x.id) }), ok = n && c.price && !gone;
       var gross = c.price - cost, rate = c.price ? Math.round(gross / c.price * 100) : 0;
       h += '<tr class="r' + (n ? '' : ' no') + '"><td>' + rcEsc(c.spec || '單一規格') + (c.off ? ' <span class="muted" style="font-size:12px;border:1px solid var(--border2);border-radius:8px;padding:0 6px;white-space:nowrap">下架中</span>' : '') +
+        (c.add ? '<div class="muted" style="font-size:13px;line-height:1.4">' + rcEsc(c.sizes) + '</div>' : '') +
         (gone ? '<div style="color:var(--red);font-size:13px">有材料被刪掉了，請重選</div>' : '') + '</td>' +
         '<td>' + (c.price ? c.price.toLocaleString() : '—') + '</td>' +
         '<td style="font-weight:700">' + (n && !gone ? Math.round(cost).toLocaleString() : '—') + '</td>' +
@@ -235,7 +258,7 @@ async function renderRecipe(){
     h += '</tbody></table></div>';
   });
   if (groups.length) h += '</div>';
-  if (!list.length) h += '<div class="empty">找不到符合的課程</div>';
+  if (!list.length) h += '<div class="empty">找不到符合的' + (isAdd ? '加購' : '課程') + '</div>';
   el.innerHTML = h;
 
   var sb = document.getElementById('rc-search');
@@ -253,7 +276,7 @@ async function renderRecipe(){
 
 function rcEdit(encKey){
   var key = decodeURIComponent(encKey);
-  var c = rcCourses.find(function(x){ return rcKey(x) === key });
+  var c = rcAll().find(function(x){ return rcKey(x) === key });
   if (!c) return;
   rcOpen = key; rcAdvOpen = false;
   var r = rcData()[key] || { items: [], note: '' };
@@ -318,7 +341,7 @@ function rcRefresh(){
     el.querySelector('.rcq-s').textContent = q ? '$' + rcMoney((m ? +m.cost || 0 : 0) * q) : '—';
     el.querySelector('.rcq-x').style.visibility = x ? '' : 'hidden';
   });
-  var c = rcCourses.find(function(y){ return rcKey(y) === rcOpen }), t = document.getElementById('rc-total'), a = document.getElementById('rc-advl');
+  var c = rcAll().find(function(y){ return rcKey(y) === rcOpen }), t = document.getElementById('rc-total'), a = document.getElementById('rc-advl');
   if (c && t) t.innerHTML = rcTotalHtml(c);
   if (a) a.innerHTML = rcAdvHtml(its);
 }
@@ -330,7 +353,7 @@ function rcPut(id, v, del){
   if (!q && !(keep && cur)) { if (cur) rcSetItems(rcOpen, its.filter(function(x){ return x !== cur })) }
   else if (cur) { cur.qty = q; save() }
   else rcSetItems(rcOpen, its.concat([{ id: String(id), qty: q, scale: rcIsScale(m) }]));
-  if (del) { var c = rcCourses.find(function(x){ return rcKey(x) === rcOpen }); if (c) rcDrawModal(c, rcData()[rcOpen]) } else rcRefresh();
+  if (del) { var c = rcAll().find(function(x){ return rcKey(x) === rcOpen }); if (c) rcDrawModal(c, rcData()[rcOpen]) } else rcRefresh();
 }
 function rcStep(id, d){
   var r = rcData()[rcOpen], cur = r && (r.items || []).find(function(x){ return String(x.id) === String(id) });
@@ -346,8 +369,8 @@ function rcSetCost(id, v){
 function rcTotalHtml(c){
   var k = rcKey(c), cost = rcCost(k), pp = rcParts(k), gross = c.price - cost, rate = c.price ? Math.round(gross / c.price * 100) : 0, h = '';
   if (pp.waste) h += '<div class="rct"><span>材料小計</span><span>$' + rcMoney(pp.raw) + '</span></div><div class="rct"><span>損耗 ' + pp.waste + '%</span><span>＋$' + rcMoney(cost - pp.raw) + '</span></div>';
-  h += '<div class="rct" style="font-size:20px;font-weight:700"><span>一份材料成本</span><span>$' + Math.round(cost).toLocaleString() + '</span></div>';
-  if (c.price) h += '<div class="rct"><span>售價扣掉材料</span><span style="color:' + (rate < 50 ? 'var(--red)' : 'var(--gold2)') + '">$' + Math.round(gross).toLocaleString() + '（' + rate + '%）</span></div>';
+  h += '<div class="rct" style="font-size:20px;font-weight:700"><span>' + (c.add ? '加購一次的材料成本' : '一份材料成本') + '</span><span>$' + Math.round(cost).toLocaleString() + '</span></div>';
+  if (c.price) h += '<div class="rct"><span>' + (c.add ? '加購價' : '售價') + '扣掉材料</span><span style="color:' + (rate < 50 ? 'var(--red)' : 'var(--gold2)') + '">$' + Math.round(gross).toLocaleString() + '（' + rate + '%）</span></div>';
   h += '<div class="muted" style="font-size:13.5px;padding:4px 6px 0">只算材料，不含人事與場地。</div>';
   return h;
 }
@@ -377,8 +400,8 @@ function rcDrawModal(c, r){
     '' +
     '.rcqh{display:none}@media(min-width:600px){.rcq,.rcqh{display:grid;grid-template-columns:minmax(0,1fr) 128px 128px 72px 28px;gap:0 12px;align-items:center}.rcq{padding:5px 6px}.rcq-p{text-align:left}.rcqh{padding:4px 6px;font-size:13.5px;color:var(--text2)}.rcqh span:nth-child(3){text-align:center}.rcqh span:nth-child(4){text-align:right}}' +
     '.rch{font-size:15px;font-weight:600;color:var(--gold2);margin:16px 0 6px}.rct{display:flex;justify-content:space-between;padding:5px 6px;font-size:15.5px}</style>';
-  h += '<h3 style="margin:0 0 2px">' + rcEsc(c.name) + (c.spec ? '（' + rcEsc(c.spec) + '）' : '') + '</h3>';
-  h += '<div class="muted" style="font-size:14px">售價 $' + c.price.toLocaleString() + '　一個人做一份用到的量</div>';
+  h += '<h3 style="margin:0 0 2px">' + rcEsc(c.name) + (c.add ? '｜加購「' + rcEsc(c.spec) + '」' : c.spec ? '（' + rcEsc(c.spec) + '）' : '') + '</h3>';
+  h += '<div class="muted" style="font-size:14px">' + (c.add ? rcEsc(c.sizes) + '　加購價 $' : '售價 $') + c.price.toLocaleString() + (c.add ? '　只放加購多用到的量' : '　一個人做一份用到的量') + '</div>';
 
   var head = '<div class="rcqh"><span>材料</span><span>一份多少錢</span><span>用幾份</span><span>小計</span><span></span></div>';
   if (quick.length) h += '<div class="rch">常用材料（按 ＋ 就加進來）</div>' + head + quick.map(function(m){ return rcRowHtml(m, find(m.id)) }).join('');
@@ -392,10 +415,10 @@ function rcDrawModal(c, r){
 
   h += '<details id="rc-adv" style="margin-top:14px"' + (rcAdvOpen ? ' open' : '') + '><summary style="cursor:pointer;font-size:15px;padding:6px 0">進階設定（複製其他課程、損耗、二選一群組）</summary>';
   h += '<select id="rc-copy" style="width:100%;padding:9px 10px;margin-top:8px"><option value="">從其他課程複製材料…</option>';
-  (rcCourses || []).forEach(function(o){
+  rcAll().forEach(function(o){
     var k = rcKey(o), rr = rcData()[k];
     if (k === rcKey(c) || !rr || !rr.items || !rr.items.length) return;
-    h += '<option value="' + encodeURIComponent(k) + '">' + rcEsc(o.name) + (o.spec ? '（' + rcEsc(o.spec) + '）' : '') + '　' + rr.items.length + ' 項</option>';
+    h += '<option value="' + encodeURIComponent(k) + '">' + (o.add ? '加購：' : '') + rcEsc(o.name) + (o.spec ? '（' + rcEsc(o.spec) + '）' : '') + '　' + rr.items.length + ' 項</option>';
   });
   h += '</select>';
   h += '<div style="margin:12px 0"><label>損耗 %　</label><input id="rc-waste" class="in-num" type="number" min="0" step="1" style="width:70px" placeholder="0" value="' + (r.waste || '') + '" onwheel="this.blur()"> <span class="muted" style="font-size:14px">潑灑、試色、重做，整份一起加</span></div>';
