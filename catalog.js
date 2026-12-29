@@ -1787,7 +1787,7 @@ function catMatCands(spec){
 /* 選好這個尺寸用哪一種畫布／框，其他材料（膠、托盤…）照同一門課已經設好的尺寸 */
 function catMatTpl(name, to){
   var m = rcMat(to), src = catSizeRows(name).find(function(r){ return catRecipeCount(r) > 0 }), r = src && S.recipes[catKey(src)], its = r && r.items || [];
-  var base = its.find(catMatBase), g = base && catStr(base.grp), one = base && m && catMatBase({ id: to }) ? Object.assign({}, base, { id: m.id }) : { id: m ? m.id : to, qty: 1, scale: !!(m && RC_SCALE_CATS.indexOf(m.cat) >= 0) }; delete one.grp;
+  var base = its.find(catMatBase), g = base && catStr(base.grp), one = base && m && catMatBase({ id: to }) ? Object.assign({}, base, { id: m.id }) : { id: m ? m.id : to, qty: 1, scale: rcIsScale(m) }; delete one.grp;
   var rest = JSON.parse(JSON.stringify(its)).filter(function(i){ var x = rcMat(i.id); return x && String(i.id) !== String(one.id) && i.id !== (base || {}).id && !(g && catStr(i.grp) === g) && !(m && x.cat === m.cat && catMatBase(i)) });
   return { items: [one].concat(rest), waste: r && r.waste || 0 };
 }
@@ -1826,7 +1826,7 @@ function catMatOp(l, op, n, v){
   if (op === 'del') return l.filter(function(y, k){ return k !== n });
   if (op === 'qty') { v = parseFloat(v); if (!(v > 0)) { alert('數量要大於 0。不用這個材料的話，請按「拿掉」。'); return null } l[n] = Object.assign({}, l[n], { qty: v }); return l }
   if (l.some(function(i){ return String(i.id) === String(n) })) { alert('「' + catMatNm(n) + '」已經在上面了。要用兩個的話，改數量就好。'); return null }
-  var m = rcMat(n); return l.concat([{ id: m ? m.id : n, qty: 1, scale: !!(m && RC_SCALE_CATS.indexOf(m.cat) >= 0) }]);
+  var m = rcMat(n); return l.concat([{ id: m ? m.id : n, qty: 1, scale: rcIsScale(m) }]);
 }
 function catMatHtml(x){
   if (!catMatOk()) return '';

@@ -240,12 +240,18 @@ function rcEdit(encKey){
   var key = decodeURIComponent(encKey);
   var c = rcCourses.find(function(x){ return rcKey(x) === key });
   if (!c) return;
-  rcOpen = key;
+  rcOpen = key; rcAdvOpen = false;
   var r = rcData()[key] || { items: [], note: '' };
   /* 雲端不會存空陣列：還沒加過材料的課程讀回來只剩 {note:""}，沒有 items。
      少了這行，選材料時 r2.items.some 直接出錯，下拉選了卻什麼都沒加進去 */
   if (!Array.isArray(r.items)) r.items = [];
   if (!rcData()[key]) rcData()[key] = r;
+  /* iPhone 按按鈕不會讓輸入框失焦，剛打的數字還沒存；先讓它存好，再做按鈕的事 */
+  var bd = document.getElementById('rc-modal-body');
+  if (!bd.rcTap) { bd.rcTap = 1; bd.addEventListener('click', function(e){
+    var a = document.activeElement;
+    if (e.target.closest('button') && a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && bd.contains(a)) a.blur();
+  }, true) }
   rcDrawModal(c, r);
   document.getElementById('rc-modal').style.display = 'block';
 }
@@ -269,70 +275,117 @@ function rcAddOpts(mats, q){
   return h;
 }
 
-function rcDrawModal(c, r){
-  var mats = rcMaterials(), cost = rcCost(rcKey(c));
-  var gross = c.price - cost, rate = c.price ? Math.round(gross / c.price * 100) : 0;
-  var h = '<style>#rc-modal-body table td,#rc-modal-body table th{font-size:15px}#rc-modal-body input,#rc-modal-body select,#rc-modal-body textarea{font-size:15px !important}#rc-modal-body label{font-size:15px}</style>';
-  h += '<h3 style="margin:0 0 2px">' + c.name + (c.spec ? '（' + c.spec + '）' : '') + '</h3>';
-  h += '<div class="muted" style="font-size:13.5px;margin-bottom:14px">售價 $' + c.price.toLocaleString() + '</div>';
-
-  h += '<div style="overflow-x:auto"><table style="min-width:520px"><thead><tr><th style="min-width:130px">材料</th><th style="width:84px" title="同名＝核銷時擇一扣">二選一群組</th><th style="width:66px">用量</th><th style="width:56px" title="勾了：尺寸變小，用量跟著變少">耗材（隨尺寸）</th><th style="width:60px">單位成本</th><th style="width:60px">小計</th><th style="width:40px"></th></tr></thead><tbody>';
-  (r.items || []).forEach(function(x, i){
-    var m = rcMat(x.id);
-    var sub = m ? (+m.cost || 0) * (+x.qty || 0) : 0;
-    h += '<tr><td>' + (m ? m.name + '<span class="muted" style="font-size:12.5px">（' + (m.unit || '') + '）</span>' : '<span style="color:var(--red)">材料已刪除</span>') + '</td>';
-    h += '<td><input style="width:76px;font-size:13.5px" placeholder="—" value="' + String(x.grp || '').replace(/"/g,'&quot;') +
-         '" onchange="rcSetGrp(' + i + ',this.value)"></td>';
-    h += '<td><input class="in-num" type="number" min="0" step="any" style="width:62px" value="' + (x.qty || 0) +
-         '" onwheel="this.blur()" onchange="rcSetQty(' + i + ',this.value)"></td>';
-    h += '<td style="text-align:center"><input type="checkbox"' + (x.scale ? ' checked' : '') + ' onchange="rcSetScale(' + i + ',this.checked)"></td>';
-    h += '<td style="text-align:right">' + (m ? (+m.cost || 0).toLocaleString() : '—') + '</td>';
-    h += '<td style="text-align:right">' + Math.round(sub).toLocaleString() + '</td>';
-    h += '<td><button class="btn-del btn-sm" onclick="rcDel(' + i + ')">✕</button></td></tr>';
+/* 2026-12-29 大熊：材料看不懂、錢算不出來 → 常用材料改成一列一列按＋／－，單價和小計直接看得到。
+   常用材料＝庫存品項上有 quick（數字是排列順序）的那幾項；群組、隨尺寸、損耗收進「進階設定」 */
+var rcAdvOpen = false;
+function rcEsc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return '&#' + c.charCodeAt(0) + ';' }) }
+function rcMoney(v){ return (Math.round(v * 100) / 100).toLocaleString() }
+function rcIsScale(m){ return !!(m && (m.scale || RC_SCALE_CATS.indexOf(m.cat) >= 0)) }
+function rcRowHtml(m, x){
+  var q = x ? +x.qty || 0 : 0, id = rcEsc(x ? x.id : m.id), sub = m ? (+m.cost || 0) * q : 0;
+  return '<div class="rcq' + (q ? ' on' : '') + '" data-id="' + id + '"><div class="rcq-n">' + (m ? rcEsc(m.name) : '<span style="color:var(--red)">材料已刪除，請按 ✕ 拿掉再重選</span>') + '</div>' +
+    '<div class="rcq-p">' + (m ? '$<input type="number" min="0" step="any" inputmode="decimal" aria-label="單價" value="' + (+m.cost || 0) + '" onwheel="this.blur()" onchange="rcSetCost(\'' + id + '\',this.value)">／' + rcEsc(m.unit || '個') : '') + '</div>' +
+    '<div class="rcq-b"><button type="button" aria-label="減少" onclick="rcStep(\'' + id + '\',-1)"' + (q ? '' : ' disabled') + '>－</button>' +
+    '<input type="number" min="0" step="any" inputmode="decimal" aria-label="用量" value="' + q + '" onwheel="this.blur()" onchange="rcPut(\'' + id + '\',this.value)">' +
+    '<button type="button" aria-label="增加" onclick="rcStep(\'' + id + '\',1)">＋</button></div>' +
+    '<div class="rcq-s">' + (q ? '$' + rcMoney(sub) : '—') + '</div>' +
+    '<button type="button" class="rcq-x" aria-label="拿掉" onclick="rcPut(\'' + id + '\',0,true)"' + (x ? '' : ' style="visibility:hidden"') + '>✕</button></div>';
+}
+/* 只更新數字，不重畫整個視窗：重畫會吃掉正要按下去的那一下，也會讓鍵盤收起來、畫面跳掉 */
+function rcRefresh(){
+  var its = (rcData()[rcOpen] || {}).items || [];
+  document.querySelectorAll('#rc-modal-body .rcq').forEach(function(el){
+    var id = el.dataset.id, m = rcMat(id), x = its.find(function(y){ return String(y.id) === id }), q = x ? +x.qty || 0 : 0;
+    el.classList.toggle('on', !!q);
+    var p = el.querySelector('.rcq-p input'), n = el.querySelector('.rcq-b input');
+    if (p && m) p.value = +m.cost || 0;
+    n.value = q; el.querySelector('.rcq-b button').disabled = !q;
+    el.querySelector('.rcq-s').textContent = q ? '$' + rcMoney((m ? +m.cost || 0 : 0) * q) : '—';
+    el.querySelector('.rcq-x').style.visibility = x ? '' : 'hidden';
   });
-  h += '</tbody></table></div>';
-  h += '<div class="muted" style="font-size:13.5px;margin-top:6px;line-height:1.7">'
-    + '<b>耗材（隨尺寸）</b>：勾了代表尺寸變小時這項用量跟著變少（膠、水晶、金箔、顏料）；基底材（畫布、厚畫布、鏡子）、托盤不勾。<br>'
-    + '同一個群組名稱的材料，核銷時只會扣其中一個，由老師當場選。'
-    + '尺寸有大有小的基底材（畫布、厚畫布、鏡子），群組欄請統一填「基底材」，20cm方和4F各一列，核銷時二選一、報價頁也靠它換尺寸。其他材料不要填群組。留空的照舊每次都扣。</div>';
-  if (!(r.items || []).length) h += '<div class="empty" style="padding:14px">還沒有材料，從下方加入</div>';
+  var c = rcCourses.find(function(y){ return rcKey(y) === rcOpen }), t = document.getElementById('rc-total'), a = document.getElementById('rc-advl');
+  if (c && t) t.innerHTML = rcTotalHtml(c);
+  if (a) a.innerHTML = rcAdvHtml(its);
+}
+/* 用量改成 v。常用材料 0＝拿掉；畫布、框按到 0 先留著（群組設定才不會不見），按 ✕（del）才真的拿掉。還沒在清單上的就加進去 */
+function rcPut(id, v, del){
+  var r = rcData()[rcOpen]; if (!r) return;
+  var q = Math.max(0, Math.round((parseFloat(v) || 0) * 1000) / 1000), its = r.items || [], cur = its.find(function(x){ return String(x.id) === String(id) });
+  var m = rcMat(id), keep = !del && !(m && +m.quick > 0);
+  if (!q && !(keep && cur)) { if (cur) rcSetItems(rcOpen, its.filter(function(x){ return x !== cur })) }
+  else if (cur) { cur.qty = q; save() }
+  else rcSetItems(rcOpen, its.concat([{ id: String(id), qty: q, scale: rcIsScale(m) }]));
+  if (del) { var c = rcCourses.find(function(x){ return rcKey(x) === rcOpen }); if (c) rcDrawModal(c, rcData()[rcOpen]) } else rcRefresh();
+}
+function rcStep(id, d){
+  var r = rcData()[rcOpen], cur = r && (r.items || []).find(function(x){ return String(x.id) === String(id) });
+  rcPut(id, (cur ? +cur.qty || 0 : 0) + d);
+}
+/* 單價存在庫存品項上，改一次所有課程一起變。清空或打錯就還原，不要變成 0 元 */
+function rcSetCost(id, v){
+  var m = rcMat(id), n = parseFloat(v);
+  if (m && n >= 0) { m.cost = n; save() }
+  rcRefresh();
+}
 
-  h += '<div style="margin-top:12px">';
-  h += '<input id="rc-addq" placeholder="🔍 搜尋要加入的材料（例：環氧、水晶、5F、銅箔）" style="width:100%;font-size:16px;padding:9px 12px;box-sizing:border-box">';
-  h += '<select id="rc-add" style="width:100%;margin-top:6px;font-size:16px;padding:9px 10px">' + rcAddOpts(mats, '') + '</select></div>';
+function rcTotalHtml(c){
+  var k = rcKey(c), cost = rcCost(k), pp = rcParts(k), gross = c.price - cost, rate = c.price ? Math.round(gross / c.price * 100) : 0, h = '';
+  if (pp.waste) h += '<div class="rct"><span>材料小計</span><span>$' + rcMoney(pp.raw) + '</span></div><div class="rct"><span>損耗 ' + pp.waste + '%</span><span>＋$' + rcMoney(cost - pp.raw) + '</span></div>';
+  h += '<div class="rct" style="font-size:20px;font-weight:700"><span>一份材料成本</span><span>$' + Math.round(cost).toLocaleString() + '</span></div>';
+  if (c.price) h += '<div class="rct"><span>售價扣掉材料</span><span style="color:' + (rate < 50 ? 'var(--red)' : 'var(--gold2)') + '">$' + Math.round(gross).toLocaleString() + '（' + rate + '%）</span></div>';
+  h += '<div class="muted" style="font-size:13.5px;padding:4px 6px 0">只算材料，不含人事與場地。</div>';
+  return h;
+}
+function rcAdvHtml(its){
+  var h = '';
+  its.forEach(function(x, i){
+    var m = rcMat(x.id); if (!m) return;
+    h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--border);font-size:14.5px"><span style="flex:1 1 120px">' + rcEsc(m.name) + '</span>' +
+      '<label style="font-size:14px"><input type="checkbox"' + (x.scale ? ' checked' : '') + ' onchange="rcSetScale(' + i + ',this.checked)"> 隨尺寸</label>' +
+      '<input style="width:92px" placeholder="群組" aria-label="二選一群組" value="' + rcEsc(x.grp || '') + '" onchange="rcSetGrp(' + i + ',this.value)"></div>';
+  });
+  return h;
+}
 
-  h += '<div class="row" style="margin-top:14px;gap:8px;align-items:center">';
-  h += '<select id="rc-copy" style="flex:1;font-size:16px;padding:9px 10px"><option value="">從其他課程複製材料…</option>';
+function rcDrawModal(c, r){
+  var mats = rcMaterials(), its = r.items || [];
+  var find = function(id){ return its.find(function(x){ return String(x.id) === String(id) }) };
+  var quick = mats.filter(function(m){ return +m.quick > 0 }).sort(function(a, b){ return a.quick - b.quick });
+  var rest = its.filter(function(x){ return !quick.some(function(m){ return String(m.id) === String(x.id) }) });
+  var h = '<style>#rc-modal-body input,#rc-modal-body select,#rc-modal-body textarea{font-size:16px !important}#rc-modal-body label{font-size:15px}' +
+    '.rcq{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;padding:8px 6px;border-top:1px solid var(--border)}.rcq.on{background:var(--bg3)}' +
+    '.rcq-n{flex:1 1 calc(100% - 128px);min-width:0;font-size:15.5px;line-height:1.35;overflow-wrap:anywhere}.rcq-p{flex:0 0 116px;text-align:right;font-size:13.5px;color:var(--text2);white-space:nowrap}' +
+    '#rc-modal-body .rcq input{box-sizing:border-box;border:1px solid var(--border);border-radius:6px;background:#fff;color:var(--text);padding:3px 4px;-moz-appearance:textfield}.rcq input::-webkit-inner-spin-button{display:none}' +
+    '.rcq-p input{width:54px}.rcq-b{display:flex;gap:3px;align-items:center}#rc-modal-body .rcq-b input{width:44px;height:38px;text-align:center}' +
+    '.rcq-b button{width:38px;height:38px;border:1px solid var(--border2);border-radius:8px;background:#fff;color:var(--text);font-size:17px;cursor:pointer;touch-action:manipulation}.rcq-b button:disabled{opacity:.35}' +
+    '.rcq-s{margin-left:auto;text-align:right;font-size:15.5px;font-weight:600}.rcq-x{width:28px;border:0;background:none;color:var(--red);font-size:16px;height:38px;padding:0;cursor:pointer}' +
+    '.rch{font-size:15px;font-weight:600;color:var(--gold2);margin:16px 0 6px}.rct{display:flex;justify-content:space-between;padding:5px 6px;font-size:15.5px}</style>';
+  h += '<h3 style="margin:0 0 2px">' + rcEsc(c.name) + (c.spec ? '（' + rcEsc(c.spec) + '）' : '') + '</h3>';
+  h += '<div class="muted" style="font-size:14px">售價 $' + c.price.toLocaleString() + '　一個人做一份用到的量</div>';
+
+  if (quick.length) h += '<div class="rch">常用材料（按 ＋ 就加進來）</div>' + quick.map(function(m){ return rcRowHtml(m, find(m.id)) }).join('');
+  h += '<div class="rch">畫布、框和其他材料</div>' + rest.map(function(x){ return rcRowHtml(rcMat(x.id), x) }).join('');
+  if (!rest.length) h += '<div class="muted" style="font-size:14px;padding:4px 6px">還沒選。畫布、框在下面找。</div>';
+  h += '<input id="rc-addq" placeholder="🔍 找其他材料（例：4F、透明框、顏料）" style="width:100%;padding:9px 12px;box-sizing:border-box;margin-top:8px">';
+  h += '<select id="rc-add" style="width:100%;margin-top:6px;padding:9px 10px">' + rcAddOpts(mats, '') + '</select>';
+  h += '<div class="muted" style="font-size:13.5px;margin-top:6px">單價改了，所有用到它的課程會一起重算。</div>';
+
+  h += '<div class="card" id="rc-total" style="margin-top:14px;padding:12px 8px">' + rcTotalHtml(c) + '</div>';
+
+  h += '<details id="rc-adv" style="margin-top:14px"' + (rcAdvOpen ? ' open' : '') + '><summary style="cursor:pointer;font-size:15px;padding:6px 0">進階設定（複製其他課程、損耗、二選一群組）</summary>';
+  h += '<select id="rc-copy" style="width:100%;padding:9px 10px;margin-top:8px"><option value="">從其他課程複製材料…</option>';
   (rcCourses || []).forEach(function(o){
     var k = rcKey(o), rr = rcData()[k];
     if (k === rcKey(c) || !rr || !rr.items || !rr.items.length) return;
-    h += '<option value="' + encodeURIComponent(k) + '">' + o.name + (o.spec ? '（' + o.spec + '）' : '') + '　' + rr.items.length + ' 項</option>';
+    h += '<option value="' + encodeURIComponent(k) + '">' + rcEsc(o.name) + (o.spec ? '（' + rcEsc(o.spec) + '）' : '') + '　' + rr.items.length + ' 項</option>';
   });
-  h += '</select></div>';
-
-  h += '<div class="row" style="margin-top:12px;gap:10px;align-items:center;flex-wrap:wrap">';
-  h += '<label style="font-size:15px">損耗 %</label><input id="rc-waste" class="in-num" type="number" min="0" step="1" style="width:70px" placeholder="例：7" value="' + (r.waste || '') + '" onwheel="this.blur()">';
-  h += '<span class="muted" style="font-size:14px">潑灑、試色、失敗重做。整份配方統一加，建議 5–10</span></div>';
-
-  var pp = rcParts(rcKey(c));
-  var stat = function(label, val, color, big){
-    return '<div style="text-align:center;padding:10px 4px;background:var(--bg3,rgba(0,0,0,.03));border-radius:10px">' +
-      '<div class="muted" style="font-size:14.5px;margin-bottom:4px">' + label + '</div>' +
-      '<div style="font-size:' + (big ? 24 : 20) + 'px;font-weight:600' + (color ? ';color:' + color : '') + '">' + val + '</div></div>';
-  };
-  h += '<div class="card" style="margin-top:16px">';
-  h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px">';
-  h += stat('基底材與包裝', '$' + Math.round(pp.fixedW).toLocaleString());
-  h += stat('耗材（隨尺寸變）', '$' + Math.round(pp.scalW).toLocaleString());
-  h += stat('材料成本', '$' + Math.round(cost).toLocaleString(), '', true);
-  h += stat('毛利', '$' + Math.round(gross).toLocaleString(), 'var(--gold2)');
-  h += stat('毛利率', (c.price ? rate + '%' : '—'), c.price && rate < 50 ? 'var(--red)' : 'var(--gold2)');
-  h += '</div>';
-  h += '<div class="muted" style="font-size:14px;margin-top:10px">只算材料，不含人事與場地。</div>';
-  h += '</div>';
+  h += '</select>';
+  h += '<div style="margin:12px 0"><label>損耗 %　</label><input id="rc-waste" class="in-num" type="number" min="0" step="1" style="width:70px" placeholder="0" value="' + (r.waste || '') + '" onwheel="this.blur()"> <span class="muted" style="font-size:14px">潑灑、試色、重做，整份一起加</span></div>';
+  h += '<div id="rc-advl">' + rcAdvHtml(its) + '</div>';
+  h += '<div class="muted" style="font-size:13.5px;margin-top:6px;line-height:1.7"><b>隨尺寸</b>：報價換尺寸時，用量跟著變（膠、水晶、金箔）；畫布、框不勾。<br><b>群組</b>：同名的材料，核銷時只扣其中一個，由老師選。有大小之分的畫布、框統一填「基底材」，其他留空。</div></details>';
 
   h += '<div class="fg" style="margin-top:14px"><label>備註</label>' +
-       '<textarea id="rc-note" rows="2" placeholder="例：畫布另購，不含在成本內">' + (r.note || '') + '</textarea></div>';
+       '<textarea id="rc-note" rows="2" placeholder="例：畫布另購，不含在成本內">' + rcEsc(r.note || '') + '</textarea></div>';
   h += '<div class="row" style="margin-top:14px"><button class="btn" onclick="rcCloseModal()" style="flex:1">完成</button></div>';
 
   document.getElementById('rc-modal-body').innerHTML = h;
@@ -348,7 +401,7 @@ function rcDrawModal(c, r){
     var r2 = rcData()[rcOpen];
     if (r2.items.some(function(x){ return String(x.id) === String(this.value) }, this)) { alert('已經加過這項材料了'); this.value = ''; return; }
     var mm = rcMat(this.value);
-    rcSetItems(rcOpen, r2.items.concat([{ id: this.value, qty: 1, scale: !!(mm && RC_SCALE_CATS.indexOf(mm.cat) >= 0) }]));
+    rcSetItems(rcOpen, r2.items.concat([{ id: this.value, qty: 1, scale: rcIsScale(mm) }]));
     rcDrawModal(c, r2);
   };
   var cp = document.getElementById('rc-copy');
@@ -361,10 +414,12 @@ function rcDrawModal(c, r){
     rcSetItems(rcOpen, JSON.parse(JSON.stringify(src.items)));
     rcDrawModal(c, r2);
   };
+  var adv = document.getElementById('rc-adv');
+  if (adv) adv.ontoggle = function(){ rcAdvOpen = this.open };
   var nt = document.getElementById('rc-note');
   nt.onchange = function(){ rcData()[rcOpen].note = this.value; save(); };
   var ws = document.getElementById('rc-waste');
-  if (ws) ws.onchange = function(){ rcData()[rcOpen].waste = Math.max(0, parseFloat(this.value) || 0); save(); rcDrawModal(c, rcData()[rcOpen]); };
+  if (ws) ws.onchange = function(){ rcData()[rcOpen].waste = Math.max(0, parseFloat(this.value) || 0); save(); rcRefresh(); };
 }
 
 /* 群組名稱。同一課程裡填一樣名稱的材料＝核銷時擇一扣，
@@ -372,29 +427,11 @@ function rcDrawModal(c, r){
 function rcSetGrp(i, v){
   var r = rcData()[rcOpen]; if (!r) return;
   r.items[i].grp = String(v || '').trim();
-  save();
-  var c = rcCourses.find(function(x){ return rcKey(x) === rcOpen });
-  if (c) rcDrawModal(c, r);
+  save(); rcRefresh();
 }
 
 function rcSetScale(i, on){
   var r = rcData()[rcOpen]; if (!r) return;
   r.items[i].scale = !!on;
-  save();
-  var c = rcCourses.find(function(x){ return rcKey(x) === rcOpen });
-  if (c) rcDrawModal(c, r);
-}
-
-function rcSetQty(i, v){
-  var r = rcData()[rcOpen]; if (!r) return;
-  r.items[i].qty = parseFloat(v) || 0;
-  save();
-  var c = rcCourses.find(function(x){ return rcKey(x) === rcOpen });
-  if (c) rcDrawModal(c, r);
-}
-function rcDel(i){
-  var r = rcData()[rcOpen]; if (!r) return;
-  rcSetItems(rcOpen, r.items.filter(function(x, n){ return n !== i }));
-  var c = rcCourses.find(function(x){ return rcKey(x) === rcOpen });
-  if (c) rcDrawModal(c, r);
+  save(); rcRefresh();
 }
