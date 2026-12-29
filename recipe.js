@@ -11,7 +11,7 @@ var rcCourses = null, rcFilter = '', rcOpen = null;
    存在同一個 S.recipes，key＝「加購|加購編號」；只拿來算成本，核銷不會照這份扣庫存 */
 var rcAddons = [], rcTab = 'course';
 function rcAll(){ return (rcCourses || []).concat(rcAddons) }
-function rcSetTab(t){ rcTab = t; renderRecipe() }
+function rcSetTab(t){ if (rcJust()) return; rcTab = t; rcUndo = null; renderRecipe() }
 function rcLoadAddons(ads){
   var pos = {};
   rcCourses.forEach(function(c, i){ if (!pos[c.name]) pos[c.name] = { i: i, cat: c.cat } });
@@ -23,6 +23,7 @@ function rcLoadAddons(ads){
 /* 從課程管理跳過來的（2026-12-23）：記住是哪門課，按「← 上一頁」才回得去；從左邊選單點進來，不留著上次跳過來時帶的搜尋字 */
 var rcBack = null, rcBackNext = null;
 function rcEnter(){
+  rcUndo = null;
   if (typeof tabGoingBack !== 'undefined' && tabGoingBack) return;   /* 按上一頁回到這裡：維持離開時的樣子 */
   if (!rcBackNext && rcBack && rcFilter === rcBack.name) rcFilter = '';
   rcBack = rcBackNext; rcBackNext = null;
@@ -218,6 +219,7 @@ async function renderRecipe(){
     var on = rcTab === t[0];
     return '<button type="button" class="btn ' + (on ? 'btn-gold' : 'btn-outline') + '" aria-pressed="' + on + '" style="flex:0 1 160px" onclick="rcSetTab(\'' + t[0] + '\')">' + t[1] + '　' + t[2] + '</button>' }).join('') + '</div>';
   if (isAdd) h += '<div class="muted" style="font-size:14px;margin-bottom:10px;line-height:1.6">加購多用到的材料才放進來。「剩下」＝加購收的錢扣掉材料；毛利率不到 50% 會變紅色。只算成本，核銷不會照這裡扣庫存。</div>';
+  if (rcUndo) h += '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;padding:10px 14px;border-radius:10px;background:var(--bg3);font-size:15px"><span style="flex:1 1 200px">' + rcEsc(rcUndo.msg) + '</span><button type="button" class="btn btn-outline" onclick="rcCopyUndo()">復原</button><button type="button" class="btn btn-outline" onclick="if(!rcJust()){rcUndo=null;renderRecipe()}">知道了</button></div>';
   h += '<div class="row" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="rc-search" placeholder="' + (isAdd ? '搜尋課程或加購名稱' : '搜尋課程名稱') + '" value="' +
        String(rcFilter).replace(/"/g, '&quot;') + '" style="flex:1 1 200px;font-size:16px;padding:9px 12px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box">' +
        (rcFilter ? '<button type="button" class="btn btn-outline" onclick="rcShowAll()">顯示全部</button>' : '') + '</div>';
@@ -227,7 +229,7 @@ async function renderRecipe(){
     '.rck{break-inside:avoid;margin:0 0 14px;background:var(--bg2);border:1px solid var(--border);border-radius:12px;overflow:hidden}' +
     '.rcl{width:100%;table-layout:fixed;border-collapse:collapse;margin:0}' +
     '.rcl th,.rcl td{padding:7px 6px;font-size:15px;text-align:right;white-space:nowrap;border:0;background:none}.rcl td{border-top:1px solid var(--border)}' +
-    '.rcl th{font-size:13px;font-weight:500;color:var(--text2);background:var(--bg3);vertical-align:bottom}' +
+    '.rcl th{text-transform:none;font-size:13px;font-weight:500;color:var(--text2);background:var(--bg3);vertical-align:bottom}' +
     '.rcl th:first-child,.rcl td:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;padding-left:14px}.rcl th:first-child{font-size:16px;font-weight:700;color:var(--text)}' +
     '.rcl tr>:last-child{padding-right:10px}.rcl .r:hover td{background:var(--bg)}.rcl .no td{color:var(--text2)}.rcl .btn-sm{width:100%;padding:5px 2px}' +
     '.rcl .w1{width:56px}.rcl .w2{width:56px}.rcl .w3{width:92px}' +
@@ -241,7 +243,7 @@ async function renderRecipe(){
   groups.forEach(function(g){
     if (isAdd) { if (lastCat === null) h += '<div class="rcg" style="margin-top:14px">'; lastCat = '' }   /* 加購一類只有一兩門，不分類才排得滿 */
     else if (g.cat !== lastCat) { h += (lastCat === null ? '' : '</div>') + '<div class="rcc">' + rcEsc(g.cat || '未分類') + '</div><div class="rcg">'; lastCat = g.cat }
-    h += '<div class="rck"><table class="rcl"><thead><tr><th>' + rcEsc(g.name) + '</th><th class="w1">' + (isAdd ? '加購價' : '售價') + '</th><th class="w1">材料</th><th class="w1">剩下</th><th class="w2 hm">毛利率</th><th class="w3"></th></tr></thead><tbody>';
+    h += '<div class="rck"><table class="rcl"><thead><tr><th>' + rcEsc(g.name) + '</th><th class="w1">' + (isAdd ? '加購價' : '售價') + '</th><th class="w1">材料</th><th class="w1">剩下</th><th class="w2 hm">毛利率</th><th class="w3">' + (isAdd ? '' : '<button type="button" class="btn-sm" style="font-weight:500" onclick="rcCopyOpen(\'' + encodeURIComponent((g.cat || '') + '|' + g.name).replace(/'/g, '%27') + '\')">複製材料</button>') + '</th></tr></thead><tbody>';
     g.rows.forEach(function(c){
       var k = rcKey(c), r = rcData()[k], cost = rcCost(k), its = r && r.items || [], n = its.length;
       var gone = its.some(function(x){ return !rcMat(x.id) }), ok = n && c.price && !gone;
@@ -275,10 +277,11 @@ async function renderRecipe(){
 }
 
 function rcEdit(encKey){
+  if (rcJust()) return;
   var key = decodeURIComponent(encKey);
   var c = rcAll().find(function(x){ return rcKey(x) === key });
   if (!c) return;
-  rcOpen = key; rcAdvOpen = false;
+  rcOpen = key; rcAdvOpen = false; rcUndo = null;   /* 開始改別的，就不能再整批復原 */
   var r = rcData()[key] || { items: [], note: '' };
   /* 雲端不會存空陣列：還沒加過材料的課程讀回來只剩 {note:""}，沒有 items。
      少了這行，選材料時 r2.items.some 直接出錯，下拉選了卻什麼都沒加進去 */
@@ -329,6 +332,98 @@ function rcRowHtml(m, x){
     '<div class="rcq-s">' + (q ? '$' + rcMoney(sub) : '—') + '</div>' +
     '<button type="button" class="rcq-x" aria-label="拿掉" onclick="rcPut(\'' + id + '\',0,true)"' + (x ? '' : ' style="visibility:hidden"') + '>✕</button></div>';
 }
+/* ── 複製材料（2026-12-29 大熊：很多課用料一樣，不要一個一個重選）──
+   只帶水晶、膠、紙杯這類用掉的材料；畫布、框、鏡子這種「作品本體」各尺寸不同，留自己原本的，自己沒有才帶來源的 */
+var rcUndo = null, rcCp = null, rcCpT = 0;
+function rcJust(){ return Date.now() - rcCpT < 600 }   /* 連點兩下時，第二下會點到視窗關掉後底下的按鈕，擋掉 */
+function rcIsBase(x){
+  if (String(x.grp || '').trim() === '基底材') return true;
+  var m = rcMat(x.id); return !!m && !m.noStock && !(+m.quick > 0) && !rcIsScale(m) && !/燈/.test(m.name || '');
+}
+function rcHasUse(l){ return (l || []).some(function(x){ return rcMat(x.id) && !rcIsBase(x) }) }   /* 只有畫布、或材料都被刪掉的，不能拿來當來源，不然會把人家清空 */
+function rcMixItems(src, dst){
+  var c = function(l){ return JSON.parse(JSON.stringify(l)) }, ok = function(x){ return !!rcMat(x.id) };
+  var own = dst.filter(function(x){ return ok(x) && rcIsBase(x) }), from = src.filter(ok);
+  var base = own.length ? own : from.filter(rcIsBase);
+  return c(base.concat(from.filter(function(x){ return !rcIsBase(x) && !base.some(function(y){ return String(y.id) === String(x.id) }) })));
+}
+/* 尺寸寫法不同也認得：4F＝4號、40x40cm方形＝40x40cm畫布（厚） */
+function rcSizeKeys(sp){
+  var t = String(sp || '').toLowerCase().replace(/[×*＊]/g, 'x').replace(/\s/g, '').replace(/(\d)號/g, '$1f');
+  return t.match(/\d+(?:\.\d+)?x\d+(?:\.\d+)?|\d+[fpm](?![a-z])|a\d(?!\d)/g) || [];
+}
+function rcSizeMatch(sp, rows){
+  var same = rows.filter(function(c){ return c.spec === sp }); if (same.length) return same[0];
+  var k = rcSizeKeys(sp), fpm = function(l){ return l.find(function(x){ return /^\d+[fpm]$/.test(x) }) };
+  /* 用量本來就不同的（一件／兩件、單層／雙層、圓／方、體驗／會員）不自動對，讓人自己選 */
+  var sets = [['單件', '兩件'], ['單層', '雙層'], ['圓', '方'], ['體驗價', '會員價', '單次原價']];
+  var clash = function(o){ return sets.some(function(w){ var a = w.find(function(x){ return sp.indexOf(x) >= 0 }), b = w.find(function(x){ return o.indexOf(x) >= 0 }); return a && b && a !== b }) };
+  var best = null, top = 0;
+  rows.forEach(function(c){
+    var o = rcSizeKeys(c.spec), f = fpm(k), g = fpm(o); if (clash(c.spec) || f && g && f !== g) return;
+    if (!o.some(function(x){ return k.indexOf(x) >= 0 })) return;
+    var v = 1 + ['框', '畫布', '厚', '木板', '鏡', '鐘'].filter(function(w){ return sp.indexOf(w) >= 0 && c.spec.indexOf(w) >= 0 }).length;
+    if (v > top) { top = v; best = c }
+  });
+  return best;
+}
+function rcItemsOf(c){ return (rcData()[rcKey(c)] || {}).items || [] }
+function rcGroup(gk){ return rcCourses.filter(function(c){ return (c.cat || '') + '|' + c.name === gk }) }
+function rcCopyOpen(enc){
+  if (rcJust()) return;
+  var gk = decodeURIComponent(enc), to = rcGroup(gk); if (!to.length) return;
+  rcOpen = null; rcCp = { to: gk, from: '', map: {} };
+  rcCopyDraw(); document.getElementById('rc-modal').style.display = 'block';
+}
+function rcCopyFrom(v){
+  rcCp.from = v; rcCp.map = {};
+  var src = rcGroup(v).filter(function(c){ return rcHasUse(rcItemsOf(c)) }), self = v === rcCp.to;
+  if (v && !self) rcGroup(rcCp.to).forEach(function(c){ var m = rcSizeMatch(c.spec, src); if (m) rcCp.map[rcKey(c)] = rcKey(m) });
+  rcCopyDraw();
+}
+function rcCopyPick(i, v){ rcCp.map[rcKey(rcGroup(rcCp.to)[i])] = v; rcCopyDraw() }
+function rcCopyDraw(){
+  var to = rcGroup(rcCp.to), src = rcGroup(rcCp.from).filter(function(c){ return rcHasUse(rcItemsOf(c)) }), seen = {}, st = 'width:100%;padding:9px 10px;font-size:16px;box-sizing:border-box';
+  var h = '<h3 style="margin:0 0 4px">把材料複製到「' + rcEsc(to[0].name) + '」</h3><div class="muted" style="font-size:14px;line-height:1.6">水晶、膠、紙杯這些會帶過來；畫布、框維持每個尺寸自己的。</div>';
+  h += '<div class="rcc" style="margin:14px 0 6px;font-size:15px">1. 從哪一門課複製</div><select id="rc-cpf" aria-label="從哪一門課複製" style="' + st + '" onchange="rcCopyFrom(this.value)"><option value="">請選課程…</option>';
+  rcCourses.forEach(function(c){
+    var gk = (c.cat || '') + '|' + c.name; if (seen[gk]) return; seen[gk] = 1;
+    var n = rcGroup(gk).filter(function(x){ return rcHasUse(rcItemsOf(x)) }).length; if (!n) return;
+    h += '<option value="' + rcEsc(gk) + '"' + (gk === rcCp.from ? ' selected' : '') + '>' + rcEsc(c.name) + (gk === rcCp.to ? '（自己的其他尺寸）' : '') + '　' + n + ' 個尺寸有材料</option>';
+  });
+  h += '</select>';
+  var n = 0;
+  if (rcCp.from) {
+    h += '<div class="rcc" style="margin:16px 0 6px;font-size:15px">2. 尺寸對一下，不對的可以改</div>';
+    to.forEach(function(c, i){
+      var k = rcKey(c), v = rcCp.map[k] || '', cur = rcItemsOf(c).filter(function(x){ return !rcIsBase(x) }).length, s = v && src.find(function(x){ return rcKey(x) === v });
+      if (s) n++;
+      h += '<div style="border-top:1px solid var(--border);padding:9px 0"><div style="font-size:15.5px;font-weight:600;margin-bottom:5px">' + rcEsc(c.spec || '單一規格') + '</div>' +
+        '<select aria-label="' + rcEsc(c.spec) + ' 用哪個尺寸" style="' + st + '" onchange="rcCopyPick(' + i + ',this.value)"><option value="">不複製，維持原樣</option>' +
+        src.filter(function(x){ return rcKey(x) !== k }).map(function(x){ return '<option value="' + rcEsc(rcKey(x)) + '"' + (rcKey(x) === v ? ' selected' : '') + '>照「' + rcEsc(x.spec || '單一規格') + '」</option>' }).join('') + '</select>' +
+        (s ? '<div style="font-size:14px;margin-top:4px;color:var(--text2)">材料成本 $' + Math.round(rcCost(k)).toLocaleString() + ' → <b style="color:var(--text)">$' + Math.round(rcMixItems(rcItemsOf(s), rcItemsOf(c)).reduce(function(t, x){ return t + (+(rcMat(x.id) || {}).cost || 0) * (+x.qty || 0) }, 0) * (1 + (+(rcData()[k] || {}).waste || 0) / 100)).toLocaleString() + '</b>' + (cur ? '　原本 ' + cur + ' 項會換掉' : '') + '</div>' : '') + '</div>';
+    });
+  }
+  h += '<div style="display:flex;gap:10px;margin-top:16px"><button type="button" class="btn btn-outline" style="flex:1" onclick="rcCloseModal()">取消</button><button type="button" class="btn btn-gold" style="flex:2"' + (n ? '' : ' disabled') + ' onclick="rcCopyGo()">' + (n ? '複製 ' + n + ' 個尺寸' : '複製') + '</button></div>';
+  document.getElementById('rc-modal-body').innerHTML = h;
+}
+function rcCopyGo(){
+  if (!rcCp) return;
+  var to = rcGroup(rcCp.to), old = {}, neu = {}, n = 0;
+  /* 先全部算好再寫：同一門課互相複製時，才不會拿到剛被改過的 */
+  to.forEach(function(c){ var k = rcKey(c), v = rcCp.map[k], s = v && rcData()[v]; if (s && rcHasUse(s.items)) { neu[k] = rcMixItems(s.items, rcItemsOf(c)); old[k] = JSON.parse(JSON.stringify(rcItemsOf(c))); n++ } });
+  Object.keys(neu).forEach(function(k){ rcSetItems(k, neu[k]) });
+  var src = rcCp.from.split('|').slice(1).join('|'); rcCp = null;
+  rcCpT = Date.now();
+  if (n) rcUndo = { old: old, neu: JSON.parse(JSON.stringify(neu)), msg: '已把「' + src + '」的材料複製到「' + to[0].name + '」' + n + ' 個尺寸' };
+  rcCloseModal();
+}
+function rcCopyUndo(){
+  if (!rcUndo || rcJust()) return; var u = rcUndo, sig = function(l){ return (l || []).map(function(x){ return x.id + '*' + x.qty }).sort().join() }; rcUndo = null; rcCpT = Date.now();
+  /* 複製完又被改過的尺寸不復原，不然會蓋掉後來改的 */
+  Object.keys(u.old).forEach(function(k){ if (sig((rcData()[k] || {}).items) === sig(u.neu[k])) rcSetItems(k, u.old[k]) }); renderRecipe();
+}
+
 /* 只更新數字，不重畫整個視窗：重畫會吃掉正要按下去的那一下，也會讓鍵盤收起來、畫面跳掉 */
 function rcRefresh(){
   var its = (rcData()[rcOpen] || {}).items || [];
@@ -403,6 +498,13 @@ function rcDrawModal(c, r){
   h += '<h3 style="margin:0 0 2px">' + rcEsc(c.name) + (c.add ? '｜加購「' + rcEsc(c.spec) + '」' : c.spec ? '（' + rcEsc(c.spec) + '）' : '') + '</h3>';
   h += '<div class="muted" style="font-size:14px">' + (c.add ? rcEsc(c.sizes) + '　加購價 $' : '售價 $') + c.price.toLocaleString() + (c.add ? '　只放加購多用到的量' : '　一個人做一份用到的量') + '</div>';
 
+  h += '<select id="rc-copy" style="width:100%;padding:9px 10px;margin-top:10px" aria-label="複製材料"><option value="">📋 從別的課程或尺寸複製材料…（畫布、框不會動）</option>';
+  rcAll().forEach(function(o){
+    var k = rcKey(o), rr = rcData()[k];
+    if (k === rcKey(c) || !rr || !rcHasUse(rr.items)) return;
+    h += '<option value="' + encodeURIComponent(k) + '">' + (o.add ? '加購：' : '') + rcEsc(o.name) + (o.spec ? '（' + rcEsc(o.spec) + '）' : '') + '　' + rr.items.length + ' 項</option>';
+  });
+  h += '</select>';
   var head = '<div class="rcqh"><span>材料</span><span>一份多少錢</span><span>用幾份</span><span>小計</span><span></span></div>';
   if (quick.length) h += '<div class="rch">常用材料（按 ＋ 就加進來）</div>' + head + quick.map(function(m){ return rcRowHtml(m, find(m.id)) }).join('');
   h += '<div class="rch">畫布、框和其他材料</div>' + (rest.length ? head : '') + rest.map(function(x){ return rcRowHtml(rcMat(x.id), x) }).join('');
@@ -413,14 +515,7 @@ function rcDrawModal(c, r){
 
   h += '<div class="card" id="rc-total" style="margin-top:14px;padding:12px 8px">' + rcTotalHtml(c) + '</div>';
 
-  h += '<details id="rc-adv" style="margin-top:14px"' + (rcAdvOpen ? ' open' : '') + '><summary style="cursor:pointer;font-size:15px;padding:6px 0">進階設定（複製其他課程、損耗、二選一群組）</summary>';
-  h += '<select id="rc-copy" style="width:100%;padding:9px 10px;margin-top:8px"><option value="">從其他課程複製材料…</option>';
-  rcAll().forEach(function(o){
-    var k = rcKey(o), rr = rcData()[k];
-    if (k === rcKey(c) || !rr || !rr.items || !rr.items.length) return;
-    h += '<option value="' + encodeURIComponent(k) + '">' + (o.add ? '加購：' : '') + rcEsc(o.name) + (o.spec ? '（' + rcEsc(o.spec) + '）' : '') + '　' + rr.items.length + ' 項</option>';
-  });
-  h += '</select>';
+  h += '<details id="rc-adv" style="margin-top:14px"' + (rcAdvOpen ? ' open' : '') + '><summary style="cursor:pointer;font-size:15px;padding:6px 0">進階設定（損耗、二選一群組）</summary>';
   h += '<div style="margin:12px 0"><label>損耗 %　</label><input id="rc-waste" class="in-num" type="number" min="0" step="1" style="width:70px" placeholder="0" value="' + (r.waste || '') + '" onwheel="this.blur()"> <span class="muted" style="font-size:14px">潑灑、試色、重做，整份一起加</span></div>';
   h += '<div id="rc-advl">' + rcAdvHtml(its) + '</div>';
   h += '<div class="muted" style="font-size:13.5px;margin-top:6px;line-height:1.7"><b>隨尺寸</b>：報價換尺寸時，用量跟著變（膠、水晶、金箔）；畫布、框不勾。<br><b>群組</b>：同名的材料，核銷時只扣其中一個，由老師選。有大小之分的畫布、框統一填「基底材」，其他留空。</div></details>';
@@ -450,9 +545,9 @@ function rcDrawModal(c, r){
     if (!this.value) return;
     var src = rcData()[decodeURIComponent(this.value)];
     if (!src) return;
-    if (!confirm('要用這個課程的材料覆蓋目前的清單嗎？')) { this.value = ''; return; }
     var r2 = rcData()[rcOpen];
-    rcSetItems(rcOpen, JSON.parse(JSON.stringify(src.items)));
+    if ((r2.items || []).some(function(x){ return !rcIsBase(x) }) && !confirm('目前選好的材料會換成複製來的（畫布、框不變），要換嗎？')) { this.value = ''; return; }
+    rcSetItems(rcOpen, rcMixItems(src.items, r2.items || []));
     rcDrawModal(c, r2);
   };
   var adv = document.getElementById('rc-adv');
