@@ -98,8 +98,8 @@ function gtUsed(id){
 }
 function gtUsedTxt(id){
   var its = gtUsed(id).length ? S.inventory.guotu.items || [] : [];
-  return gtUsed(id).map(function(r){ var k = invUsedId(r), m = its.filter(function(x){ return String(x.id) === k })[0];
-    return (m ? m.name : r.name || '#' + r.itemId) + ' ×' + r.qty + (k ? '' : '（待對照）') }).join('、');
+  return gtUsed(id).map(function(r){ var w = r.swap && r.swap.who ? r.swap.who + ' 換 ' : '', k = invUsedId(r), m = its.filter(function(x){ return String(x.id) === k })[0];
+    return w + (m ? m.name : r.name || '#' + r.itemId) + ' ×' + r.qty + (k ? '' : '（待對照）') }).join('、');
 }
 var keepExt = {};   /* 修正核銷：作廢前記下「另外用到的材料」，重開核銷時帶回來 */
 function doneHtml(b, ck){
@@ -382,7 +382,7 @@ window.gtCk = async function(id){
   sheet('<h3>核銷</h3><div class="bk-sh2">' + esc(on) + '　' + SLOTS[b.slot] + '　' + esc(b.name) + '　' + pplText(b) + '</div>' +
     '<div class="bk-f"><label>課程項目</label><div id="gk-items"><div class="bk-info">' + esc(b.course || '（沒寫課程）') + '</div></div>' +
       '<button type="button" class="bk-mini" id="gk-add">＋ 再加一門課</button><div class="bk-left" id="gk-sum"></div></div>' +
-    '<div class="bk-f"><label>會扣國圖的材料</label><div id="gk-pick"></div><div class="bk-left" id="gk-mats"></div><div id="gk-ext"></div>' +
+    '<div class="bk-f"><label>會扣國圖的材料</label><div id="gk-pick"></div><div id="gk-sw"></div><div class="bk-left" id="gk-mats"></div><div id="gk-ext"></div>' +
       '<button type="button" class="bk-mini" id="gk-exadd">＋ 另外用到的材料</button></div>' +
     '<div class="bk-f"><label>付款方式</label><div class="bk-ways" id="gk-ways"></div></div>' +
     '<div class="bk-f"><label id="gk-phl"></label><input id="gk-ph" inputmode="tel" value="' + esc(b.phone || '') + '"><div class="bk-left" id="gk-who"></div></div>' +
@@ -428,31 +428,45 @@ window.gtCk = async function(id){
   /* 客人當場換尺寸、加大、加購：跟旗艦同一套，改了金額跟著算 */
   var it = null, itBad = false, box0 = $('gk-items'), ext = (keepExt[id] || []).slice(), picks = {}, its = b.items || [];
   var gtItem = function(k){ return getInvStoreByName('guotu').items.filter(function(x){ return String(x.id) === String(k) })[0] };
-  var extOk = function(){ return ext.filter(function(x){ return gtItem(x.materialId) && +x.qty > 0 }).map(function(x){ return { materialId: String(x.materialId), qty: +x.qty, name: gtItem(x.materialId).name } }) };
-  /* 另外拿了畫布＝課程內附的那張沒用到，不重複扣（跟旗艦同一條規則） */
-  var skips = function(){ return extOk().map(function(x){ return gtItem(x.materialId).cat }) };
+  var extOk = function(){ return ext.filter(function(x){ return gtItem(x.materialId) && +x.qty > 0 }).map(function(x){ return { materialId: String(x.materialId), qty: +x.qty, name: gtItem(x.materialId).name, swap: x.swap } }) };
+  /* 另外拿了畫布＝課程內附的那張沒用到，換幾張抵幾張（跟旗艦同一條規則） */
+  var skips = function(){ return invSwapSkips(extOk(), gtItem) }, rows = [], loose = '', swOff = [], swTouch = false;
+  var isLoose = function(x){ return !x.swap || !rows.some(function(r){ return r.key === x.swap.key }) };
   function mats(){
     if (!$('gk-mats')) return;
     var g = invRecipeGroups(its), p, h;
     g.forEach(function(x){ if (picks[x.key] == null) picks[x.key] = String(x.opts[0].id) });
     $('gk-pick').innerHTML = g.map(function(x){ return '<div class="bk-left">' + esc(x.course) + '・' + esc(x.grp) + '</div><div class="bk-ways">' + x.opts.map(function(o){
       return '<div class="bk-way' + (picks[x.key] === String(o.id) ? ' on' : '') + '" data-mg="' + esc(x.key) + '" data-mo="' + esc(o.id) + '">' + esc(o.name) + '</div>' }).join('') + '</div>' }).join('');
-    $('gk-pick').querySelectorAll('[data-mg]').forEach(function(e){ e.onclick = function(){ picks[e.dataset.mg] = e.dataset.mo; mats() } });
+    $('gk-pick').querySelectorAll('[data-mg]').forEach(function(e){ e.onclick = function(){ picks[e.dataset.mg] = e.dataset.mo; swTouch = true; mats() } });
+    /* 每位一列，誰換尺寸就改誰 */
+    rows = invSwapRows(its, picks, 'guotu');
+    if ((it && it.dirty()) || swTouch) invSwapSync(rows, ext, swOff);
+    $('gk-sw').innerHTML = rows.length ? '<div class="bk-left">每位用的畫布／框（有換尺寸就改那一位）</div>' + invSwapHtml(rows, ext, sortInvItems(getInvStoreByName('guotu').items.filter(function(x){ return !x.noStock })), esc) : '';
+    if (swOff.length) $('gk-sw').innerHTML += '<div class="bk-err">課程或人數改了，這些換尺寸已取消：' + esc(swOff.map(function(a){ return a.swap.who + ' ' + ((gtItem(a.materialId) || {}).name || '') }).join('、')) + '</div>';
+    $('gk-sw').querySelectorAll('[data-sw]').forEach(function(e){ e.onchange = function(){
+      var r = rows.filter(function(x){ return x.key === e.dataset.sw })[0];
+      ext = ext.filter(function(x){ return !x.swap || x.swap.key !== r.key });
+      if (e.value) ext.push({ materialId: e.value, qty: 1, swap: { key: r.key, src: r.src, who: r.who } });
+      exts(); mats() } });
+    var lo = ext.map(isLoose).join(); if (lo !== loose) { loose = lo; exts() }
     p = invUsePlan(its, picks, skips(), 'guotu');
-    h = p.use.map(function(u){ return esc(u.name) + ' ×' + u.qty + (u.id ? '' : '<span class="bk-err" style="display:inline">（國圖還沒選是哪個品項，先記著）</span>') }).join('、');
+    p.use = p.use.concat(extOk().map(function(x){ return { id: x.materialId, name: x.name, qty: x.qty } }));
+    p.use = p.use.filter(function(u, i){ var a = u.id && p.use.filter(function(v){ return v.id === u.id }); if (!a) return true; if (a[0] !== u) return false; u.sum = a.reduce(function(s, v){ return s + v.qty }, 0); return true });
+    h = p.use.map(function(u){ return esc(u.name) + ' ×' + (u.sum || u.qty) + (u.id ? '' : '<span class="bk-err" style="display:inline">（國圖還沒選是哪個品項，先記著）</span>') }).join('、');
     $('gk-mats').innerHTML = (h || '沒有會自動扣的材料') + (p.miss.length ? '<br>還沒建用料表，不會扣：' + esc(p.miss.join('、')) : '');
   }
   function exts(){
     var l = sortInvItems(getInvStoreByName('guotu').items.filter(function(x){ return !x.noStock && x.cat !== '顏料' }));
-    $('gk-ext').innerHTML = ext.map(function(x, i){ return '<div class="bk-irow" style="display:flex;gap:6px;margin-top:6px"><select data-xm="' + i + '" style="flex:1;min-width:0"><option value="">選國圖的材料…</option>' +
+    $('gk-ext').innerHTML = ext.map(function(x, i){ return !isLoose(x) ? '' : '<div class="bk-irow" style="display:flex;gap:6px;margin-top:6px"><select data-xm="' + i + '" style="flex:1;min-width:0"><option value="">選國圖的材料…</option>' +
       l.map(function(m){ return '<option value="' + m.id + '"' + (String(m.id) === String(x.materialId) ? ' selected' : '') + '>' + esc(m.name) + '</option>' }).join('') +
       '</select><input data-xq="' + i + '" inputmode="numeric" style="width:64px" value="' + esc(x.qty) + '"><button type="button" class="bk-mini" data-xd="' + i + '" style="width:auto;margin:0">✕</button></div>' }).join('') +
       (ext.length ? '<div class="bk-left">只扣國圖庫存；有加收的話，直接加在課程金額。</div>' : '');
     $('gk-ext').querySelectorAll('[data-xm]').forEach(function(e){ e.onchange = function(){ ext[+e.dataset.xm].materialId = e.value; mats() } });
     $('gk-ext').querySelectorAll('[data-xq]').forEach(function(e){ e.oninput = function(){ ext[+e.dataset.xq].qty = +e.value || 0; mats() } });
-    $('gk-ext').querySelectorAll('[data-xd]').forEach(function(e){ e.onclick = function(){ ext.splice(+e.dataset.xd, 1); exts(); mats() } });
+    $('gk-ext').querySelectorAll('[data-xd]').forEach(function(e){ e.onclick = function(){ ext.splice(+e.dataset.xd, 1); loose = ext.map(isLoose).join(); exts(); mats() } });
   }
-  $('gk-exadd').onclick = function(){ ext.push({ materialId: '', qty: 1 }); exts() };
+  $('gk-exadd').onclick = function(){ ext.push({ materialId: '', qty: 1 }); loose = ext.map(isLoose).join(); exts() };
   exts(); mats();
   window.bkGt.items({ store: 'guotu', tmpl: b.items ? { items: b.items } : null, text: b.course || '', keepAmt: !!amt0, total: amt0, fit: true, repeat: !amt0,
     box: 'gk-items', sum: 'gk-sum', add: 'gk-add', people: function(){ return +b.people || 1 }, phone: function(){ return b.phone || '' }, date: function(){ return on },
@@ -469,7 +483,7 @@ window.gtCk = async function(id){
     if (on > ymd(new Date()) && !confirm('這堂課是 ' + on + '，還沒到。確定現在就核銷嗎？')) return;
     /* 會員價、單次原價的畫布是當場挑的，跟旗艦一樣問一次 */
     var ask = its.filter(function(x){ return invNeedsCanvasReminder(x.name, x.spec) }).map(function(x){ return x.name + (x.spec ? '（' + x.spec + '）' : '') });
-    if (ask.length && skips().indexOf('畫布') < 0 && !confirm('「' + ask.join('、') + '」這次有用新畫布嗎？\n\n・有用新畫布 → 按「取消」，在「另外用到的材料」選畫布\n・接續上次的畫、沒用新畫布 → 按「確定」直接核銷')) return;
+    if (ask.length && !skips().some(function(x){ return (x.cat || x) === '畫布' }) && !confirm('「' + ask.join('、') + '」這次有用新畫布嗎？\n\n・有用新畫布 → 按「取消」，在「另外用到的材料」選畫布\n・接續上次的畫、沒用新畫布 → 按「確定」直接核銷')) return;
     busy = true; this.disabled = true; this.textContent = '核銷中…';
     var ok = false, useIts = its, useExt = extOk(), useSkip = skips();
     try { ok = await call(body, on) } finally { busy = false }
@@ -493,7 +507,7 @@ window.gtVoid = async function(id){
   if (!confirm('作廢 ' + b.name + ' 的核銷？\n\n' + (+c.useSessions ? '會退回 ' + c.useSessions + ' 堂給 ' + (c.payerName || c.payerPhone) + '。' : +c.usePoints ? '會退回 ' + (+c.usePoints).toLocaleString() + ' 點給 ' + (c.payerName || c.payerPhone) + '。' : +c.due ? '當天收的 $' + (+c.due).toLocaleString() + ' 要不要退請另外處理。' : '') + (+c.bonus ? '會收回紅利 ' + c.bonus + ' 點。' : '') + '已扣的材料會退回國圖庫存。\n預約會留著，可以重新核銷。')) return;
   busy = true; var ok = false; try { ok = await call({ op: 'void', id: id }) } finally { busy = false }
   if (!ok) return;
-  keepExt[id] = gtUsed(id).filter(function(r){ return r.kind === 'addon' }).map(function(r){ return { materialId: r.itemId, qty: r.qty } });
+  keepExt[id] = gtUsed(id).filter(function(r){ return r.kind === 'addon' }).map(function(r){ return { materialId: r.itemId, qty: r.qty, swap: r.swap } });
   releaseInvAutoUse(id, 'guotu'); save(); draw();
   if (typeof renderInventory === 'function') try { renderInventory() } catch (e) {}
 };

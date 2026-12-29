@@ -465,8 +465,8 @@ function invNeedsCanvasReminder(name, spec) {
 }
 
 // picks: { 群組key: 選中的 itemId }。沒給就用群組裡的第一個。
-// skipCats: 這筆訂單的加購裡已經另外扣過的分類（例如客人升級大尺寸畫布，加購已經扣了那張大的），
-//   課程用料表裡屬於同一分類的項目就不要重複扣——原本規格內附的那張畫布客人根本沒用到。
+// skipCats: 這筆訂單的加購裡已經另外扣過的東西（例如客人升級大尺寸畫布，加購已經扣了那張大的），用 invSwapSkips 產生。
+//   字串＝整個分類不扣；{cat,qty,src}＝換掉幾張就只抵幾張（2026-12-29：4 位裡 2 位換尺寸，另外 2 位的照扣）。
 // inStore：'flagship'（預設）或 'guotu'，只會動那一間店的庫存。
 function consumeInvForBooking(bookingId, dateStr, items, picks, skipCats, inStore) {
   var res = { ok: [], miss: [], wait: [] }, store = inStore || 'flagship';
@@ -501,7 +501,8 @@ function invUsePlan(items, picks, skipCats, inStore) {
   var out = { use: [], miss: [] };
   picks = picks || {};
   var skipSet = {};
-  (skipCats || []).forEach(function(c){ if (c) skipSet[c] = true });
+  var offs = [];
+  (skipCats || []).forEach(function(c){ if (c && c.cat) offs.push(c); else if (c) skipSet[c] = true });
   var matById = {};
   invRecipeMats().forEach(function(m){ matById[String(m.id)] = m });
   var pool = {};                           // itemId -> 合併後的用量
@@ -534,7 +535,20 @@ function invUsePlan(items, picks, skipCats, inStore) {
       if (q > 0) pool[x.id] = (pool[x.id] || 0) + q;
     });
   });
+  /* 換尺寸：知道換掉哪一種的先抵那一種，剩下的抵同分類 */
+  offs = offs.map(function(o) {
+    var q = +o.qty || 0, k = o.src, t = k && pool[k] > 0 ? Math.min(pool[k], q) : 0;
+    if (t) pool[k] -= t;
+    return { cat: o.cat, qty: q - t };
+  });
+  offs.forEach(function(o) {
+    Object.keys(pool).forEach(function(id) {
+      if (!(o.qty > 0) || !matById[id] || matById[id].cat !== o.cat) return;
+      var t = Math.min(pool[id], o.qty); pool[id] -= t; o.qty -= t;
+    });
+  });
   Object.keys(pool).forEach(function(id) {
+    if (!(pool[id] > 0)) return;
     var m = matById[id], to = id, own = m;
     if (inStore === 'guotu') {
       to = invGtTarget(id);
@@ -546,6 +560,78 @@ function invUsePlan(items, picks, skipCats, inStore) {
     out.use.push({ src: id, id: to, name: own ? own.name : INV_GONE, unit: own ? (own.unit || '') : '', qty: pool[id] });
   });
   return out;
+}
+
+/* ── 每個人用的畫布／框（2026-12-29）──
+   核銷畫面一張一列，哪一位換尺寸就改哪一列。換掉的存成一筆加購，帶 swap:{key,src,who}：
+   key 認得是哪一列、src 是原本那張（用料表的旗艦編號）、who 是給人看的「水晶漾花 第2位」。兩間店共用。 */
+var INV_SWAP_CATS = ['畫布', '框木板'];
+function invSwapRows(items, picks, inStore) {
+  var out = [], cnt = {}, mats = invRecipeMats();
+  (items || []).forEach(function(it) {
+    var name = String(it.name || '').trim(), n = +it.qty || 1, seen = {};
+    var ck = name + (String(it.spec || '').trim() ? '|' + String(it.spec).trim() : '');
+    var r = (S.recipes || {})[ck] || (S.recipes || {})[name];
+    if (!name || !r || !r.items) return;
+    var grp = {};
+    r.items.forEach(function(x) {
+      var g = String(x.grp || '').trim(), w = (picks || {})[ck + '||' + g];
+      if (!g) return;
+      if (grp[g] === undefined) grp[g] = String(x.id);
+      if (w != null && String(x.id) === String(w)) grp[g] = String(w);
+    });
+    r.items.forEach(function(x) {
+      var g = String(x.grp || '').trim(), id = String(x.id);
+      if (g && grp[g] !== id) return;
+      var m = mats.find(function(y){ return String(y.id) === id });
+      if (!m || m.noStock || INV_SWAP_CATS.indexOf(m.cat) < 0) return;
+      var nm = m.name, own0 = id, q = Math.round((+x.qty || 0) * n * 100) / 100, per = +x.qty || 1;
+      if (inStore === 'guotu') {
+        var to = invGtTarget(id), own = to && to !== 'skip' && getInvStoreByName('guotu').items.find(function(y){ return String(y.id) === to });
+        if (to === 'skip' || own && own.noStock) return;
+        if (own) nm = own.name;
+        own0 = own ? to : '';
+      }
+      if (q !== Math.floor(q) || q > 40) return;      /* 半張、地毯這類不是一人一張的，照用料表扣就好 */
+      for (var i = 0; i < q; i++) {
+        var ks = ck + '>' + id; cnt[ks] = (cnt[ks] || 0) + 1;
+        out.push({ key: ks + '>' + cnt[ks], src: id, own: own0, cat: m.cat, name: nm, course: name,
+          who: name + ' 第' + Math.ceil(cnt[ks] / Math.max(1, per)) + '位' });
+      }
+    });
+  });
+  return out;
+}
+/* 加購清單 → invUsePlan 的 skipCats。畫布、框木板換幾張抵幾張；其他（公仔、燈…）是多買的，不會取代課程附的，照扣。
+   2026-12-29 以前是同分類整類不扣，加購一隻公仔，課程附的配件就全部漏扣。 */
+function invSwapSkips(list, matOf) {
+  return (list || []).map(function(a) {
+    if (!a) return null;
+    var m = a.materialId ? matOf(a.materialId) : null;
+    if (!m) return !a.materialId && /畫布/.test(String(a.name || '')) ? { cat: '畫布', qty: +a.qty || 1 } : null;
+    return INV_SWAP_CATS.indexOf(m.cat) >= 0 ? { cat: m.cat, qty: +a.qty || 1, src: a.swap && a.swap.src } : null;
+  }).filter(Boolean);
+}
+/* 改了課程、人數，那一位不在了：他換的尺寸先收起來（不扣、不收費），改回來會自動恢復。list、off 直接改，回傳有沒有動到 */
+function invSwapSync(rows, list, off) {
+  var has = function(l, k){ return l.some(function(a){ return a.swap && a.swap.key === k }) }, n = 0, i, a;
+  for (i = list.length - 1; i >= 0; i--) { a = list[i];
+    if (a.swap && !rows.some(function(r){ return r.key === a.swap.key })) { list.splice(i, 1); off.push(a); n++ } }
+  for (i = off.length - 1; i >= 0; i--) { a = off[i];
+    if (rows.some(function(r){ return r.key === a.swap.key })) { off.splice(i, 1); n++; if (!has(list, a.swap.key)) list.push(a) } }
+  return n > 0;
+}
+function invSwapHtml(rows, list, opts, h) {
+  if (!rows.length) return '';
+  var many = rows.some(function(r){ return r.course !== rows[0].course });
+  return rows.map(function(r) {
+    var a = list.filter(function(x){ return x.swap && x.swap.key === r.key })[0], has = false;
+    var o = opts.filter(function(m){ return m.cat === r.cat && String(m.id) !== r.own }).map(function(m) {
+      var on = a && String(a.materialId) === String(m.id); if (on) has = true;
+      return '<option value="' + h(m.id) + '"' + (on ? ' selected' : '') + '>' + h(m.name) + '</option>' }).join('');
+    if (a && !has) o = '<option value="' + h(a.materialId) + '" selected>' + h(a.name || '已選的品項') + '</option>' + o;
+    return '<div class="bk-irow"><span style="flex:0 0 ' + (many ? '42%' : '64px') + ';font-size:14px;line-height:1.35">' + h(many ? r.who : r.who.slice(r.course.length + 1)) + '</span>' +
+      '<select data-sw="' + h(r.key) + '"' + (a ? ' style="font-weight:700;border-color:#B8860B"' : '') + '><option value="">' + h(r.name) + '（原本附的）</option>' + o + '</select></div>' }).join('');
 }
 
 /* ── 國圖的材料對照（2026-12-23）──
@@ -581,22 +667,26 @@ function consumeInvForAddons(bookingId, dateStr, addons, inStore) {
   var res = { ok: [], skip: [] };
   if (!bookingId || !addons || !addons.length) return res;
   var store = inStore || 'flagship';
-  var pool = {};
+  var pool = {}, one = [];
   addons.forEach(function(a) {
     if (!a) return;
     if (!a.materialId) { if (a.name) res.skip.push(a.name); return; }
     var q = +a.qty || 0;
-    if (q > 0) pool[a.materialId] = (pool[a.materialId] || 0) + q;
+    if (!(q > 0)) return;
+    /* 某一位換的尺寸自己一筆、記下是誰，以後查得到 */
+    if (a.swap) one.push({ id: String(a.materialId), qty: q, swap: a.swap });
+    else pool[a.materialId] = (pool[a.materialId] || 0) + q;
   });
-  var ids = Object.keys(pool);
-  if (!ids.length) return res;
+  Object.keys(pool).forEach(function(id){ one.push({ id: id, qty: pool[id] }) });
+  if (!one.length) return res;
   var day = invUseDay(store, dateStr), mats = getInvStoreByName(store).items;
   var now = Date.now();
-  ids.forEach(function(id) {
-    var m = mats.find(function(x){ return String(x.id) === String(id) });
-    day.push({ itemId: id, qty: pool[id], bookingId: bookingId,
-      course: '加購', kind: 'addon', savedAt: now });
-    res.ok.push({ name: m ? m.name : ('#' + id), qty: pool[id], unit: m ? (m.unit || '') : '' });
+  one.forEach(function(u) {
+    var m = mats.find(function(x){ return String(x.id) === u.id });
+    var rec = { itemId: u.id, qty: u.qty, bookingId: bookingId, course: '加購', kind: 'addon', savedAt: now };
+    if (u.swap) { rec.swap = u.swap; rec.course = u.swap.who + ' 換尺寸'; }
+    day.push(rec);
+    res.ok.push({ name: m ? m.name : ('#' + u.id), qty: u.qty, unit: m ? (m.unit || '') : '' });
   });
   save();
   return res;

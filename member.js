@@ -880,7 +880,7 @@ function mbRecRowHtml(r, keys, name){
   }
   var cvTxt = Object.keys(r.canvas).map(function(n){ return n + ' ×' + r.canvas[n] }).join('、');
   var addTxt = r.addons.map(function(a){
-    return (a.name || '未命名') + (+a.qty > 1 ? ' ×' + a.qty : '') + ' $' + (+a.amt || 0).toLocaleString() }).join('、');
+    return (a.swap && a.swap.who ? a.swap.who + ' 換 ' : '') + (a.name || '未命名') + (+a.qty > 1 ? ' ×' + a.qty : '') + ' $' + (+a.amt || 0).toLocaleString() }).join('、');
   return '<div class="mb-rec-row" style="padding:9px 2px;border-bottom:1px solid var(--border)">' +
     '<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline">' +
       '<span style="font-size:var(--fs-xs);color:var(--text2);white-space:nowrap">' + mbEsc(b.date || '') + (b.slot ? '　' + mbEsc(b.slot) : '') + '</span>' +

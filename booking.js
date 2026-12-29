@@ -237,6 +237,8 @@ function bkMatById(id){
 function ckIsCustomCanvas(a){
   return !!a&&!a.materialId&&/畫布/.test(String(a.name||""));
 }
+/* 加購給人看的名稱：某一位換尺寸的，前面帶「水晶漾花 第2位 換」 */
+function bkAddonLabel(a){ return (a.swap&&a.swap.who?a.swap.who+" 換 ":"")+(a.name||"未命名") }
 /* 舊核銷紀錄的加購只存了品名，開「修正核銷」時比對一次，對得上就自動接回庫存品項 */
 function bkMatByName(nm){
   var k=String(nm==null?"":nm).replace(/\s/g,"").toLowerCase();
@@ -3932,7 +3934,7 @@ function bkCard(b){
       lines+='<div class="bk-dline"><span>課程・'+esc(bkWayName(c.coursePay2))+'</span><b>$'+
         (+c.courseAmt2).toLocaleString()+'</b></div>';
     (c.addons||[]).forEach(function(a){
-      lines+='<div class="bk-dline"><span>加購・'+esc(a.name||"未命名")+'</span><b>$'+
+      lines+='<div class="bk-dline"><span>加購・'+esc(bkAddonLabel(a))+'</span><b>$'+
         (+a.amt||0).toLocaleString()+'</b></div>';
     });
     if(+c.depositAmt)
@@ -4690,6 +4692,7 @@ async function bkCheckout(id){
      或補差額的狀況，系統算的不該把人手改的蓋掉。
      修正核銷時載進來的舊加購一律當作手填，金額原封不動。 */
   addons.forEach(function(a){ if(!a)return;
+    a.wayEdited=true;   /* 舊的付款方式照原本的 */
     if(+a.amt>0)a.amtEdited=true;
     /* 選了庫存品項又存成 $0 的，當初就是確定沒加收，修正核銷時不能被售價蓋掉，也不用再填一次 */
     else if(a.materialId){ a.amtEdited=true; a.amtZero=true }
@@ -4736,6 +4739,7 @@ async function bkCheckout(id){
      '<input id="ckAmt2" inputmode="numeric" placeholder="金額" value="'+(course.amt2||"")+'">'+
      '<div class="bk-ways" id="ckWays2" style="margin-top:8px"></div>'+
      '<div class="bk-left">例如兩人一起來，一人扣堂數、一人扣點數；或堂數不夠，差的用點數補。</div></div>'+
+   '<div id="ckMats"></div>'+
    '<div class="bk-f"><label>加價項目（畫布、公仔、補差額等）</label><div id="ckAdd"></div>'+
      '<button class="bk-mini" id="ckAddNew">＋ 新增一項</button><div id="ckAddWarn"></div></div>'+
    '<div class="bk-f"><label style="display:flex;align-items:center;gap:7px">'+
@@ -4748,7 +4752,6 @@ async function bkCheckout(id){
      '<div class="bk-left" id="ckGiftHint"></div></div>'+
    '<div class="bk-f"><label>上課老師（可複選）</label><div class="bk-ways" id="ckTs"></div>'+
      '<div class="bk-left" id="ckTHint"></div></div>'+
-   '<div id="ckMats"></div>'+
    '<div class="bk-calc" id="ckCalc"></div>'+
    '<div class="bk-act"><button class="bk-cancel" id="ckX">取消</button>'+
      '<button class="bk-save" id="ckOK">'+(old?"確認修正":"確認核銷")+'</button></div>');
@@ -4805,7 +4808,7 @@ async function bkCheckout(id){
       } });
     box.querySelectorAll("input[data-cf=qty]").forEach(function(el){
       el.oninput=function(){
-        ckItems[+el.dataset.cr].qty=+el.value||0; ckItemsDirty=true; calc();
+        ckItems[+el.dataset.cr].qty=+el.value||0; ckItemsDirty=true; drawMats(); calc();
       } });
     box.querySelectorAll("[data-cdel]").forEach(function(el){
       el.onclick=function(){
@@ -4823,14 +4826,16 @@ async function bkCheckout(id){
 
   /* 課程用料裡標了群組的材料，一組列一行讓老師點選。
      沒標群組的課程完全不受影響，這一區直接不出現。 */
+  /* 換尺寸的加價跟課程同一種付款方式；課程扣堂數的話，會員扣點、其他收現 */
+  function ckSwWay(){ return course.way&&course.way!=="sessions"?course.way:(payer?"points":"cash") }
+  var swTouch=false, swOff=[];
   function drawMats(){
     var box=document.getElementById("ckMats"); if(!box)return;
     var gs=[];
     try{
       if(typeof invRecipeGroups==="function")gs=invRecipeGroups(ckItemsOut())||[];
     }catch(e){ gs=[] }
-    if(!gs.length){ box.innerHTML=""; return }
-    var h='<div class="bk-f"><label>材料選擇</label>';
+    var h=gs.length?'<div class="bk-f"><label>材料選擇</label>':'';
     gs.forEach(function(g){
       if(picks[g.key]==null)picks[g.key]=String(g.opts[0].id);
       h+='<div class="bk-mgrp"><div class="bk-mgh">'+esc(g.grp)+
@@ -4840,10 +4845,30 @@ async function bkCheckout(id){
              '" data-mg="'+esc(g.key)+'" data-mo="'+esc(o.id)+'">'+esc(o.name)+'</div>' }).join("")+
          '</div></div>';
     });
-    h+='<div class="bk-left">扣庫存只扣選中的那一項。</div></div>';
+    if(gs.length)h+='<div class="bk-left">扣庫存只扣選中的那一項。</div></div>';
+    var its=ckItemsOut(), rows=invSwapRows(its,picks,"flagship"), plan=invUsePlan(its,picks,invSwapSkips(addons,bkMatById),"flagship"), sum={}, ord=[];
+    if((ckItemsDirty||swTouch)&&invSwapSync(rows,addons,swOff)){ drawAddons(); plan=invUsePlan(its,picks,invSwapSkips(addons,bkMatById),"flagship") }
+    var man=addons.reduce(function(s,a){ var m=!a.swap&&a.materialId?bkMatById(a.materialId):null; return s+(m&&m.cat==="畫布"?+a.qty||0:0) },0);
+    if(rows.length)h+='<div class="bk-f"><label>每位用的畫布／框（有換尺寸就改那一位）</label>'+invSwapHtml(rows,addons,bkAddonMats(),esc)+
+      '<div class="bk-left">換了會自動加到下面「加價項目」，記得看金額；不用再另外新增。'+
+      (man?'<br>加價項目裡另外有手動加的畫布 '+man+' 張，會抵掉原本附的 '+man+' 張。':'')+
+      (swOff.length?'<br><b style="color:#B3261E">課程或人數改了，這些換尺寸已取消：'+esc(swOff.map(bkAddonLabel).join("、"))+'</b>':'')+'</div></div>';
+    plan.use.concat(addons.filter(function(a){ return a.materialId&&+a.qty>0 })).forEach(function(u){
+      if(!sum[u.name]){ sum[u.name]=0; ord.push(u.name) } sum[u.name]+=+u.qty });
+    if(ord.length||plan.miss.length)h+='<div class="bk-info"><b>這次會扣的庫存</b><br>'+(ord.length?ord.map(function(n){ return esc(n)+" ×"+Math.round(sum[n]*100)/100 }).join("、"):"沒有會自動扣的材料")+
+      (plan.miss.length?'<br>還沒建用料表，不會扣：'+esc(plan.miss.join("、")):"")+'</div>';
     box.innerHTML=h;
+    box.querySelectorAll("[data-sw]").forEach(function(el){ el.onchange=function(){
+      var r=rows.filter(function(x){ return x.key===el.dataset.sw })[0], a=addons.filter(function(x){ return x.swap&&x.swap.key===el.dataset.sw })[0], m=bkMatById(el.value);
+      if(!m){ if(a)addons.splice(addons.indexOf(a),1) }
+      else{
+        if(!a){ a={way:ckSwWay()}; addons.push(a) }
+        a.swap={key:r.key,src:r.src,who:r.who}; a.materialId=m.id; a.name=m.name; a.qty=1;
+        a.unitPrice=bkMatPrice(m); a.amtEdited=false; a.amtZero=false; a.amt=a.unitPrice!=null?a.unitPrice:0;
+      }
+      drawAddons(); drawMats(); calc() } });
     box.querySelectorAll("[data-mg]").forEach(function(el){
-      el.onclick=function(){ picks[el.dataset.mg]=el.dataset.mo; drawMats() } });
+      el.onclick=function(){ picks[el.dataset.mg]=el.dataset.mo; swTouch=true; drawMats(); calc() } });
   }
   drawMats();
 
@@ -4873,7 +4898,8 @@ async function bkCheckout(id){
         }else if(prev==="sessions"&&next!=="sessions"){
           if(!(+amtEl.value>0)){ amtEl.value=courseList||""; course.amt=courseList||0 }
         }
-        course.way=next; drawWays(); calc();
+        course.way=next; drawWays();
+        addons.forEach(function(a){ if(a.swap&&!a.wayEdited)a.way=ckSwWay() }); drawAddons(); calc();
       } });
   }
   function drawAddons(){
@@ -4894,10 +4920,11 @@ async function bkCheckout(id){
     document.getElementById("ckAdd").innerHTML=addons.map(function(a,i){
       var isOther=!a.materialId;
       return '<div class="bk-addon">'+
+        (a.swap?'<div style="flex:1 0 100%;font-size:14px;font-weight:700">'+esc(a.swap.who)+' 換尺寸</div>':'')+
         '<select class="am" data-i="'+i+'">'+optsFor(a.materialId)+'</select>'+
         (isOther
           ? '<input class="an" data-i="'+i+'" placeholder="品名" value="'+esc(a.name||"")+'">'
-          : '<input class="aq" data-i="'+i+'" inputmode="numeric" placeholder="數量" value="'+(a.qty||1)+'">')+
+          : '<input class="aq" data-i="'+i+'" inputmode="numeric" placeholder="數量"'+(a.swap?' disabled':'')+' value="'+(a.qty||1)+'">')+
         '<input class="av" data-i="'+i+'" inputmode="numeric" placeholder="金額" value="'+(a.amt||(a.amtZero?"0":""))+'">'+
         '<select class="aw" data-i="'+i+'">'+PAYWAYS.map(function(p){
           return '<option value="'+p.k+'"'+(a.way===p.k?" selected":"")+
@@ -4913,6 +4940,7 @@ async function bkCheckout(id){
     document.querySelectorAll("#ckAdd .am").forEach(function(el){ el.onchange=function(){
       var a=addons[+el.dataset.i];
       a.amtZero=false;
+      if(a.swap){ var m0=bkMatById(a.materialId), m1=bkMatById(el.value); if(!m0||!m1||m0.cat!==m1.cat)delete a.swap }   /* 改成別類的東西就不是換尺寸了 */
       if(!el.value){ a.materialId=null; a.qty=0; a.unitPrice=null; }
       else{ var m=bkMatById(el.value);
         a.materialId=m?m.id:el.value; a.name=m?m.name:"";
@@ -4920,8 +4948,8 @@ async function bkCheckout(id){
         /* 換品項＝重新開始，之前手改的金額不再沿用 */
         a.unitPrice=bkMatPrice(m); a.amtEdited=false;
         if(a.unitPrice!=null)a.amt=a.unitPrice*(+a.qty||1); }
-      drawAddons(); calc() } });
-    document.querySelectorAll("#ckAdd .an").forEach(function(el){ el.oninput=function(){ addons[+el.dataset.i].name=el.value } });
+      drawAddons(); drawMats(); calc() } });
+    document.querySelectorAll("#ckAdd .an").forEach(function(el){ el.oninput=function(){ addons[+el.dataset.i].name=el.value; drawMats() } });
     document.querySelectorAll("#ckAdd .aq").forEach(function(el){ el.oninput=function(){
       var a=addons[+el.dataset.i];
       a.qty=+el.value||0;
@@ -4930,14 +4958,14 @@ async function bkCheckout(id){
         var av=document.querySelector('#ckAdd .av[data-i="'+el.dataset.i+'"]');
         if(av)av.value=a.amt||"";
       }
-      calc() } });
+      drawMats(); calc() } });
     document.querySelectorAll("#ckAdd .av").forEach(function(el){ el.oninput=function(){
       var a=addons[+el.dataset.i]; a.amt=+el.value||0; a.amtEdited=true;
       /* 空白＝忘了填，打 0＝確定沒加收，兩個都是 0 元但意思不一樣 */
       a.amtZero=el.value.trim()!==""&&a.amt===0;
       calc() } });
-    document.querySelectorAll("#ckAdd .aw").forEach(function(el){ el.onchange=function(){ addons[+el.dataset.i].way=el.value; calc() } });
-    document.querySelectorAll("#ckAdd .ax").forEach(function(el){ el.onclick=function(){ addons.splice(+el.dataset.i,1); drawAddons(); calc() } });
+    document.querySelectorAll("#ckAdd .aw").forEach(function(el){ el.onchange=function(){ addons[+el.dataset.i].way=el.value; addons[+el.dataset.i].wayEdited=true; calc() } });
+    document.querySelectorAll("#ckAdd .ax").forEach(function(el){ el.onclick=function(){ addons.splice(+el.dataset.i,1); drawAddons(); drawMats(); calc() } });
     var w=document.getElementById("ckAddWarn");
     if(w)w.innerHTML=mats.length?"":
       '<div class="bk-warn">庫存盤點還沒有品項（顏料不列入加購），現在加價只能手打品名，不會扣庫存。</div>';
@@ -5335,7 +5363,7 @@ async function bkCheckout(id){
       var due=Math.max(0,total-depAmt);
       var dt=new Date(b.date.replace(/\//g,"-")+"T00:00:00");
       var addonTxt=addons.map(function(a){
-        return (a.name||"未命名")+" $"+(+a.amt||0).toLocaleString() }).join("、");
+        return bkAddonLabel(a)+" $"+(+a.amt||0).toLocaleString() }).join("、");
       var log={date:b.date,month:dt.getMonth()+1,day:dt.getDate(),dept:"4F",
         customer:(b.customer&&b.customer.name)||"",phone:ownPhone||b.memberPhone||"",
         payerPhone:payer?payer.phone:"",teacher:t,teachers:teachers.slice(),
@@ -5389,10 +5417,8 @@ async function bkCheckout(id){
         /* 加購裡如果已經有畫布類的品項（例如客人升級大尺寸畫布另外收費），
            表示規格內附的那張畫布沒被用到，課程用料就不要重複扣同一類。
            2026-11-09 手打品名含「畫布」（訂做畫布，不進庫存）也算：標準畫布一樣沒用到。 */
-        var skipCats=addons.map(function(a){
-          var m=a.materialId&&typeof bkMatById==="function"?bkMatById(a.materialId):null;
-          if(!m&&ckIsCustomCanvas(a))return "畫布";
-          return m&&m.cat }).filter(Boolean);
+        /* 2026-12-29 改成換幾張抵幾張：3 位裡 1 位換尺寸，另外 2 位的照扣 */
+        var skipCats=invSwapSkips(addons,bkMatById);
         var r1=(typeof consumeInvForBooking==="function")
           ?consumeInvForBooking(id,b.date,outItems,picks,skipCats,"flagship"):{ok:[],miss:[]};   /* picks：畫面上「材料選擇」選的那一項，之前漏傳，一律扣第一個 */
         var r2=(typeof consumeInvForAddons==="function")
