@@ -447,6 +447,32 @@ var BK_HOUR_MIN=2, BK_HOUR_MAX=4;
    用 optgroup 分組，分類的順序照試算表由上而下，不另外排序——
    你在試算表怎麼排，下拉就怎麼出現，改順序不用動程式。
    順便把價格帶進選項，選之前就看得到，不用選完再確認。 */
+/* 預約存的課名＋尺寸 → 課程清單第幾項，找不到回 -1（2026-12-29）
+   課程管理改過尺寸的寫法（「35x24cm」→「4號畫布（厚）（35x24cm）」），舊預約就對不上，核銷會顯示「課表裡沒有」、也不扣材料。
+   先找一字不差的；沒有才比同一門課（這間店有開）的實際長寬。剛好只有一個符合、而且款式沒有衝突
+   （一邊只寫尺寸，或兩邊其他字一樣；「薄」對「厚」不算）才認，不然寧可留給人選。 */
+function bkSpecNorm(s){
+  return String(s||"").normalize("NFKC").toLowerCase().replace(/[×*＊]/g,"x").replace(/\s+/g,"");
+}
+function bkSpecSize(s){
+  var t=bkSpecNorm(s), m=t.match(/(\d+(?:\.\d+)?)(?:cm)?x(\d+(?:\.\d+)?)(?:cm)?/), sq=!m&&t.match(/(\d+(?:\.\d+)?)cm方形?/);
+  if(!m)m=sq; if(!m)return null;
+  return {k:m[1]+"x"+(sq?m[1]:m[2]), rest:t.replace(m[0],"").replace(/[()]/g,"")};
+}
+function bkCourseIdx(name,spec,store){
+  var sp=String(spec||""), same=[], i;
+  for(i=0;i<bkCourses.length;i++){
+    if(bkCourses[i].name!==name)continue;
+    if(String(bkCourses[i].spec||"")===sp)return i;
+    if(bkInStore(bkCourses[i],store))same.push(i);
+  }
+  function only(f){ var h=same.filter(f); return h.length===1?h[0]:-1 }
+  var n=bkSpecNorm(sp), z=bkSpecSize(sp), r;
+  if(!n)return -1;
+  r=only(function(k){ return bkSpecNorm(bkCourses[k].spec)===n });
+  if(r<0&&z)r=only(function(k){ var y=bkSpecSize(bkCourses[k].spec); return y&&y.k===z.k&&(!y.rest||!z.rest||y.rest===z.rest) });
+  return r;
+}
 function bkCourseOptions(sel,store){
   var order=[], byCat={};
   bkCourses.forEach(function(c,i){
@@ -4651,11 +4677,9 @@ async function bkCheckout(id){
      consumeInvForBooking 全部改讀這份即時的品項，不再讀預約單。 */
   var ckItems=[], ckItemsDirty=false;
   (b.items||[]).forEach(function(it){
-    var ci=-1;
-    bkCourses.forEach(function(c,i){
-      if(ci<0&&c.name===it.name&&String(c.spec||"")===String(it.spec||""))ci=i });
+    var ci=bkCourseIdx(it.name,it.spec,"flagship");
     ckItems.push({ ci: ci>=0?String(ci):"", qty:+it.qty||1,
-                   lostName: ci<0?(it.name||""):"" });
+                   lostName: ci<0?(it.name||""):"", lostSpec: ci<0?(it.spec||""):"" });
   });
   if(!ckItems.length)ckItems.push({ci:"",qty:0,lostName:""});
   /* 這次要扣幾堂。修正核銷時沿用原本扣的，新核銷預設等於人數。 */
@@ -4677,6 +4701,12 @@ async function bkCheckout(id){
   /* 二選一的材料。課程用料裡標了群組的，核銷時讓老師當場選一個，
      客人不用知道規格，庫存也不會兩個都被扣。 */
   var picks=(old&&old.matPicks)?JSON.parse(JSON.stringify(old.matPicks)):{};
+  /* 尺寸改過寫法的舊核銷：當時選的材料跟著搬到新名稱底下，不然修正時會變回第一個 */
+  (b.items||[]).forEach(function(it,i){
+    var r=ckItems[i], c=r&&r.ci!==""?bkCourses[+r.ci]:null; if(!c||String(c.spec||"")===String(it.spec||""))return;
+    var a=it.name+(it.spec?"|"+it.spec:"")+"||", z=c.name+(c.spec?"|"+c.spec:"")+"||";
+    Object.keys(picks).forEach(function(k){ if(k.indexOf(a)===0&&picks[z+k.slice(a.length)]===undefined)picks[z+k.slice(a.length)]=picks[k] });
+  });
   var autoMatched=false;
   var ppl=+b.people||1;
   var _ak=bkAK(b);
@@ -4730,7 +4760,7 @@ async function bkCheckout(id){
     ckItems.forEach(function(r){
       if(r.ci===""){
         /* 課表上找不到的舊品項，原樣留著，不要因為核銷就把它弄丟 */
-        if(r.lostName)out.push({name:r.lostName,spec:"",qty:+r.qty||1,price:0});
+        if(r.lostName)out.push({name:r.lostName,spec:r.lostSpec||"",qty:+r.qty||1,price:0});
         return;
       }
       var c=bkCourses[+r.ci]; if(!c)return;
@@ -4748,7 +4778,7 @@ async function bkCheckout(id){
     box.innerHTML=ckItems.map(function(r,i){
       var c=r.ci===""?null:bkCourses[+r.ci];
       var opts='<option value="">（不指定）</option>'+
-        (r.lostName?'<option value="" selected>'+esc(r.lostName)+'（原資料，課表裡沒有）</option>':'')+
+        (r.lostName?'<option value="" selected>'+esc(r.lostName+(r.lostSpec?'（'+r.lostSpec+'）':''))+'（原資料，課表裡沒有）</option>':'')+
         bkCourseOptions(r.ci,"flagship");
       return '<div class="bk-irow">'+
         '<select data-cr="'+i+'" data-cf="ci">'+opts+'</select>'+
@@ -5504,9 +5534,7 @@ function bkItemsUI(o){
   var mItems=[], mItemsDirty=false;
   if(tmpl&&tmpl.items&&tmpl.items.length){
     tmpl.items.forEach(function(it){
-      var ci=-1;
-      bkCourses.forEach(function(c,i){
-        if(ci<0&&c.name===it.name&&String(c.spec||"")===String(it.spec||""))ci=i });
+      var ci=bkCourseIdx(it.name,it.spec,o.store);
       var qty=+it.qty||1, price=+it.price||0;
       mItems.push({ ci: ci>=0?String(ci):"", qty:qty, amt:bkPairTotal(price,+it.pair||0,qty),
                     hours:+it.hours||0,
