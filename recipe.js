@@ -197,27 +197,42 @@ async function renderRecipe(){
   else if (noCost) h += '<div class="muted" style="margin-top:10px;font-size:13.5px">有 ' + noCost + ' 項材料還沒填單位成本，算出來的成本會偏低。</div>';
   h += '</div>';
 
-  h += '<div class="row" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="rc-search" placeholder="搜尋課程名稱" value="' +
+  h += '<div class="row" style="max-width:760px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="rc-search" placeholder="搜尋課程名稱" value="' +
        String(rcFilter).replace(/"/g, '&quot;') + '" style="flex:1 1 200px;font-size:16px;padding:9px 12px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box">' +
        (rcFilter ? '<button type="button" class="btn btn-outline" onclick="rcShowAll()">顯示全部課程</button>' : '') + '</div>';
 
-  h += '<table><thead><tr><th>課程</th><th style="width:70px">售價</th><th style="width:70px">成本</th>' +
-       '<th style="width:70px">毛利</th><th style="width:70px">毛利率</th><th style="width:120px">材料</th></tr></thead><tbody>';
+  /* 2026-12-29 大熊：螢幕寬的時候課名在最左、數字在最右，對不起來。
+     → 整張表收窄；同一門課收成一組，課名一行、下面每個尺寸一列 */
+  h += '<style>.rcl{max-width:760px;width:100%;table-layout:fixed;border-collapse:collapse;background:var(--bg2)}' +
+    '.rcl th,.rcl td{padding:9px 10px;font-size:15px;text-align:right;white-space:nowrap}.rcl th{font-size:13.5px;position:sticky;top:0;z-index:1}' +
+    '.rcl th:first-child,.rcl td:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;padding-left:22px}' +
+    '.rcl .g td{background:var(--bg3);font-weight:700;font-size:16px;padding:10px 12px;border-top:2px solid var(--border2)}' +
+    '.rcl .c td{background:none;font-weight:600;font-size:15px;color:var(--gold2);padding:18px 12px 6px;border:0}' +
+    '.rcl .r:hover td{background:var(--bg)}.rcl .btn-sm{width:100%;padding:6px 4px}' +
+    '.rcl .w1{width:76px}.rcl .w2{width:74px}.rcl .w3{width:100px}' +
+    '@media(max-width:560px){.rcl th,.rcl td{padding:8px 5px;font-size:14.5px}.rcl th:first-child,.rcl td:first-child{padding-left:10px}.rcl .w1{width:52px}.rcl .w3{width:76px}.rcl .hm{width:0;padding:0;font-size:0}}</style>';
+  h += '<table class="rcl"><thead><tr><th>尺寸／規格</th><th class="w1">售價</th><th class="w1">材料</th><th class="w1">剩下</th><th class="w2 hm">毛利率</th><th class="w3"></th></tr></thead><tbody>';
+  var groups = [], byName = {}, lastCat = null;
   list.forEach(function(c){
-    var k = rcKey(c), r = rcData()[k], cost = rcCost(k);
-    var n = r && r.items ? r.items.length : 0;
-    var gross = c.price - cost, rate = c.price ? Math.round(gross / c.price * 100) : 0;
-    h += '<tr>';
-    h += '<td>' + c.name + (c.spec ? '<span class="muted" style="font-size:13.5px">（' + c.spec + '）</span>' : '') +
-         (c.off ? ' <span class="muted" style="font-size:12px;border:1px solid var(--line,#ccc);border-radius:8px;padding:0 6px">下架中</span>' : '') + '</td>';
-    h += '<td style="text-align:right">' + (c.price ? c.price.toLocaleString() : '—') + '</td>';
-    h += '<td style="text-align:right">' + (n ? Math.round(cost).toLocaleString() : '—') + '</td>';
-    h += '<td style="text-align:right">' + (n && c.price ? gross.toLocaleString() : '—') + '</td>';
-    h += '<td style="text-align:right;color:' + (n && c.price ? (rate < 50 ? 'var(--red)' : 'var(--gold2)') : 'var(--text2)') + '">' +
-         (n && c.price ? rate + '%' : '—') + '</td>';
-    h += '<td><button class="btn-sm" onclick="rcEdit(\'' + encodeURIComponent(k) + '\')">' +
-         (n ? n + ' 項材料' : '＋ 建立') + '</button></td>';
-    h += '</tr>';
+    var gk = (c.cat || '') + '|' + c.name;
+    if (!byName[gk]) groups.push(byName[gk] = { cat: c.cat || '', name: c.name, rows: [] });
+    byName[gk].rows.push(c);
+  });
+  groups.forEach(function(g){
+    if (g.cat !== lastCat) { h += '<tr class="c"><td colspan="6">' + rcEsc(g.cat || '未分類') + '</td></tr>'; lastCat = g.cat }
+    h += '<tr class="g"><td colspan="6">' + rcEsc(g.name) + '</td></tr>';
+    g.rows.forEach(function(c){
+      var k = rcKey(c), r = rcData()[k], cost = rcCost(k), its = r && r.items || [], n = its.length;
+      var gone = its.some(function(x){ return !rcMat(x.id) }), ok = n && c.price && !gone;
+      var gross = c.price - cost, rate = c.price ? Math.round(gross / c.price * 100) : 0;
+      h += '<tr class="r"><td>' + rcEsc(c.spec || '單一規格') + (c.off ? ' <span class="muted" style="font-size:12px;border:1px solid var(--border2);border-radius:8px;padding:0 6px;white-space:nowrap">下架中</span>' : '') +
+        (gone ? '<div style="color:var(--red);font-size:13px">有材料被刪掉了，請重選</div>' : '') + '</td>' +
+        '<td>' + (c.price ? c.price.toLocaleString() : '—') + '</td>' +
+        '<td style="font-weight:700">' + (n && !gone ? Math.round(cost).toLocaleString() : '—') + '</td>' +
+        '<td>' + (ok ? Math.round(gross).toLocaleString() : '—') + '</td>' +
+        '<td class="hm" style="color:' + (ok ? (rate < 50 ? 'var(--red)' : 'var(--gold2)') : 'var(--text2)') + '">' + (ok ? rate + '%' : '—') + '</td>' +
+        '<td><button class="btn-sm" onclick="rcEdit(\'' + encodeURIComponent(k).replace(/'/g, '%27') + '\')">' + (n ? n + ' 項材料' : '＋ 建立') + '</button></td></tr>';
+    });
   });
   h += '</tbody></table>';
   if (!list.length) h += '<div class="empty">找不到符合的課程</div>';
@@ -359,12 +374,15 @@ function rcDrawModal(c, r){
     '.rcq-p input{width:54px}.rcq-b{display:flex;gap:3px;align-items:center}#rc-modal-body .rcq-b input{width:44px;height:38px;text-align:center}' +
     '.rcq-b button{width:38px;height:38px;border:1px solid var(--border2);border-radius:8px;background:#fff;color:var(--text);font-size:17px;cursor:pointer;touch-action:manipulation}.rcq-b button:disabled{opacity:.35}' +
     '.rcq-s{margin-left:auto;text-align:right;font-size:15.5px;font-weight:600}.rcq-x{width:28px;border:0;background:none;color:var(--red);font-size:16px;height:38px;padding:0;cursor:pointer}' +
+    '' +
+    '.rcqh{display:none}@media(min-width:600px){.rcq,.rcqh{display:grid;grid-template-columns:minmax(0,1fr) 128px 128px 72px 28px;gap:0 12px;align-items:center}.rcq{padding:5px 6px}.rcq-p{text-align:left}.rcqh{padding:4px 6px;font-size:13.5px;color:var(--text2)}.rcqh span:nth-child(3){text-align:center}.rcqh span:nth-child(4){text-align:right}}' +
     '.rch{font-size:15px;font-weight:600;color:var(--gold2);margin:16px 0 6px}.rct{display:flex;justify-content:space-between;padding:5px 6px;font-size:15.5px}</style>';
   h += '<h3 style="margin:0 0 2px">' + rcEsc(c.name) + (c.spec ? '（' + rcEsc(c.spec) + '）' : '') + '</h3>';
   h += '<div class="muted" style="font-size:14px">售價 $' + c.price.toLocaleString() + '　一個人做一份用到的量</div>';
 
-  if (quick.length) h += '<div class="rch">常用材料（按 ＋ 就加進來）</div>' + quick.map(function(m){ return rcRowHtml(m, find(m.id)) }).join('');
-  h += '<div class="rch">畫布、框和其他材料</div>' + rest.map(function(x){ return rcRowHtml(rcMat(x.id), x) }).join('');
+  var head = '<div class="rcqh"><span>材料</span><span>一份多少錢</span><span>用幾份</span><span>小計</span><span></span></div>';
+  if (quick.length) h += '<div class="rch">常用材料（按 ＋ 就加進來）</div>' + head + quick.map(function(m){ return rcRowHtml(m, find(m.id)) }).join('');
+  h += '<div class="rch">畫布、框和其他材料</div>' + (rest.length ? head : '') + rest.map(function(x){ return rcRowHtml(rcMat(x.id), x) }).join('');
   if (!rest.length) h += '<div class="muted" style="font-size:14px;padding:4px 6px">還沒選。畫布、框在下面找。</div>';
   h += '<input id="rc-addq" placeholder="🔍 找其他材料（例：4F、透明框、顏料）" style="width:100%;padding:9px 12px;box-sizing:border-box;margin-top:8px">';
   h += '<select id="rc-add" style="width:100%;margin-top:6px;padding:9px 10px">' + rcAddOpts(mats, '') + '</select>';
