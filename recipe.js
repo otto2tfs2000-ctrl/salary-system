@@ -201,8 +201,8 @@ async function renderRecipe(){
        String(rcFilter).replace(/"/g, '&quot;') + '" style="flex:1 1 200px;font-size:16px;padding:9px 12px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box">' +
        (rcFilter ? '<button type="button" class="btn btn-outline" onclick="rcShowAll()">顯示全部課程</button>' : '') + '</div>';
 
-  /* 2026-12-29 大熊：先是課名和數字隔太遠，收窄後又空一大片 → 一門課一張卡片，螢幕寬就自動排成兩三欄 */
-  h += '<style>.rcc{font-size:17px;font-weight:700;color:var(--gold2);margin:20px 0 8px}.rcg{columns:480px;column-gap:14px}' +
+  /* 2026-12-29 大熊：先是課名和數字隔太遠，收窄後又空一大片 → 一門課一張卡片，寬螢幕排兩欄（三欄太窄，長課名會斷成兩行） */
+  h += '<style>.rcc{font-size:17px;font-weight:700;color:var(--gold2);margin:20px 0 8px}.rcg{columns:2 480px;column-gap:16px}' +
     '.rck{break-inside:avoid;margin:0 0 14px;background:var(--bg2);border:1px solid var(--border);border-radius:12px;overflow:hidden}' +
     '.rcl{width:100%;table-layout:fixed;border-collapse:collapse;margin:0}' +
     '.rcl th,.rcl td{padding:7px 6px;font-size:15px;text-align:right;white-space:nowrap;border:0;background:none}.rcl td{border-top:1px solid var(--border)}' +
