@@ -153,6 +153,31 @@ function bkWayName(k){
   var p=PAYWAYS.filter(function(x){return x.k===k})[0];
   return p?p.n:"未指定";
 }
+/* ── 兩個 LINE Pay（2026-12-30 大熊：對帳分不出來）──
+   sys ＝預約系統開的帳單，付完自動記；link＝跟匯款資料一起傳給家長的 LINE Pay 網址，同事手動登記。
+   way 一律還是 "linepay"（報表、核銷都認這個），另外多存 lp 分是哪一個。
+   改版前手動登記的沒有 lp，不猜，只寫「LINE Pay」。國圖有自己的收款碼，不分。 */
+var LP_KINDS={sys:"LINE Pay（系統）",link:"LINE Pay（網址）"};
+function bkLpOf(d){
+  if(!d)return "";
+  if(d.by==="LINE Pay 自動")return "sys";
+  return LP_KINDS[d.lp]?d.lp:"";
+}
+function bkDepWayName(way,lp){ return way==="linepay"&&LP_KINDS[lp]||bkWayName(way) }
+/* 收訂金兩個表單共用的付款方式按鈕：LINE Pay 拆成兩顆 */
+function bkDepWaysDraw(boxId,way,lp,pick){
+  var box=document.getElementById(boxId), l=[];
+  PAYWAYS.forEach(function(p){
+    if(p.member)return;
+    if(p.k==="linepay")Object.keys(LP_KINDS).forEach(function(k){ l.push({k:p.k,lp:k,n:LP_KINDS[k]}) });
+    else l.push({k:p.k,lp:"",n:p.n});
+  });
+  box.innerHTML=l.map(function(p,i){
+    return '<div class="bk-way'+(way===p.k&&lp===p.lp?" on":"")+'" data-w="'+i+'">'+(p.lp?p.n.replace("（","<br>（"):p.n)+'</div>' }).join("");
+  box.querySelectorAll("[data-w]").forEach(function(el){
+    el.onclick=function(){ var p=l[+el.dataset.w]; pick(p.k,p.lp) } });
+}
+var LP_ASK="請選是哪一個 LINE Pay：\n・系統：客人在預約頁付的\n・網址：跟匯款資料一起傳給家長的那個網址";
 /* 訂金狀態：none（不用收）／points（預扣點數）／wait（待收）／paid（已收） */
 function bkDepState(b){
   var d=b&&b.deposit;
@@ -167,7 +192,7 @@ function bkDepState(b){
   if(d.method==="manual"&&d.status==="wait"&&bkIndexReady&&bkIsMember(b))return {s:"none"};
   var amt=(+d.amount>0)?+d.amount:DEPOSIT_AMT;
   if(d.status==="paid")
-    return {s:"paid",way:bkDepWay(d.paidWay)||w,amt:amt,date:d.paidDate||"",by:d.by||"",last5:d.last5||""};
+    return {s:"paid",way:bkDepWay(d.paidWay)||w,amt:amt,date:d.paidDate||"",by:d.by||"",last5:d.last5||"",lp:(bkDepWay(d.paidWay)||w)==="linepay"?bkLpOf(d):""};
   return {s:"wait",way:w,amt:amt};
 }
 /* 已收多少訂金可以在核銷時扣抵。預扣點數那條不算，它走點數流程 */
@@ -1153,7 +1178,7 @@ function bkHoldBannerHtml(){
       var ppl=(+h.adults||0)+(+h.kids||0);
       return '<div class="bk-hdrow"><span><b>'+esc(h.customer||"客人")+'</b>'+
         (h.phone?'　'+esc(h.phone):'')+
-        '<small>訂金 $'+(+h.amount||0).toLocaleString()+'・'+esc(bkWayName(h.way))+
+        '<small>訂金 $'+(+h.amount||0).toLocaleString()+'・'+esc(bkDepWayName(h.way,bkLpOf(h)))+
           (h.last5?'（末五碼 '+esc(h.last5)+'）':'')+'・'+esc(h.date||"")+' 收'+
           (ppl?'・'+ppl+' 位':'')+(h.by?'・'+esc(h.by)+' 登記':'')+
           (h.note?'<br>'+esc(h.note):'')+'</small></span>'+
@@ -1165,8 +1190,7 @@ function bkHoldBannerHtml(){
 function bkHoldSheet(holdId){
   var h=holdId?bkHolds.filter(function(x){ return x.id===holdId })[0]:null;
   if(holdId&&!h)return;
-  var way=(h&&h.way)||"linepay";
-  var ways=PAYWAYS.filter(function(p){ return !p.member });
+  var way=(h&&h.way)||"linepay", lp=way==="linepay"?bkLpOf(h):"";
   function needsLast5(w){ return w==="linepay"||w==="transfer" }
   var today=ds(new Date()).replace(/\//g,"-");
   bkSheet(
@@ -1191,10 +1215,7 @@ function bkHoldSheet(holdId){
      '<button class="bk-save" id="hdOK">'+(h?"儲存修改":"確認已收")+'</button></div>');
   document.getElementById("hdX").onclick=bkClose;
   function drawWays(){
-    document.getElementById("hdWays").innerHTML=ways.map(function(p){
-      return '<div class="bk-way'+(way===p.k?" on":"")+'" data-w="'+p.k+'">'+p.n+'</div>' }).join("");
-    document.querySelectorAll("#hdWays [data-w]").forEach(function(el){
-      el.onclick=function(){ way=el.dataset.w; drawWays() } });
+    bkDepWaysDraw("hdWays",way,lp,function(k,l){ way=k; lp=l; drawWays() });
     var wrap=document.getElementById("hdLast5Wrap");
     if(needsLast5(way)){
       wrap.style.display="block";
@@ -1221,13 +1242,14 @@ function bkHoldSheet(holdId){
     if(!g("hdName")){ alert("姓名必填"); return }
     if(!(a>0)){ alert("訂金金額要大於 0"); return }
     if(!d){ alert("請填收款日期"); return }
+    if(way==="linepay"&&!lp){ alert(LP_ASK); return }
     var dstr=d.replace(/-/g,"/");
     if(dstr>ds(new Date())&&!confirm("收款日期比今天還晚，確定嗎？"))return;
     var btn=this; btn.disabled=true; btn.textContent="處理中…";
     var rec={date:dstr,bookingId:"",hold:true,dept:"4F",kind:"deposit",
       customer:g("hdName"),phone:g("hdPhone"),
       adults:+g("hdAdult")||0,kids:+g("hdKid")||0,note:g("hdNote"),
-      amount:a,way:way,wayName:bkWayName(way),last5:needsLast5(way)?g("hdLast5"):"",
+      amount:a,way:way,lp:lp||null,wayName:bkDepWayName(way,lp),last5:needsLast5(way)?g("hdLast5"):"",
       classDate:"",slot:"",voided:false};
     try{
       var r;
@@ -3918,7 +3940,7 @@ function bkCard(b){
   if(dp.s==="wait")
     depTag='<span class="bk-tag w">待收 $'+dp.amt.toLocaleString()+(dp.way?'・'+esc(bkWayName(dp.way)):'')+'</span>';
   else if(dp.s==="paid")
-    depTag='<span class="bk-tag d">訂金 $'+dp.amt.toLocaleString()+'・'+esc(bkWayName(dp.way))+
+    depTag='<span class="bk-tag d">訂金 $'+dp.amt.toLocaleString()+'・'+esc(bkDepWayName(dp.way,dp.lp))+
       (dp.last5?'・末'+esc(dp.last5):'')+
       (dp.date?'　'+esc(dp.date.slice(5)):'')+'</span>';
   else if(dp.s==="points")
@@ -3938,7 +3960,7 @@ function bkCard(b){
         (+a.amt||0).toLocaleString()+'</b></div>';
     });
     if(+c.depositAmt)
-      lines+='<div class="bk-dline"><span>已收訂金・'+esc(bkWayName(c.depositWay))+'</span><b>−$'+
+      lines+='<div class="bk-dline"><span>已收訂金・'+esc(bkDepWayName(c.depositWay,dp.lp))+'</span><b>−$'+
         (+c.depositAmt).toLocaleString()+'</b></div>';
     if(+c.useGift)
       lines+='<div class="bk-dline"><span>🎁 贈送金折抵</span><b>−$'+(+c.useGift).toLocaleString()+'</b></div>';
@@ -4508,8 +4530,7 @@ async function bkDeposit(id){
   var today=ds(new Date());
   var date=dp.date||today;
   var paid=dp.s==="paid";
-  /* 只列真的會收到錢的方式，點數／堂數不是訂金 */
-  var ways=PAYWAYS.filter(function(p){ return !p.member });
+  var lp=dp.lp||"";
   /* LINE Pay、匯款這兩種要另外填末五碼，才有辦法跟明細對帳；
      現金、刷卡、文化幣當面收就知道是誰，不用再填 */
   function needsLast5(w){ return w==="linepay"||w==="transfer" }
@@ -4521,7 +4542,7 @@ async function bkDeposit(id){
    (paid?'<div class="bk-warn">這筆已經登記過了。改完會覆蓋原本的紀錄。</div>'
         :dp.s==="wait"
         ?'<div class="bk-info">客人在預約時選的是 <b>'+esc(bkWayName(dp.way))+
-          '</b>，請先確認錢真的收到了再按確認。</div>'
+          '</b>，請先確認錢真的收到了再按確認。'+(dp.way==="linepay"?'<br>用系統付的會自動變成已收；要在這裡手動按的，多半是付到我們傳的網址。':'')+'</div>'
         :'<div class="bk-info">這筆還沒有登記訂金，口頭約或電話約的客人也可以在這裡補登，'+
           '金額與方式請填實際收到的。</div>')+
    '<div class="bk-f"><label>訂金金額</label>'+
@@ -4541,10 +4562,7 @@ async function bkDeposit(id){
   document.getElementById("dpX").onclick=bkClose;
 
   function drawWays(){
-    document.getElementById("dpWays").innerHTML=ways.map(function(p){
-      return '<div class="bk-way'+(way===p.k?" on":"")+'" data-w="'+p.k+'">'+p.n+'</div>' }).join("");
-    document.querySelectorAll("#dpWays [data-w]").forEach(function(el){
-      el.onclick=function(){ way=el.dataset.w; drawWays() } });
+    bkDepWaysDraw("dpWays",way,lp,function(k,l){ way=k; lp=l; drawWays() });
     var wrap=document.getElementById("dpLast5Wrap");
     if(needsLast5(way)){
       wrap.style.display="block";
@@ -4559,7 +4577,7 @@ async function bkDeposit(id){
     this.disabled=true;
     try{
       await bkPatch("/bookings/"+id+"/deposit.json",
-        {status:"wait",paidWay:null,paidDate:null,paidAt:null,by:null});
+        {status:"wait",lp:null,last5:null,paidWay:null,paidDate:null,paidAt:null,by:null});
       if(b.deposit&&b.deposit.logId)
         await staffDb(salf("/deposits/"+b.deposit.logId+".json"),{method:"PATCH",
           headers:{"Content-Type":"application/json"},
@@ -4576,6 +4594,7 @@ async function bkDeposit(id){
     if(!(a>0)){ alert("訂金金額要大於 0"); return }
     if(!d){ alert("請填收款日期"); return }
     if(!way){ alert("請選收款方式"); return }
+    if(way==="linepay"&&!lp){ alert(LP_ASK); return }
     var dstr=d.replace(/-/g,"/");
     if(dstr>ds(new Date())&&!confirm("收款日期比今天還晚，確定嗎？"))return;
     var revive=b.status==="expired";
@@ -4590,7 +4609,7 @@ async function bkDeposit(id){
       var log={date:dstr,bookingId:id,dept:"4F",kind:"deposit",
         customer:(b.customer&&b.customer.name)||"",
         phone:(b.customer&&b.customer.phone)||b.memberPhone||"",
-        amount:a,way:way,wayName:bkWayName(way),last5:l5,
+        amount:a,way:way,lp:lp||null,wayName:bkDepWayName(way,lp),last5:l5,
         classDate:b.date,slot:b.actualTime||b.slot||"",
         by:(typeof ME!=="undefined"&&ME&&ME.displayName)||"",at:now,voided:false};
       if(logId){
@@ -4602,7 +4621,7 @@ async function bkDeposit(id){
         logId=r&&r.name||"";
       }
       await bkPatch("/bookings/"+id+"/deposit.json",{
-        status:"paid",amount:a,paidWay:way,paidDate:dstr,paidAt:now,last5:l5,
+        status:"paid",amount:a,paidWay:way,lp:lp||null,paidDate:dstr,paidAt:now,last5:l5,
         by:(typeof ME!=="undefined"&&ME&&ME.displayName)||"",logId:logId});
       if(revive)await bkPatch("/bookings/"+id+".json",{status:"new",expiredAt:null});
       bkClose(); bkRefresh();
@@ -5087,7 +5106,7 @@ async function bkCheckout(id){
     if(addTotal)h+="　加價 <b>$"+addTotal.toLocaleString()+"</b>";
     h+="　合計 <b>$"+total.toLocaleString()+"</b><br>";
     if(depAmt){
-      h+="已收訂金 <b>−$"+depAmt.toLocaleString()+"</b>（"+esc(bkWayName(depWay))+"）　"+
+      h+="已收訂金 <b>−$"+depAmt.toLocaleString()+"</b>（"+esc(bkDepWayName(depWay,bkDepState(b).lp))+"）　"+
          "當日應收 <b>$"+Math.max(0,total-depAmt).toLocaleString()+"</b><br>";
       if(total-depAmt<0)
         h+='<div class="bk-err">訂金比總金額還多，請先確認課程費用有沒有填錯</div>';
@@ -5372,7 +5391,7 @@ async function bkCheckout(id){
         courseAmt2:p2Amt,coursePay2:p2?p2.way:"",
         addons:addons,addonTotal:addTotal,addonText:addonTxt,
         total:total,byWay:byWay,bonus:bonus,useGift:gs.total,
-        depositAmt:depAmt,depositWay:depWay,due:due,
+        depositAmt:depAmt,depositWay:depWay,depositLp:(depAmt&&bkDepState(b).lp)||null,due:due,
         courseRev:courseRev,sessionUnit:sUnit?sUnit.unit:0,sessionPlan:sUnit?sUnit.plan:"",
         /* 課程排行要按課名分組，所以拆成陣列存，不要只存一串文字 */
         courses:outItems.map(function(i){
@@ -5388,7 +5407,7 @@ async function bkCheckout(id){
       var sumTxt=PAYWAYS.filter(function(p){return byWay[p.k]}).map(function(p){
         return p.n+" $"+byWay[p.k].toLocaleString() }).join("＋");
       if(gs.total)sumTxt=(sumTxt?sumTxt+"＋":"")+"🎁贈送金 $"+gs.total.toLocaleString();
-      if(depAmt)sumTxt=(sumTxt?sumTxt+"　·　":"")+"訂金 "+bkWayName(depWay)+" $"+depAmt.toLocaleString();
+      if(depAmt)sumTxt=(sumTxt?sumTxt+"　·　":"")+"訂金 "+bkDepWayName(depWay,bkDepState(b).lp)+" $"+depAmt.toLocaleString();
       var patch={attend:"in",status:"done",adults:nAdult,kids:nKid,people:nAdult+nKid,
         /* 核銷時改過課程就寫回預約單，卡片、月報、用料才會一致 */
         items:outItems,
@@ -5396,7 +5415,7 @@ async function bkCheckout(id){
           courseAmt2:p2Amt,coursePay2:p2?p2.way:"",addons:addons,addonTotal:addTotal,
           addonText:addonTxt,total:total,byWay:byWay,usePoints:usePt,useSessions:useSe,bonus:bonus,
           useGift:gs.total,giftUses:giftUses,
-          depositAmt:depAmt,depositWay:depWay,due:due,matPicks:picks,
+          depositAmt:depAmt,depositWay:depWay,depositLp:(depAmt&&bkDepState(b).lp)||null,due:due,matPicks:picks,
           courseRev:courseRev,sessionUnit:sUnit?sUnit.unit:0,sessionPlan:sUnit?sUnit.plan:"",
           adults:nAdult,kids:nKid,
           teacher:t,teachers:teachers.slice(),
@@ -5938,7 +5957,7 @@ async function bkManual(editId,repeatId,holdId){
      「這不用對折，直接大開就好」，改回一律展開；底下 qty/amt/addons
      那一整套 mDraw／mRecalc 邏輯完全沒動，只是外層不再包收合容器。 */
   bkSheet('<h3>'+(eb?"修改預約":(rp?"約下次上課":(hd?"排上課時間（已收訂金）":"手動登記預約")))+'</h3><div class="bk-sh2">'+
-   (eb?"改完會直接覆蓋，不會重發通知":hd?"已收訂金 $"+(+hd.amount||0).toLocaleString()+"（"+esc(bkWayName(hd.way))+"，"+esc(hd.date||"")+
+   (eb?"改完會直接覆蓋，不會重發通知":hd?"已收訂金 $"+(+hd.amount||0).toLocaleString()+"（"+esc(bkDepWayName(hd.way,bkLpOf(hd)))+"，"+esc(hd.date||"")+
      " 收），選好日期時段按登記，訂金會自動掛到這筆預約，核銷時扣抵":(rp?"已經帶入這筆的資料，日期先抓下週同一天，金額用目前課程價格重算，確認沒問題再送出":"代客人預約、現場加開"))+'</div>'+
    (eb||hd?'':'<div class="bk-f" id="mPhotoBox">'+
      '<label>📷 有客人的對話截圖嗎？上傳試著自動抓姓名/電話/時段，上課內容會放進下面備註（選填，AI 抓完一定要再檢查一次）</label>'+
@@ -6672,7 +6691,7 @@ async function bkManual(editId,repeatId,holdId){
             var r1=await bkPatch("/bookings/"+newId+"/deposit.json",{
               method:hd.way,name:bkWayName(hd.way),amount:+hd.amount||0,
               status:"paid",paidWay:hd.way,paidDate:hd.date,paidAt:hd.at||now,
-              last5:hd.last5||"",by:hd.by||who,logId:hd.id});
+              last5:hd.last5||"",lp:bkLpOf(hd)||null,by:hd.by||who,logId:hd.id});
             if(!r1.ok)throw new Error("HTTP "+r1.status);
             var r2=await staffDb(salf("/deposits/"+hd.id+".json"),{method:"PATCH",
               headers:{"Content-Type":"application/json"},
