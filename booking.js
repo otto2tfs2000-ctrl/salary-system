@@ -157,7 +157,10 @@ function bkWayName(k){
    sys ＝預約系統開的帳單，付完自動記；link＝跟匯款資料一起傳給家長的 LINE Pay 網址，同事手動登記。
    way 一律還是 "linepay"（報表、核銷都認這個），另外多存 lp 分是哪一個。
    改版前手動登記的沒有 lp，不猜，只寫「LINE Pay」。國圖有自己的收款碼，不分。 */
-var LP_KINDS={sys:"LINE Pay（系統）",link:"LINE Pay（網址）"};
+var LP_KINDS={sys:"預約頁 LINE Pay",link:"匯款網址 LINE Pay"};
+var LP_HINT={sys:"訂單 OT 開頭",link:"我們傳給家長的"};
+/* 系統收的那筆，訂單編號開頭 8 碼（LINE Pay 商家後台看得到同一個編號）。帳的 key 是 "LP"+訂單編號 */
+function bkLpNo(d){ var m=/^LP(OT[A-Z0-9]{6})/.exec(String(d&&d.logId||"")); return m?m[1]:"" }
 function bkLpOf(d){
   if(!d)return "";
   if(d.by==="LINE Pay 自動")return "sys";
@@ -173,11 +176,11 @@ function bkDepWaysDraw(boxId,way,lp,pick){
     else l.push({k:p.k,lp:"",n:p.n});
   });
   box.innerHTML=l.map(function(p,i){
-    return '<div class="bk-way'+(way===p.k&&lp===p.lp?" on":"")+'" data-w="'+i+'">'+(p.lp?p.n.replace("（","<br>（"):p.n)+'</div>' }).join("");
+    return '<div class="bk-way'+(way===p.k&&lp===p.lp?" on":"")+'" data-w="'+i+'">'+(p.lp?p.n.replace(" LINE","<br>LINE")+'<small style="display:block;font-size:11px;font-weight:400;opacity:.75">'+LP_HINT[p.lp]+"</small>":p.n)+'</div>' }).join("");
   box.querySelectorAll("[data-w]").forEach(function(el){
     el.onclick=function(){ var p=l[+el.dataset.w]; pick(p.k,p.lp) } });
 }
-var LP_ASK="請選是哪一個 LINE Pay：\n・系統：客人在預約頁付的\n・網址：跟匯款資料一起傳給家長的那個網址";
+var LP_ASK="請選是哪一個 LINE Pay：\n・預約頁：客人約課時付的，LINE Pay 後台的訂單編號是 OT 開頭\n・匯款網址：跟匯款資料一起傳給家長的那個網址";
 /* 訂金狀態：none（不用收）／points（預扣點數）／wait（待收）／paid（已收） */
 function bkDepState(b){
   var d=b&&b.deposit;
@@ -3941,7 +3944,7 @@ function bkCard(b){
     depTag='<span class="bk-tag w">待收 $'+dp.amt.toLocaleString()+(dp.way?'・'+esc(bkWayName(dp.way)):'')+'</span>';
   else if(dp.s==="paid")
     depTag='<span class="bk-tag d">訂金 $'+dp.amt.toLocaleString()+'・'+esc(bkDepWayName(dp.way,dp.lp))+
-      (dp.last5?'・末'+esc(dp.last5):'')+
+      (dp.lp==='sys'&&bkLpNo(b.deposit)?'・'+bkLpNo(b.deposit):'')+(dp.last5?'・末'+esc(dp.last5):'')+
       (dp.date?'　'+esc(dp.date.slice(5)):'')+'</span>';
   else if(dp.s==="points")
     depTag='<span class="bk-tag s">'+(b.gt&&/堂/.test(b.deposit.name)?"堂數扣抵":"訂金・儲值金預扣")+'</span>';
@@ -4542,7 +4545,7 @@ async function bkDeposit(id){
    (paid?'<div class="bk-warn">這筆已經登記過了。改完會覆蓋原本的紀錄。</div>'
         :dp.s==="wait"
         ?'<div class="bk-info">客人在預約時選的是 <b>'+esc(bkWayName(dp.way))+
-          '</b>，請先確認錢真的收到了再按確認。'+(dp.way==="linepay"?'<br>用系統付的會自動變成已收；要在這裡手動按的，多半是付到我們傳的網址。':'')+'</div>'
+          '</b>，請先確認錢真的收到了再按確認。'+(dp.way==="linepay"?'<br>在預約頁付的會自動變成已收；要在這裡手動按的，多半是付到跟匯款資料一起傳的網址。':'')+'</div>'
         :'<div class="bk-info">這筆還沒有登記訂金，口頭約或電話約的客人也可以在這裡補登，'+
           '金額與方式請填實際收到的。</div>')+
    '<div class="bk-f"><label>訂金金額</label>'+

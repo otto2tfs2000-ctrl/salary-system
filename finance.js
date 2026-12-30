@@ -317,7 +317,7 @@ function fnPayLines(r){
   Object.keys(bw).forEach(function(k){
     if(+bw[k])out.push({way:fnWayName(k),amt:+bw[k],tag:""});
   });
-  if(+r.depositAmt)out.push({way:r.depositWay==="linepay"&&{sys:"LINE Pay（系統）",link:"LINE Pay（網址）"}[r.depositLp]||fnWayName(r.depositWay),amt:+r.depositAmt,tag:"訂金（另一天收）"});
+  if(+r.depositAmt)out.push({way:r.depositWay==="linepay"&&{sys:"預約頁 LINE Pay",link:"匯款網址 LINE Pay"}[r.depositLp]||fnWayName(r.depositWay),amt:+r.depositAmt,tag:"訂金（另一天收）"});
   return out;
 }
 
