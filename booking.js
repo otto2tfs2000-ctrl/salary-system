@@ -502,6 +502,9 @@ function bkCourseIdx(name,spec,store){
   if(!n)return -1;
   r=only(function(k){ return bkSpecNorm(bkCourses[k].spec)===n });
   if(r<0&&z)r=only(function(k){ var y=bkSpecSize(bkCourses[k].spec); return y&&y.k===z.k&&(!y.rest||!z.rest||y.rest===z.rest) });
+  /* 2027-01-01：這三堂的尺寸以前寫錯（4F 是 33x24、8F 是 45x38），舊預約存的還是舊數字，要認得 */
+  var fix=z&&/^(水晶漾花|鎏金餘慶-金魚|馥桂雙魚)$/.test(name)&&{"35x24":"33x24","45x33":"45x38"}[z.k];
+  if(r<0&&fix)r=only(function(k){ var y=bkSpecSize(bkCourses[k].spec); return y&&y.k===fix&&(!y.rest||!z.rest||y.rest===z.rest) });
   return r;
 }
 function bkCourseOptions(sel,store){
