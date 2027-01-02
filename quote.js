@@ -22,7 +22,7 @@ var QUOTE_COURSES = [
   {name:'透明框 A5 新客價', hrs:2.5, price:1400, mat:400},
   {name:'透明框 A4 新客價', hrs:2.5, price:1600, mat:450},
   {name:'海洋流動畫',       hrs:2.5, price:1600, mat:400},
-  {name:'水晶花（原價）',    hrs:2.5, price:1800, mat:450},
+  {name:'水晶漾花 新客價',   hrs:2.5, price:2000, mat:450},
   {name:'樹脂複合媒材',      hrs:3.0, price:2000, mat:500}
 ];
 
