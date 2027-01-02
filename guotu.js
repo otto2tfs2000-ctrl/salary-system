@@ -6,7 +6,7 @@
    2026-12-23 卡片改成直接用旗艦那一張（booking.js bkCard），按鈕全部都有。收訂金、核銷只記在國圖這邊（伺服器 gtPatch／gtCheckout），
    不進旗艦營收、老師人次。材料扣國圖自己的庫存（S.inventory.guotu，見 inventory.js「國圖的材料對照」），絕不動旗艦的。紅利比照旗艦每 500 元送 1 點。 */
 (function(){
-var SLOTS = ['10:00–12:00', '13:30–15:30', '16:00–18:00'];
+var SLOTS = ['10:00–12:00', '14:00–16:00', '16:00–18:00'];   /* 2027-01-02 大熊：國圖下午 14:00、16:00；要跟 server.js、預約頁的 GT_SLOTS 一致 */
 var homeAsked = false, store = 'flagship', day = null, date = ymd(new Date()), err = '', busy = false, seq = 0, q = '', shut = {};
 try { if (localStorage.getItem('todayStore') === 'guotu') store = 'guotu' } catch (e) {}
 
@@ -135,7 +135,8 @@ function draw(){
   if (err) h += '<div class="bk-empty">讀不到國圖預約：' + esc(err) + ' <button class="bk-b" onclick="gtReload()">再試一次</button></div>';
   else if (!day) h += '<div class="bk-empty">載入中…</div>';
   else {
-    if (wd === 0 || wd === 1) h += '<div class="bk-over">國圖店週二到週六上課，這天原則上公休。</div>';
+    if (date >= '2027-02-04' && date <= '2027-02-10') h += '<div class="bk-over">過年休假（2/4 到 2/10），客人約不到這天。</div>';
+    else if (wd === 0 || wd === 1) h += '<div class="bk-over">國圖店週二到週六上課，這天原則上公休。</div>';
     var all = list(), bks = {}, set = function(x){ return day.teachers && day.teachers[x] != null };
     var tcard = function(x, nm){ return '<div class="bk-tcard"><b><button class="bk-tbtn" onclick="gtTeachers(\'' + x + '\',-1)" aria-label="' + nm + '減一位">−</button>' +
       '<span class="bk-tnum">' + teachers(x) + '</span><button class="bk-tbtn" onclick="gtTeachers(\'' + x + '\',1)" aria-label="' + nm + '加一位">＋</button></b>' +
@@ -148,7 +149,7 @@ function draw(){
       '<div><b>' + all.reduce(function(a, b){ return a + (+b.people || 0) }, 0) + '</b><span>總人數' + (kids ? '・含小孩 ' + kids : '') + '</span></div></div>';
     var over = SLOTS.map(function(t, i){ return capOf(i) && used(i) > capOf(i) ? t + '（上限' + capOf(i) + '）' : '' }).filter(Boolean);
     if (over.length) h += '<div class="bk-over">⚠️ ' + over.join('、') + ' 超過上限，請確認人手。</div>';
-    if (date > ymd(new Date())) {
+    if (date > ymd(new Date()) && !(date >= '2027-02-04' && date <= '2027-02-10')) {
       var isSet = set('am') || set('pm') || !!day.cap, isOpen = [0, 1, 2].some(function(i){ return capOf(i) > 0 });
       h += '<div class="bk-over" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:180px">' +
         (isSet ? (isOpen ? '這天有開課，客人線上約得到。' : '這天沒開課，客人線上約不到。') :

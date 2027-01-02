@@ -73,7 +73,7 @@ function bkBase(sl){
   return EVE_SLOT;
 }
 /* 不是表定整點的時段（加開或自訂），要另外標出實際時間 */
-function bkOddSlot(b){
+function bkOddSlot(b){ if(b&&b.gt)return ""; /* 國圖自己的時段，不是加開 */
   var sl=String(b&&b.slot||"").trim(), base=bkBase(sl);
   return base&&base!==sl?sl:"";
 }
